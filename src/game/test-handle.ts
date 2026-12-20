@@ -28,6 +28,8 @@ export interface MetroTestHandle {
   renderStats(): RenderStats;
   /** Save the city now; resolves to the number of chunks written. */
   saveNow(): Promise<number>;
+  /** Plan a freeway through these points (in blocks) and finish building it at once. */
+  buildFreeway(points: readonly (readonly [number, number])[]): void;
 }
 
 /** Numbers from the renderer, for budget checks. */
@@ -60,10 +62,11 @@ export interface TestHandleSources {
   canvas: HTMLCanvasElement;
   renderStats: () => RenderStats;
   saveNow: () => Promise<number>;
+  buildFreeway: (points: readonly (readonly [number, number])[]) => void;
 }
 
 export function installTestHandle(model: CityModel, session: GameSession, sources: TestHandleSources): void {
-  const { view, canvas, renderStats, saveNow } = sources;
+  const { view, canvas, renderStats, saveNow, buildFreeway } = sources;
   const { camera } = view;
   const projected = new THREE.Vector3();
   window.metroTest = {
@@ -90,6 +93,7 @@ export function installTestHandle(model: CityModel, session: GameSession, source
     selectedIndex: () => session.selectedIndex,
     renderStats,
     saveNow,
+    buildFreeway,
   };
 }
 

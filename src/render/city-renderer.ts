@@ -4,6 +4,7 @@
 
 import type * as THREE from 'three';
 import type { CityModel } from '../model/city/city-model';
+import { isUnderDeck } from '../model/freeways/deck-cover';
 import type { RandomSource } from '../model/shared/random';
 import { BuildingFactory } from './scenery/building-factory';
 import { ElevatedDecorator } from './scenery/elevated-decorator';
@@ -50,7 +51,8 @@ export class CityRenderer {
       scene,
       map: model.map,
       materials: new SurfaceMaterials(materials),
-      roadDecorator: new RoadDecorator(model.map, model.roads, materials, geometries, addTree),
+      roadDecorator: new RoadDecorator(model.map, model.roads, materials, geometries, addTree,
+        (column, row, margin) => isUnderDeck(model.map, model.freeways, column, row, margin)),
       elevatedDecorator: new ElevatedDecorator(model.map, materials, geometries),
       buildings: new BuildingFactory(materials, geometries, addTree),
       freeways: this.freeways,

@@ -196,6 +196,32 @@ export class FreewayRoute {
     return indexAtPoint(frame.column + frame.normalColumn * offset, frame.row + frame.normalRow * offset);
   }
 
+  /**
+   * Whether the built deck is overhead at a point (in blocks), at least `margin` in from its edge.
+   * Where an exit has taken the outer lane, the deck is narrower, and so is what it covers.
+   */
+  coversPoint(column: number, row: number, margin = 0): boolean {
+    if (this.builtSamples < 1) return false;
+    let nearest = 0;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    for (let sampleNumber = 0; sampleNumber <= this.builtSamples; sampleNumber++) {
+      const [sampleColumn, sampleRow] = this.samples[sampleNumber] ?? [0, 0];
+      const distance = (sampleColumn - column) ** 2 + (sampleRow - row) ** 2;
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = sampleNumber;
+      }
+    }
+    const frame = this.frame(nearest);
+    const along = (column - frame.column) * frame.tangentColumn + (row - frame.row) * frame.tangentRow;
+    const position = nearest + along / SAMPLE_SPACING;
+    if (position < 0 || position > this.builtSamples) return false;
+    const across = (column - frame.column) * frame.normalColumn + (row - frame.row) * frame.normalRow;
+    const side = across >= 0 ? 1 : -1;
+    const halfWidth = this.isLaneDropped(Math.min(this.builtSamples - 1, Math.floor(position)), side) ? NARROWED_DECK_HALF_WIDTH : FREEWAY_HALF_WIDTH;
+    return Math.abs(across) <= halfWidth - margin;
+  }
+
   /** Whether this side's outer lane is dropped (an exit ramp has taken it) at a sample. */
   isLaneDropped(sampleNumber: number, side: number): boolean {
     return this.exits.some((exit) => exit.side === side && sampleNumber >= exit.dropFrom && sampleNumber < exit.dropTo);
@@ -305,6 +331,12 @@ export class FreewayNetwork {
     route.builtSamples = route.lastSample;
     this.claimGround(route, from, route.builtSamples);
     this.rebuildExits(route);
+  }
+
+  /** Whether any built route's deck is overhead at a point (in blocks); see FreewayRoute.coversPoint. */
+  isUnderRouteDeck(column: number, row: number, margin = 0): boolean {
+    for (const route of this.routes.values()) if (route.coversPoint(column, row, margin)) return true;
+    return false;
   }
 
   /** Recompute exits for routes crossing these blocks (e.g. a large road was drawn under one). */

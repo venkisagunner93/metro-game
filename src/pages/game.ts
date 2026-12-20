@@ -128,6 +128,14 @@ async function startGame(): Promise<void> {
         cars: renderer.carCount,
       }),
       saveNow: () => saveGame.save(),
+      buildFreeway: (points) => {
+        planBook.add(points, []);
+        const plan = planBook.plans[planBook.plans.length - 1];
+        if (!plan) return;
+        planBook.build(plan.id);
+        model.freeways.completeRoute(plan.id);
+        planBook.refreshOverlay();
+      },
     });
     if (window.metroTest) applyCameraViewFromAddress(window.metroTest, new URLSearchParams(window.location.search));
   }

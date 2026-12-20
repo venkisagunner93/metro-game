@@ -29,6 +29,14 @@ interface StreetPalette {
 
 const CROSSWALK_STRIPE_SPACING = 0.16;
 const MAST_ARM_HEIGHT = 0.94;
+/** Signals under a deck hang at least this far in from its edge. */
+const DECK_EDGE_CLEARANCE = 0.08;
+/**
+ * How far from the block's centre, either way along the carriageway, to look for deck to hang signals
+ * from: enough to reach a narrowed deck from the exit's junction, not a freeway from the next junction.
+ */
+const DECK_SEARCH_REACH = 1.1;
+const DECK_SEARCH_STEPS = 22;
 /** Height of a freeway deck's underside, where signals under it are fixed. */
 const DECK_UNDERSIDE = DECK_HEIGHT - 0.14;
 
@@ -42,6 +50,8 @@ export class RoadDecorator {
     private readonly materials: MaterialLibrary,
     private readonly geometries: SharedGeometries,
     private readonly addTree: AddTree,
+    /** Whether a freeway deck is overhead at a point (in blocks), at least `margin` in from its edge. */
+    private readonly isUnderDeck: (column: number, row: number, margin: number) => boolean,
   ) {
     this.palette = {
       curb: materials.solid(0xb6bac1),
@@ -206,7 +216,7 @@ export class RoadDecorator {
         break;
     }
 
-    if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, axis, road, tile);
+    if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, index, axis, road);
     else this.maybeAddStreetLamp(parts, index, tile, road, runsAlongZ, positionAlong, sides);
   }
 
@@ -216,7 +226,7 @@ export class RoadDecorator {
    * a bar fixed to the deck's underside, leaving the road clear; in the open they hang from an arm on
    * a pole in the median (the exit's mouth takes up the outer curb).
    */
-  private addCarriagewaySignal(parts: PartBuilder, axis: Axis, road: RoadLane, tile: Tile): void {
+  private addCarriagewaySignal(parts: PartBuilder, index: number, axis: Axis, road: RoadLane): void {
     // Traffic keeps right: lane 0 of a road along x runs towards −x, along z towards +z.
     const travel = axis === 'x' ? (road.lane === 0 ? -1 : 1) : (road.lane === 0 ? 1 : -1);
     // The median lies across the road towards lane 1.
@@ -231,20 +241,31 @@ export class RoadDecorator {
     if (alongZ) parts.box(paint, 1, 0.004, 0.05, stopX, stopZ, 0.002);
     else parts.box(paint, 0.05, 0.004, 1, stopX, stopZ, 0.002);
 
-    const underDeck = tile.deck !== null || tile.freewayRouteId !== null;
-    // Heads hang across the carriageway at this point along it. In the open, just past the stop line.
-    // Under a deck's outer lane, the deck may be cut back to its inner half where an exit leaves,
-    // so they hang over that half, towards the freeway's middle, where there is always deck above.
-    let signalAlong = -travel * 0.4;
-    const deck = tile.deck;
-    if (deck && deck.lane !== 1 && deck.axis !== axis) signalAlong = (deck.lane === 0 ? 1 : -1) * 0.22;
     const headAcross = [towardsMedian * 0.3, -towardsMedian * 0.19];
+    const barAcross = [towardsMedian * 0.385, -towardsMedian * 0.275];
+    // Where an exit lands next to a freeway, the heads hang from the deck: at the spot nearest the
+    // stop line, either way along the carriageway, where the deck covers the whole bar. (Exits narrow
+    // the deck, and the junction may lie just beyond its edge.) With no deck near, they hang from a
+    // median pole.
+    const blockColumn = columnOf(index) + 0.5;
+    const blockRow = rowOf(index) + 0.5;
+    const coveredAt = (along: number) => barAcross.every((across) => {
+      const [x, z] = place(along, across);
+      return this.isUnderDeck(blockColumn + x, blockRow + z, DECK_EDGE_CLEARANCE);
+    });
+    const stopAlong = -travel * 0.4;
+    const candidates: number[] = [];
+    for (let step = -DECK_SEARCH_STEPS; step <= DECK_SEARCH_STEPS; step++) candidates.push(step * DECK_SEARCH_REACH / DECK_SEARCH_STEPS);
+    candidates.sort((first, second) => Math.abs(first - stopAlong) - Math.abs(second - stopAlong));
+    const hangAlong = candidates.find(coveredAt);
+    const underDeck = hangAlong !== undefined;
+    const signalAlong = hangAlong ?? stopAlong;
     const headHeight = MAST_ARM_HEIGHT - 0.13;
     const headTop = headHeight + 0.11;
     if (underDeck) {
       // A bar along the deck's underside across both lanes, and a short rod down to each head.
       const barHeight = DECK_UNDERSIDE - 0.016;
-      const barLength = 0.66;
+      const barLength = Math.abs((barAcross[0] ?? 0) - (barAcross[1] ?? 0));
       const [barX, barZ] = place(signalAlong, towardsMedian * 0.055);
       parts.centredBox(this.materials.pole, alongZ ? barLength : 0.032, 0.032, alongZ ? 0.032 : barLength, barX, barHeight, barZ);
       for (const across of headAcross) {
