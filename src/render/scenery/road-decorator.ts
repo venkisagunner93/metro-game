@@ -84,6 +84,12 @@ export class RoadDecorator {
     const roadWest = this.map.isRoadAt(column - 1, row);
     const roadEast = this.map.isRoadAt(column + 1, row);
 
+    // A block only a road off the grid covers: the path draws it (see RoadPathRenderer).
+    if (!tile.roadAxes.x && !tile.roadAxes.z) {
+      group.position.set(worldX(index), 0, worldZ(index));
+      return group;
+    }
+
     // A road turning a corner: the square's first block draws the whole curve; the rest draw nothing.
     const bend = tile.isJunction ? this.roads.junctionShapeAt(index) : null;
     if (bend?.bend) {

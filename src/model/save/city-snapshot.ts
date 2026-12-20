@@ -8,6 +8,7 @@
 import type { CityModel } from '../city/city-model';
 import type { FreewayFoot } from '../map/city-map';
 import type { FreewayExit } from '../freeways/freeway-network';
+import { RoadPath } from '../roads/road-path';
 import { Lot, type BuildingProperties, type Frontage } from '../buildings/lot';
 import type { ElevatedStructure, ZoneKind } from '../map/tile';
 import type { TileChunk } from '../map/storage/chunked-tile-store';
@@ -59,6 +60,8 @@ export interface SavedCityState {
   routes: SavedRoute[];
   /** Per chunk, the last day it was simulated. */
   simulatedDays: [number, number][];
+  /** Roads off the grid (diagonals): their size and centre line. Missing in older saves. */
+  roadPaths?: { id: number; tier: RoadPath['tier']; points: [number, number][] }[];
 }
 
 export interface CitySnapshot {
@@ -117,6 +120,7 @@ export function captureState(model: CityModel, gridSize: number): SavedCityState
       exits: structuredClone(route.exits),
     })),
     simulatedDays: model.simulation.activity.simulatedDays(),
+    roadPaths: [...model.map.paths.all()].map((path) => ({ id: path.id, tier: path.tier, points: path.points.map(([column, row]) => [column, row] as [number, number]) })),
   };
 }
 
@@ -126,6 +130,10 @@ export function captureCity(model: CityModel, gridSize: number): CitySnapshot {
     state: captureState(model, gridSize),
     chunks: [...model.map.builtChunks()].map((chunk) => captureChunk(model, chunk)),
   };
+}
+
+function gridSizeOf(model: CityModel): number {
+  return model.map.size;
 }
 
 /** Whether a saved city can be loaded into a map of this size. */
@@ -142,6 +150,7 @@ export function restoreCity(model: CityModel, snapshot: CitySnapshot): void {
     nextLotId: state.nextLotId,
     structures: chunks.flatMap((chunk) => chunk.structures),
     freewayFeet: structuredClone(state.freewayFeet),
+    paths: (state.roadPaths ?? []).map((saved) => new RoadPath(saved.id, saved.tier, saved.points, gridSizeOf(model))),
   });
   model.treasury.restore(state.treasury);
   model.namer.nextNumber = state.nextBuildingNumber;

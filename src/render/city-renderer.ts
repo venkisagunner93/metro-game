@@ -11,6 +11,7 @@ import { ElevatedDecorator } from './scenery/elevated-decorator';
 import { FreewayRenderer } from './scenery/freeway-renderer';
 import { MapOverlays } from './scene/map-overlays';
 import { RoadDecorator } from './scenery/road-decorator';
+import { RoadPathRenderer } from './scenery/road-path-renderer';
 import { SmokeRenderer } from './animation/smoke-renderer';
 import { TrafficRenderer } from './animation/traffic-renderer';
 import { fogFor } from './chunks/ring-planner';
@@ -58,6 +59,7 @@ export class CityRenderer {
       freeways: this.freeways,
       addTree,
       isRoadBend: (index) => model.map.tile(index).isJunction && model.roads.junctionShapeAt(index)?.bend != null,
+      roadPaths: new RoadPathRenderer(model.map, materials),
     }, reducedMotion);
     this.traffic = new TrafficRenderer(scene, model, materials, geometries, random);
     this.smoke = new SmokeRenderer(scene, random);

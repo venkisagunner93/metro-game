@@ -1,0 +1,125 @@
+/* A road that doesn't follow the grid: a diagonal, or the curve joining a diagonal to another road.
+
+   A path is a centre line (in blocks: block (c, r) spans c…c+1, r…r+1) and a size. Its band is as
+   wide as the same road on the grid (1, 2 or 3 blocks). Every block the band touches becomes a road
+   block with no grid direction; the leftover corners of those blocks are verges. Cars drive along
+   the blocks under the centre line. */
+
+import { resamplePolyline } from '../shared/polyline';
+import { ROAD_TIERS, type RoadTier } from './road-tiers';
+
+/** Distance between samples along a path, in blocks. */
+export const PATH_SAMPLE_SPACING = 0.25;
+/** The band reaches this little bit past its edges when deciding which blocks it touches. */
+const FOOTPRINT_TOLERANCE = 0.05;
+
+export interface PathFrame {
+  column: number;
+  row: number;
+  /** Unit vector along the path. */
+  tangentColumn: number;
+  tangentRow: number;
+  /** Unit vector to the path's left (the tangent turned a quarter, towards smaller row for a path going east). */
+  normalColumn: number;
+  normalRow: number;
+}
+
+export class RoadPath {
+  readonly samples: [number, number][];
+  readonly width: number;
+  /** Blocks the band touches, as indices into a grid of `gridSize` columns. */
+  readonly footprint: number[];
+  /** Blocks under the centre line, in order along the path, without repeats: where cars drive. */
+  readonly centreBlocks: number[];
+
+  constructor(
+    readonly id: number,
+    readonly tier: Exclude<RoadTier, 'highway'>,
+    readonly points: readonly (readonly [number, number])[],
+    private readonly gridSize: number,
+  ) {
+    const samples = resamplePolyline(points, PATH_SAMPLE_SPACING);
+    const last = points[points.length - 1];
+    const lastSample = samples[samples.length - 1];
+    if (last && lastSample && Math.hypot(last[0] - lastSample[0], last[1] - lastSample[1]) > 1e-6) samples.push([last[0], last[1]]);
+    this.samples = samples;
+    this.width = ROAD_TIERS[tier].widthInBlocks;
+    this.footprint = this.findFootprint();
+    this.centreBlocks = this.findCentreBlocks();
+  }
+
+  get lastSample(): number {
+    return this.samples.length - 1;
+  }
+
+  /** Length along the centre line, in blocks. */
+  get length(): number {
+    let total = 0;
+    for (let sample = 1; sample < this.samples.length; sample++) {
+      const [fromColumn, fromRow] = this.samples[sample - 1] ?? [0, 0];
+      const [toColumn, toRow] = this.samples[sample] ?? [0, 0];
+      total += Math.hypot(toColumn - fromColumn, toRow - fromRow);
+    }
+    return total;
+  }
+
+  frame(sampleNumber: number): PathFrame {
+    const at = (position: number) => this.samples[Math.max(0, Math.min(this.lastSample, position))] ?? [0, 0];
+    const here = at(sampleNumber);
+    const before = at(sampleNumber - 1);
+    const after = at(sampleNumber + 1);
+    const tangentColumn = after[0] - before[0];
+    const tangentRow = after[1] - before[1];
+    const length = Math.hypot(tangentColumn, tangentRow) || 1;
+    return {
+      column: here[0],
+      row: here[1],
+      tangentColumn: tangentColumn / length,
+      tangentRow: tangentRow / length,
+      normalColumn: tangentRow / length,
+      normalRow: -tangentColumn / length,
+    };
+  }
+
+  private indexAt(column: number, row: number): number {
+    if (column < 0 || row < 0 || column >= this.gridSize || row >= this.gridSize) return -1;
+    return row * this.gridSize + column;
+  }
+
+  /** Every block the band (plus a hair) overlaps, found by sampling across the band at each sample. */
+  private findFootprint(): number[] {
+    const blocks = new Set<number>();
+    const halfWidth = this.width / 2 + FOOTPRINT_TOLERANCE;
+    const acrossSteps = Math.ceil(halfWidth / 0.1);
+    for (let sample = 0; sample <= this.lastSample; sample++) {
+      const frame = this.frame(sample);
+      for (let step = -acrossSteps; step <= acrossSteps; step++) {
+        const offset = (step / acrossSteps) * halfWidth;
+        const index = this.indexAt(Math.floor(frame.column + frame.normalColumn * offset), Math.floor(frame.row + frame.normalRow * offset));
+        if (index >= 0) blocks.add(index);
+      }
+    }
+    return [...blocks].sort((first, second) => first - second);
+  }
+
+  private findCentreBlocks(): number[] {
+    const blocks: number[] = [];
+    for (const [column, row] of this.samples) {
+      const index = this.indexAt(Math.floor(column), Math.floor(row));
+      if (index >= 0 && blocks[blocks.length - 1] !== index) blocks.push(index);
+    }
+    return blocks;
+  }
+
+  /** The centre blocks before and after `index` along this path (cars can drive both ways). */
+  centreNeighbours(index: number): number[] {
+    const position = this.centreBlocks.indexOf(index);
+    if (position < 0) return [];
+    const found: number[] = [];
+    const before = this.centreBlocks[position - 1];
+    const after = this.centreBlocks[position + 1];
+    if (before !== undefined) found.push(before);
+    if (after !== undefined) found.push(after);
+    return found;
+  }
+}

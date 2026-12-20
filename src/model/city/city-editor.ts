@@ -6,6 +6,7 @@ import { EXIT_COST, type ExitPlan, type ExitPlanner, type RampCell } from '../fr
 import type { FreewayNetwork } from '../freeways/freeway-network';
 import { columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { junctionControl, type JunctionControl } from '../roads/junction-rules';
+import { RoadPath } from '../roads/road-path';
 import { junctionShapeAt, type RoadLookup } from '../roads/road-shapes';
 import type { LotPlanner } from '../buildings/lot-planner';
 import type { RandomSource } from '../shared/random';
@@ -41,6 +42,8 @@ export interface RoadDrawPlan {
   blockedCount: number;
   /** Junctions the road makes or passes through, by control. */
   junctions: Record<JunctionControl, number>;
+  /** For a road off the grid (a diagonal): its centre line. */
+  path?: { points: [number, number][] };
 }
 
 export interface PaintOptions {
@@ -81,6 +84,13 @@ export class CityEditor {
 
   private bulldoze(index: number): EditResult {
     const tile = this.map.tile(index);
+    const paths = this.map.paths.at(index);
+    if (paths.length && !tile.roadAxes.x && !tile.roadAxes.z) {
+      if (!this.treasury.spend(BULLDOZE_COST)) return NOT_ENOUGH_MONEY;
+      this.noteEdit(index);
+      for (const path of paths) this.removePath(path);
+      return null;
+    }
     if (tile.kind === 'elevated' && tile.freewayRouteId !== null) return 'Remove freeways in the freeway planner.';
     if (tile.isRoad && tile.freewayRouteId !== null && !tile.elevated) {
       // A street under a planned freeway: the ground stays claimed, and the route redoes its exits.
@@ -250,6 +260,8 @@ export class CityEditor {
   }
 
   planRoad(startIndex: number, endIndex: number, tier: DrawableRoadTier, avenueSide: -1 | 1 = 1): RoadDrawPlan {
+    const diagonal = this.diagonalPoints(startIndex, endIndex);
+    if (diagonal) return this.planPath(diagonal, tier);
     const cells = this.roadCells(startIndex, endIndex, tier, avenueSide).map((cell) => ({ ...cell, status: this.roadCellStatus(cell) }));
     let buildCount = 0;
     let blockedCount = 0;
@@ -258,6 +270,41 @@ export class CityEditor {
       else if (cell.status !== 'same') buildCount++;
     }
     return { tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount, junctions: this.junctionsOf(cells) };
+  }
+
+  /**
+   * A drag close to 45° (each way at least half the other) draws a diagonal: from the start block's
+   * centre, as many blocks diagonally as the drag covered on average. Null for any other drag.
+   */
+  private diagonalPoints(startIndex: number, endIndex: number): [number, number][] | null {
+    const columnSteps = columnOf(endIndex) - columnOf(startIndex);
+    const rowSteps = rowOf(endIndex) - rowOf(startIndex);
+    const shorter = Math.min(Math.abs(columnSteps), Math.abs(rowSteps));
+    const longer = Math.max(Math.abs(columnSteps), Math.abs(rowSteps));
+    if (shorter === 0 || shorter * 2 < longer) return null;
+    const steps = Math.round((Math.abs(columnSteps) + Math.abs(rowSteps)) / 2);
+    const startColumn = columnOf(startIndex) + 0.5;
+    const startRow = rowOf(startIndex) + 0.5;
+    return [[startColumn, startRow], [startColumn + Math.sign(columnSteps) * steps, startRow + Math.sign(rowSteps) * steps]];
+  }
+
+  /** A road off the grid along these points: the blocks its band covers, priced per new block. */
+  private planPath(points: [number, number][], tier: DrawableRoadTier): RoadDrawPlan {
+    const path = new RoadPath(0, tier, points, this.map.size);
+    const cells = path.footprint.slice(0, MAXIMUM_DRAWN_BLOCKS).map((index) => {
+      const cell = { index, axes: {} };
+      return { ...cell, status: this.roadCellStatus(cell) };
+    });
+    let buildCount = 0;
+    let blockedCount = 0;
+    for (const cell of cells) {
+      if (cell.status === 'blocked') blockedCount++;
+      else if (cell.status !== 'same') buildCount++;
+    }
+    return {
+      tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount,
+      junctions: { open: 0, stop: 0, signals: 0 }, path: { points },
+    };
   }
 
   /**
@@ -297,6 +344,7 @@ export class CityEditor {
     }
     if (!plan.buildCount) return null;
     if (!this.treasury.spend(plan.cost)) return NOT_ENOUGH_MONEY;
+    if (plan.path) return this.buildPath(plan, plan.path.points);
 
     const touched: number[] = [];
     for (const cell of plan.cells) {
@@ -313,6 +361,29 @@ export class CityEditor {
     }
     this.freeways.refreshRoutesTouching(touched);
     return null;
+  }
+
+  /** Lay a road off the grid: its blocks become road (keeping any grid road already there). */
+  private buildPath(plan: RoadDrawPlan, points: readonly (readonly [number, number])[]): EditResult {
+    const path = new RoadPath(this.map.paths.takeId(), plan.tier, points, this.map.size);
+    for (const cell of plan.cells) {
+      if (cell.status === 'new') this.map.setTile(cell.index, this.map.tile(cell.index).convertTo('road', this.random.next()));
+      this.map.markChangedAround(cell.index);
+      this.noteEdit(cell.index);
+    }
+    this.map.paths.add(path);
+    return null;
+  }
+
+  /** Take away a road off the grid; blocks only it covered go back to grass. */
+  private removePath(path: RoadPath): void {
+    this.map.paths.remove(path);
+    for (const index of path.footprint) {
+      const tile = this.map.tile(index);
+      const onlyThisPath = tile.isRoad && !tile.roadAxes.x && !tile.roadAxes.z && this.map.paths.at(index).length === 0;
+      if (onlyThisPath) this.map.setTile(index, new TileRecord('grass', tile.seed));
+      this.map.markChangedAround(index);
+    }
   }
 
   /* ---------- exits ---------- */

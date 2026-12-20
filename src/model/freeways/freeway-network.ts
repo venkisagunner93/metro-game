@@ -2,6 +2,7 @@
    sampled every half block. The city builds it a little each day, claiming the ground under it,
    and adds exits wherever it crosses a large road straight on. */
 
+import { resamplePolyline } from '../shared/polyline';
 import { HALF_GRID } from '../../config';
 import type { CityMap, FreewayFoot } from '../map/city-map';
 import { columnOf, indexAtPoint, rowOf, type Axis } from '../map/grid';
@@ -82,26 +83,7 @@ export interface FreewayExit {
   signalAxis: Axis;
 }
 
-/** Resample a polyline at equal spacing. */
-export function resamplePolyline(points: readonly (readonly [number, number])[], spacing: number): [number, number][] {
-  const first = points[0];
-  if (!first) return [];
-  const samples: [number, number][] = [[first[0], first[1]]];
-  let carried = 0;
-  for (let pointNumber = 1; pointNumber < points.length; pointNumber++) {
-    const from = points[pointNumber - 1] as readonly [number, number];
-    const to = points[pointNumber] as readonly [number, number];
-    const segmentLength = Math.hypot(to[0] - from[0], to[1] - from[1]);
-    let position = 0;
-    while (segmentLength > 0 && carried + (segmentLength - position) >= spacing) {
-      position += spacing - carried;
-      samples.push([from[0] + (to[0] - from[0]) * position / segmentLength, from[1] + (to[1] - from[1]) * position / segmentLength]);
-      carried = 0;
-    }
-    carried += segmentLength - position;
-  }
-  return samples;
-}
+export { resamplePolyline };
 
 export class FreewayRoute {
   readonly samples: [number, number][];

@@ -5,6 +5,8 @@
    because they span blocks and chunks. Callers see blocks as Tile objects: map.tile(index) returns
    a live view whose fields read and write the stores. */
 
+import type { RoadPath } from '../roads/road-path';
+import { RoadPathStore } from './storage/road-path-store';
 import { GRID_SIZE } from '../../config';
 import { TILE_COUNT, columnOf, indexIfInside, isInsideGrid, rowOf } from './grid';
 import type { Lot } from '../buildings/lot';
@@ -54,6 +56,7 @@ interface MapStorage {
   blocks: ChunkedTileStore;
   lots: LotStore;
   structures: StructureStore;
+  paths: RoadPathStore;
   totals: CityTotals;
   /** Per chunk, changes saved with it that its block arrays don't show (see CityMap.touchChunk). */
   chunkTouches: Map<number, number>;
@@ -181,7 +184,7 @@ export class CityMap {
     const chunkKeyOf = (index: number) => blocks.chunkKeyOf(index);
     const chunkTouches = new Map<number, number>();
     this.storage = {
-      blocks, lots: new LotStore(chunkKeyOf), structures: new StructureStore(chunkKeyOf), totals: new CityTotals(),
+      blocks, lots: new LotStore(chunkKeyOf), structures: new StructureStore(chunkKeyOf), paths: new RoadPathStore(chunkKeyOf), totals: new CityTotals(),
       chunkTouches,
       touchChunk: (chunkKey) => { chunkTouches.set(chunkKey, (chunkTouches.get(chunkKey) ?? 0) + 1); },
     };
@@ -198,6 +201,11 @@ export class CityMap {
   }
 
   /** Freeway decks and exit ramps, by block and by chunk. */
+  /** Roads that don't follow the grid (diagonals and their curves), by block and by chunk. */
+  get paths(): RoadPathStore {
+    return this.storage.paths;
+  }
+
   get structures(): StructureStore {
     return this.storage.structures;
   }
@@ -269,7 +277,7 @@ export class CityMap {
    * Put saved chunks, lots and structures back, replacing everything; running totals are recounted.
    * Lots must come with the ids their blocks refer to.
    */
-  restore(saved: { chunks: Iterable<{ chunkColumn: number; chunkRow: number; data: Uint8Array }>; lots: Iterable<Lot>; nextLotId: number; structures: Iterable<readonly [number, ElevatedStructure]>; freewayFeet: FreewayFoot[] }): void {
+  restore(saved: { chunks: Iterable<{ chunkColumn: number; chunkRow: number; data: Uint8Array }>; lots: Iterable<Lot>; nextLotId: number; structures: Iterable<readonly [number, ElevatedStructure]>; freewayFeet: FreewayFoot[]; paths?: Iterable<RoadPath> }): void {
     this.reset();
     const { blocks, lots, structures, totals } = this.storage;
     for (const { chunkColumn, chunkRow, data } of saved.chunks) {
@@ -283,6 +291,7 @@ export class CityMap {
     for (const lot of saved.lots) lots.add(lot);
     lots.nextLotId = saved.nextLotId;
     for (const [index, structure] of saved.structures) structures.set(index, structure);
+    for (const path of saved.paths ?? []) this.storage.paths.add(path);
     this.freewayFeet = saved.freewayFeet;
   }
 
@@ -292,6 +301,7 @@ export class CityMap {
     this.storage.blocks.clear();
     this.storage.lots.clear();
     this.storage.structures.clear();
+    this.storage.paths.clear();
     this.storage.totals.clear();
     this.freewayFeet = [];
     this.fullRebuild = true;

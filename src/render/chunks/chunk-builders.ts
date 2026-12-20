@@ -20,6 +20,8 @@ import type { Tile, TileKind, ZoneKind } from '../../model/map/tile';
 import { CHUNK_SIZE } from '../../model/map/storage/chunked-tile-store';
 import { DECK_HEIGHT } from '../../model/freeways/ramp-geometry';
 import type { RouteChunkPart } from '../../model/freeways/route-chunks';
+import type { RoadPath } from '../../model/roads/road-path';
+import type { RoadPathRenderer } from '../scenery/road-path-renderer';
 import type { BuildingFactory } from '../scenery/building-factory';
 import type { ElevatedDecorator } from '../scenery/elevated-decorator';
 import type { FreewayRenderer } from '../scenery/freeway-renderer';
@@ -85,6 +87,8 @@ export interface ChunkContentSources {
   routePartsIn(chunkKey: number): readonly ChunkRoutePart[];
   /** Whether a block is part of a road bend, which draws its own curved surface. */
   isRoadBend(index: number): boolean;
+  /** Draws roads off the grid (diagonals). */
+  roadPaths: RoadPathRenderer;
   /** Buildings rising into place are drawn on their own until they finish: skip them here. */
   isGrowing(item: { lot: Lot } | { blockIndex: number }): boolean;
 }
@@ -171,6 +175,35 @@ function addMidGroves(soup: TriangleSoup, chunkColumn: number, chunkRow: number)
   }
 }
 
+/** A block only a road off the grid covers: the path draws it, with no square of ground. */
+function isPathOnly(map: CityMap, index: number): boolean {
+  const tile = map.tile(index);
+  return tile.isRoad && !tile.roadAxes.x && !tile.roadAxes.z && map.paths.at(index).length > 0;
+}
+
+/**
+ * The stretches of paths a chunk draws: runs of samples whose segment midpoint lies in the chunk
+ * (every segment is drawn by exactly one chunk), as [path, first sample, last sample].
+ */
+function pathStretchesIn(map: CityMap, chunkColumn: number, chunkRow: number): [RoadPath, number, number][] {
+  const stretches: [RoadPath, number, number][] = [];
+  for (const path of map.paths.inChunk(chunkKeyFor(map, chunkColumn, chunkRow))) {
+    let runStart = -1;
+    for (let sample = 0; sample < path.lastSample; sample++) {
+      const [fromColumn, fromRow] = path.samples[sample] ?? [0, 0];
+      const [toColumn, toRow] = path.samples[sample + 1] ?? [0, 0];
+      const inChunk = Math.floor((fromColumn + toColumn) / 2 / CHUNK_SIZE) === chunkColumn && Math.floor((fromRow + toRow) / 2 / CHUNK_SIZE) === chunkRow;
+      if (inChunk && runStart < 0) runStart = sample;
+      if (!inChunk && runStart >= 0) {
+        stretches.push([path, runStart, sample]);
+        runStart = -1;
+      }
+    }
+    if (runStart >= 0) stretches.push([path, runStart, path.lastSample]);
+  }
+  return stretches;
+}
+
 function chunkKeyFor(map: CityMap, chunkColumn: number, chunkRow: number): number {
   return chunkRow * map.chunksPerSide + chunkColumn;
 }
@@ -193,7 +226,7 @@ export function* buildNearChunk(sources: ChunkContentSources, chunkColumn: numbe
   };
 
   if (map.chunkAt(chunkColumn, chunkRow)) {
-    addGround(soup, map, chunkColumn, chunkRow, (index) => sources.isRoadBend(index));
+    addGround(soup, map, chunkColumn, chunkRow, (index) => sources.isRoadBend(index) || isPathOnly(map, index));
     yield;
     const indices = map.indicesInChunk(chunkColumn, chunkRow);
     for (let position = 0; position < indices.length; position++) {
@@ -228,6 +261,10 @@ export function* buildNearChunk(sources: ChunkContentSources, chunkColumn: numbe
     yield;
   }
 
+  for (const [path, from, to] of pathStretchesIn(map, chunkColumn, chunkRow)) {
+    take(sources.roadPaths.buildPiece(path, from, to));
+    yield;
+  }
   for (const { route, part, deckPieces } of sources.routePartsIn(chunkKeyFor(map, chunkColumn, chunkRow))) {
     take(sources.freeways.buildRange(route, part.from, part.to, deckPieces, part.exits));
     yield;
@@ -301,7 +338,7 @@ export function* buildMidChunk(sources: ChunkContentSources, outlines: BuildingO
   };
 
   if (map.chunkAt(chunkColumn, chunkRow)) {
-    addGround(soup, map, chunkColumn, chunkRow);
+    addGround(soup, map, chunkColumn, chunkRow, (index) => isPathOnly(map, index));
     yield;
     const indices = map.indicesInChunk(chunkColumn, chunkRow);
     for (let position = 0; position < indices.length; position++) {
@@ -330,6 +367,7 @@ export function* buildMidChunk(sources: ChunkContentSources, outlines: BuildingO
     addMidGroves(soup, chunkColumn, chunkRow);
   }
 
+  for (const [path, from, to] of pathStretchesIn(map, chunkColumn, chunkRow)) soup.addObject(sources.roadPaths.buildPiece(path, from, to, true));
   for (const { route, part } of sources.routePartsIn(chunkKeyFor(map, chunkColumn, chunkRow))) {
     addDeckRibbon(soup, route, part.from, part.to, DECK_HEIGHT, true);
   }

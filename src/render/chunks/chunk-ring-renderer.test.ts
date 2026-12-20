@@ -8,6 +8,7 @@ import { BuildingFactory } from '../scenery/building-factory';
 import { ElevatedDecorator } from '../scenery/elevated-decorator';
 import { FreewayRenderer } from '../scenery/freeway-renderer';
 import { RoadDecorator } from '../scenery/road-decorator';
+import { RoadPathRenderer } from '../scenery/road-path-renderer';
 import type { AddTree, MaterialLibrary, SharedGeometries } from '../scene/world-scene';
 import { ChunkRingRenderer } from './chunk-ring-renderer';
 import { SurfaceMaterials } from './triangle-soup';
@@ -26,6 +27,7 @@ function testRenderer(city: CityModel): ChunkRingRenderer {
     freeways: new FreewayRenderer(scene, city.map, library, geometries),
     addTree,
     isRoadBend: () => false,
+    roadPaths: new RoadPathRenderer(city.map, library),
   }, true);
 }
 

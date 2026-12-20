@@ -174,7 +174,10 @@ export class RoadNetwork {
     if (RoadNetwork.isMedian(tile)) return [];
     const column = columnOf(index);
     const row = rowOf(index);
-    const found: number[] = [];
+    // Along roads off the grid (diagonals) through this block's centre.
+    const found: number[] = this.map.paths.at(index).flatMap((path) => path.centreNeighbours(index));
+    // A block only a path covers has no grid road: cars follow the path, or don't drive there (verges).
+    if (!tile.roadAxes.x && !tile.roadAxes.z) return found;
 
     // Up the ramps whose foot is this block.
     for (let rowOffset = -1; rowOffset <= 1; rowOffset++) {
@@ -185,7 +188,7 @@ export class RoadNetwork {
     }
 
     // Along the street: only where both blocks carry a road along that axis, unless a median gap allows a turn.
-    const runsAlong = (road: Tile, axis: Axis) => road.roadAxes.x === undefined && road.roadAxes.z === undefined ? true : road.roadAxes[axis] !== undefined;
+    const runsAlong = (road: Tile, axis: Axis) => road.roadAxes[axis] !== undefined;
     for (const [columnOffset, rowOffset] of EDGE_NEIGHBOR_OFFSETS) {
       const neighbour = this.map.tileAt(column + columnOffset, row + rowOffset);
       if (!neighbour?.isRoad || RoadNetwork.isMedian(neighbour)) continue;
