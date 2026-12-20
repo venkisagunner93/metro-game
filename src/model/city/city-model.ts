@@ -40,7 +40,7 @@ export class CityModel {
     // Until the player looks elsewhere, the simulation works around the starting city.
     activity.setFocus(CITY_ORIGIN + CITY_SIZE / 2, CITY_ORIGIN + CITY_SIZE / 2);
     this.simulation = new CitySimulation(this.map, this.lotPlanner, this.treasury, random, activity);
-    this.editor = new CityEditor(this.map, this.treasury, this.lotPlanner, this.exitPlanner, this.freeways, random, (index) => { this.simulation.noteEdit(index); });
+    this.editor = new CityEditor(this.map, this.treasury, this.lotPlanner, this.exitPlanner, this.freeways, this.roads, random, (index) => { this.simulation.noteEdit(index); });
     this.inspector = new Inspector(this.map, this.lotPlanner);
     this.generator = new CityGenerator(this.map, this.lotPlanner, this.exitPlanner, this.namer, random);
     // The city builds planned freeways a little each day.

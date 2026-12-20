@@ -37,6 +37,12 @@ async function balance(page: Page): Promise<number> {
 }
 
 /** Open a tool's menu by hovering its rail button, then pick an option. */
+/** Zones keep to roads: lay a short road beside the block the tests zone. */
+async function layRoadBesideZoneBlock(page: Page): Promise<void> {
+  const row = OPEN_ZONE_BLOCK.row + 1;
+  await page.evaluate(([from, to]) => window.metroTest?.drawRoad(from, to, 'small'), [[OPEN_ZONE_BLOCK.column - 2, row], [OPEN_ZONE_BLOCK.column + 2, row]] as const);
+}
+
 async function chooseToolOption(page: Page, toolName: string, optionLabel: string): Promise<void> {
   await page.getByRole('button', { name: toolName, exact: true }).hover();
   await page.getByRole('menuitemradio', { name: new RegExp(optionLabel) }).click();
@@ -69,6 +75,7 @@ test('stays within the draw-call budget on a 2,560-block map', async ({ page }) 
 
 test('keeps the city between visits, and forgets it for a new city', async ({ page }) => {
   const errors = await openGame(page);
+  await layRoadBesideZoneBlock(page);
   await chooseToolOption(page, 'Zones', 'Industry');
   const zoneAt = await screenPositionOf(page, OPEN_ZONE_BLOCK);
   await page.mouse.click(zoneAt.x, zoneAt.y);
@@ -92,6 +99,7 @@ test('keeps the city between visits, and forgets it for a new city', async ({ pa
 
 test('keeps the city when going to the District layer and back', async ({ page }) => {
   const errors = await openGame(page);
+  await layRoadBesideZoneBlock(page);
   await chooseToolOption(page, 'Zones', 'Industry');
   const zoneAt = await screenPositionOf(page, OPEN_ZONE_BLOCK);
   await page.mouse.click(zoneAt.x, zoneAt.y);
@@ -152,6 +160,7 @@ test('Escape finishes the road being laid, and again puts the tool down', async 
 test('zones open land with the default Homes zone', async ({ page }) => {
   const errors = await openGame(page);
   await expect(page.locator('#tool-chip-title')).toHaveText('Zones: Homes');
+  await layRoadBesideZoneBlock(page);
   const target = await screenPositionOf(page, OPEN_ZONE_BLOCK);
   await page.mouse.click(target.x, target.y);
   expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'R' });

@@ -19,10 +19,19 @@ describe('CityEditor', () => {
   const open = (columnOffset = 0, rowOffset = 0) => indexAt(OPEN_COLUMN + columnOffset, OPEN_ROW + rowOffset);
   const options = { zone: 'R', service: 'School' } as const;
 
-  it('zones open land for free', () => {
+  it('zones open land beside a road for free, but not land too far from one', () => {
+    expect(city.editor.paint(open(), 'zone', options)).toBeNull();
+    expect(city.map.tile(open()).kind).toBe('grass');
+    expect(city.editor.buildRoad(city.editor.planRoad(open(-5, 1), open(5, 1), 'small'))).toBeNull();
+    const balance = city.treasury.balance;
     expect(city.editor.paint(open(), 'zone', options)).toBeNull();
     expect(city.map.tile(open()).kind).toBe('R');
-    expect(city.treasury.balance).toBe(STARTING_BALANCE);
+    // Three blocks back from the road is as deep as zones go.
+    city.editor.paint(open(0, -2), 'zone', options);
+    expect(city.map.tile(open(0, -2)).kind).toBe('R');
+    city.editor.paint(open(0, -3), 'zone', options);
+    expect(city.map.tile(open(0, -3)).kind).toBe('grass');
+    expect(city.treasury.balance).toBe(balance);
   });
 
   it('charges for a park and a school', () => {

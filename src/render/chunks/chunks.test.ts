@@ -5,6 +5,7 @@ import { farChunkColor } from './far-layer';
 import { AGING_PER_RUN, FrameBudgetScheduler, type BuildSteps } from './frame-budget-scheduler';
 import { chunkDistance, chunksAround, desiredLevel, fogFor, radiiFor } from './ring-planner';
 import { SurfaceMaterials, TriangleSoup } from './triangle-soup';
+import { clipToZoneEdge } from './chunk-builders';
 
 describe('ring planner', () => {
   const radii = { near: 1, mid: 4, far: 10 };
@@ -182,5 +183,17 @@ describe('farChunkColor', () => {
     const distance = (color: THREE.Color) => Math.hypot(color.r - openCountry.r, color.g - openCountry.g, color.b - openCountry.b);
     expect(distance(denseHomes)).toBeGreaterThan(distance(sparseHomes));
     expect(industry.getHex()).not.toBe(denseHomes.getHex());
+  });
+});
+
+describe('clipToZoneEdge', () => {
+  it('keeps the part of a block on the zone\'s side of its edge', () => {
+    const block: [number, number][] = [[0, 0], [0, 1], [1, 1], [1, 0]];
+    // An edge across the block's middle, the zone to the west of it.
+    const half = clipToZoneEdge(block, { footColumn: 0, footRow: 0, awayColumn: 1, awayRow: 0, limit: 0.5 });
+    expect(half).toEqual([[0, 0], [0, 1], [0.5, 1], [0.5, 0]]);
+    // Wholly inside, wholly outside.
+    expect(clipToZoneEdge(block, { footColumn: 0, footRow: 0, awayColumn: 1, awayRow: 0, limit: 2 })).toHaveLength(4);
+    expect(clipToZoneEdge(block, { footColumn: 0, footRow: 0, awayColumn: 1, awayRow: 0, limit: -1 })).toHaveLength(0);
   });
 });

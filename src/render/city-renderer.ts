@@ -60,6 +60,11 @@ export class CityRenderer {
       addTree,
       isRoadBend: (index) => model.map.tile(index).isJunction && model.roads.junctionShapeAt(index)?.bend != null,
       isRoadCut: (index) => model.map.tile(index).isRoad && model.roads.gridCutAt(index) !== null,
+      roadsideZonesOf: (index) => model.roads.roadsideZonesAt(index),
+      zoneEdgeOf: (index) => {
+        const reach = model.roads.zoneReachAt(index);
+        return reach?.kind === 'path' ? reach : null;
+      },
       roadPaths: new RoadPathRenderer(model.map, model.roads, materials),
     }, reducedMotion);
     this.traffic = new TrafficRenderer(scene, model, materials, geometries, random);

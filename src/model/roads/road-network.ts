@@ -6,7 +6,7 @@
 import type { CityMap } from '../map/city-map';
 import { EDGE_NEIGHBOR_OFFSETS, TILE_COUNT, columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampHeight } from '../freeways/ramp-geometry';
-import type { RampPlacement, Tile } from '../map/tile';
+import { isZone, type RampPlacement, type Tile } from '../map/tile';
 import { junctionControl, junctionControlOf, type JunctionControl } from './junction-rules';
 import type { RoadPath } from './road-path';
 import { junctionShapeAt, type JunctionShape, type RoadLookup } from './road-shapes';
@@ -16,6 +16,26 @@ export const ELEVATED_NODE_OFFSET = TILE_COUNT;
 /** How many blocks either way gridCutAt looks for roads off the grid, and follows the grid road. */
 const CUT_SEARCH = 3;
 const CUT_RUN_LIMIT = 64;
+
+/** How deep zones reach from a road, in blocks: as deep as the deepest lot, so every zone can build. */
+export const ZONE_DEPTH = 3;
+/**
+ * Beside a road off the grid, zones reach this far from the band's edge, measured across the road:
+ * as far as a building turned to face it reaches. The zone ends at a straight line there.
+ */
+export const PATH_ZONE_DEPTH = 2;
+/** A block whose middle is up to this far past that line (so the line still cuts it) is zoned, as the part inside the line. */
+const PATH_ZONE_OVERLAP = 0.7;
+
+/**
+ * Why a block can be zoned: a grid road within ZONE_DEPTH blocks straight along its row or column
+ * ('grid'), or a road off the grid whose band's edge is within PATH_ZONE_DEPTH across it ('path'). For
+ * a path, the zone stops at a line parallel to the road: points p with (p − foot)·away ≤ limit,
+ * where foot is on the centre line and away points across the road towards the block.
+ */
+export type ZoneReach =
+  | { kind: 'grid' }
+  | { kind: 'path'; footColumn: number; footRow: number; awayColumn: number; awayRow: number; limit: number };
 
 /** How far back from a rounded corner each curb stops, in blocks; the curve runs between. */
 export const CORNER_TRIM = 0.45;
@@ -274,6 +294,86 @@ export class RoadNetwork {
     const axis = tile.roadAxes.x ? 'x' : tile.roadAxes.z ? 'z' : null;
     if (!axis) return undefined;
     return this.map.paths.at(index).find((path) => path.crossesGridRoadAt(index, axis));
+  }
+
+  /** Whether, and how far, a block can be zoned (see ZoneReach); null when it's too far from any road. */
+  zoneReachAt(index: number): ZoneReach | null {
+    const column = columnOf(index);
+    const row = rowOf(index);
+    for (const [columnStep, rowStep] of EDGE_NEIGHBOR_OFFSETS) {
+      for (let step = 1; step <= ZONE_DEPTH; step++) {
+        const tile = this.map.tileAt(column + columnStep * step, row + rowStep * step);
+        if (!tile) break;
+        if (tile.isRoad && (tile.roadAxes.x || tile.roadAxes.z) && tile.mainRoadTier !== 'highway') return { kind: 'grid' };
+        if (tile.isRoad) break;
+      }
+    }
+    const middleColumn = column + 0.5;
+    const middleRow = row + 0.5;
+    let best: (ZoneReach & { kind: 'path' }) | null = null;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const path of this.pathsInChunksAround(column, row)) {
+      const limit = path.width / 2 + PATH_ZONE_DEPTH;
+      if (!path.isWithinBounds(middleColumn, middleRow, limit + 1.5)) continue;
+      const away = path.awayFrom(middleColumn, middleRow);
+      // Blocks the line cuts through count too (those with a fair share inside it), drawn cut along it.
+      if (away.distance > limit + PATH_ZONE_OVERLAP || away.distance >= bestDistance) continue;
+      // Beside the road, not off past one of its ends.
+      if (away.pastEnd > 0.5) continue;
+      bestDistance = away.distance;
+      best = {
+        kind: 'path', limit, awayColumn: away.awayColumn, awayRow: away.awayRow,
+        footColumn: middleColumn - away.awayColumn * away.distance, footRow: middleRow - away.awayRow * away.distance,
+      };
+    }
+    return best;
+  }
+
+  /**
+   * For a block that a road off the grid has made road: the zoned blocks beside it, one each side
+   * of the road at most, with the half of this block on that side (as a ZoneReach-style edge, the
+   * part where (p − foot)·away ≤ 0). The road's band only covers a stripe of the block; its corners
+   * either side take the colour of the zone next to them.
+   */
+  roadsideZonesAt(index: number): { zoneIndex: number; footColumn: number; footRow: number; awayColumn: number; awayRow: number; limit: number }[] {
+    const tile = this.map.tile(index);
+    const path = this.map.paths.at(index)[0];
+    if (!path || !tile.isRoad || tile.roadAxes.x || tile.roadAxes.z) return [];
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const here = path.awayFrom(column + 0.5, row + 0.5);
+    const footColumn = column + 0.5 - here.awayColumn * here.distance;
+    const footRow = row + 0.5 - here.awayRow * here.distance;
+    const sides: { zoneIndex: number; footColumn: number; footRow: number; awayColumn: number; awayRow: number; limit: number }[] = [];
+    const taken = new Set<number>();
+    for (const [columnStep, rowStep] of EDGE_NEIGHBOR_OFFSETS) {
+      const beside = this.map.tileAt(column + columnStep, row + rowStep);
+      if (!beside || !isZone(beside.kind)) continue;
+      // Which side of the road that neighbour is on.
+      const across = (column + columnStep + 0.5 - footColumn) * here.awayColumn + (row + rowStep + 0.5 - footRow) * here.awayRow;
+      const side = across >= 0 ? 1 : -1;
+      if (taken.has(side)) continue;
+      taken.add(side);
+      sides.push({ zoneIndex: indexAt(column + columnStep, row + rowStep), footColumn, footRow, awayColumn: -here.awayColumn * side, awayRow: -here.awayRow * side, limit: 0 });
+    }
+    return sides;
+  }
+
+  /** Paths in the chunk holding this block and the chunks around it. */
+  private pathsInChunksAround(column: number, row: number): Set<RoadPath> {
+    const found = new Set<RoadPath>();
+    const size = this.map.size / this.map.chunksPerSide;
+    const chunkColumn = Math.floor(column / size);
+    const chunkRow = Math.floor(row / size);
+    for (let rowStep = -1; rowStep <= 1; rowStep++) {
+      for (let columnStep = -1; columnStep <= 1; columnStep++) {
+        const atColumn = chunkColumn + columnStep;
+        const atRow = chunkRow + rowStep;
+        if (atColumn < 0 || atRow < 0 || atColumn >= this.map.chunksPerSide || atRow >= this.map.chunksPerSide) continue;
+        for (const path of this.map.paths.inChunk(atRow * this.map.chunksPerSide + atColumn)) found.add(path);
+      }
+    }
+    return found;
   }
 
   /** Ramps whose foot lands on this block or right beside it, in line with the ramp. */

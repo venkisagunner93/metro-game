@@ -27,6 +27,8 @@ describe('SaveGame', () => {
     const first = newGame(backend);
     expect(await first.saves.load()).toBe(false);
     first.city.newCity();
+    // Zones keep to roads: lay one beside the block first.
+    first.city.editor.buildRoad(first.city.editor.planRoad(indexAt(CITY_ORIGIN + 30, CITY_ORIGIN + 22), indexAt(CITY_ORIGIN + 34, CITY_ORIGIN + 22), 'small'));
     first.city.editor.paint(indexAt(CITY_ORIGIN + 32, CITY_ORIGIN + 21), 'zone', { zone: 'I', service: 'School' });
     first.planner.saved = { plans: [{ id: 4, points: [[1, 2], [3, 4]], build: false, exitMarks: [] }], nextId: 5 };
     await first.saves.save();

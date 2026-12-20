@@ -72,6 +72,28 @@ describe('land beside a road off the grid', () => {
   });
 });
 
+describe('how far zones reach from roads', () => {
+  it('follows a road off the grid: a strip two blocks deep, ending at a line along the road', () => {
+    const city = new CityModel(new SeededRandom(11));
+    const diagonal = city.editor.planStretch([20.5, 100.5], [30.5, 110.5], 'small');
+    if (!diagonal) throw new Error('a diagonal');
+    city.editor.buildRoad(diagonal.plan);
+    // Beside the road, on a line across it through (25.5, 105.5): each block out is 0.707 further.
+    const reachAt = (stepsOut: number) => city.roads.zoneReachAt(indexAt(25 + stepsOut, 105));
+    const near = reachAt(1);
+    expect(near?.kind).toBe('path');
+    if (near?.kind !== 'path') throw new Error('a strip');
+    expect(near.limit).toBeCloseTo(2.5, 6);
+    expect(near.awayColumn).toBeCloseTo(Math.SQRT1_2, 3);
+    expect(near.awayRow).toBeCloseTo(-Math.SQRT1_2, 3);
+    // Four blocks out the line still cuts the block (2.83 from the centre line); five out is past it.
+    expect(reachAt(4)?.kind).toBe('path');
+    expect(reachAt(5)).toBeNull();
+    // Past the road's end there is nothing to face.
+    expect(city.roads.zoneReachAt(indexAt(33, 113))).toBeNull();
+  });
+});
+
 describe('a grid road running into a road off the grid', () => {
   it('stops at its centre line, so no square end pokes out past it', () => {
     const city = new CityModel(new SeededRandom(3));

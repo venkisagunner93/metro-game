@@ -45,6 +45,7 @@ export class RoadPath {
    * The rest of the footprint (blocks the band only clips) stays land, which can be zoned.
    */
   readonly roadBlocks: number[];
+  private cachedBounds: readonly [number, number, number, number] | null = null;
 
   constructor(
     readonly id: number,
@@ -65,19 +66,47 @@ export class RoadPath {
     this.roadBlocks = this.footprint.filter((index) => centres.has(index) || this.nearestSample((index % gridSize) + 0.5, Math.floor(index / gridSize) + 0.5).distance <= this.width / 2 + ROAD_BLOCK_TOLERANCE);
   }
 
+  /** The box around the centre line, in blocks: [min column, min row, max column, max row]. */
+  get bounds(): readonly [number, number, number, number] {
+    if (!this.cachedBounds) {
+      let minColumn = Number.POSITIVE_INFINITY;
+      let minRow = Number.POSITIVE_INFINITY;
+      let maxColumn = Number.NEGATIVE_INFINITY;
+      let maxRow = Number.NEGATIVE_INFINITY;
+      for (const [column, row] of this.samples) {
+        minColumn = Math.min(minColumn, column);
+        minRow = Math.min(minRow, row);
+        maxColumn = Math.max(maxColumn, column);
+        maxRow = Math.max(maxRow, row);
+      }
+      this.cachedBounds = [minColumn, minRow, maxColumn, maxRow];
+    }
+    return this.cachedBounds;
+  }
+
+  /** Whether a point (in blocks) could be within `reach` of the centre line: a quick test before measuring. */
+  isWithinBounds(column: number, row: number, reach: number): boolean {
+    const [minColumn, minRow, maxColumn, maxRow] = this.bounds;
+    return column >= minColumn - reach && column <= maxColumn + reach && row >= minRow - reach && row <= maxRow + reach;
+  }
+
   /**
-   * Where the road runs past a point (in blocks): its distance from the centre line, and the unit
-   * direction across the road from the centre line towards the point.
+   * Where the road runs past a point (in blocks): its distance from the centre line, the unit
+   * direction across the road from the centre line towards the point, and how far past the road's
+   * end the point is (0 beside the road).
    */
-  awayFrom(column: number, row: number): { distance: number; awayColumn: number; awayRow: number } {
+  awayFrom(column: number, row: number): { distance: number; awayColumn: number; awayRow: number; pastEnd: number } {
     const { sample } = this.nearestSample(column, row);
     const frame = this.frame(sample);
     const offsetColumn = column - frame.column;
     const offsetRow = row - frame.row;
-    // Measured across the road, so a point past the road's end still gets a sideways direction.
+    // Measured across the road, so a point past the road's end still gets a sideways direction;
+    // `pastEnd` says how far past the end it is, along the road.
     const across = offsetColumn * frame.normalColumn + offsetRow * frame.normalRow;
     const sign = across >= 0 ? 1 : -1;
-    return { distance: Math.abs(across), awayColumn: frame.normalColumn * sign, awayRow: frame.normalRow * sign };
+    const atEnd = sample === 0 || sample === this.lastSample;
+    const pastEnd = atEnd ? Math.abs(offsetColumn * frame.tangentColumn + offsetRow * frame.tangentRow) : 0;
+    return { distance: Math.abs(across), awayColumn: frame.normalColumn * sign, awayRow: frame.normalRow * sign, pastEnd };
   }
 
   get lastSample(): number {

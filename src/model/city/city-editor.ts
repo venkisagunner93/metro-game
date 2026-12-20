@@ -6,6 +6,7 @@ import { EXIT_COST, type ExitPlan, type ExitPlanner, type RampCell } from '../fr
 import type { FreewayNetwork } from '../freeways/freeway-network';
 import { columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { junctionControl, type JunctionControl } from '../roads/junction-rules';
+import type { RoadNetwork } from '../roads/road-network';
 import { CURVE_RADIUS, RoadPath } from '../roads/road-path';
 import { junctionShapeAt, type RoadLookup } from '../roads/road-shapes';
 import type { LotPlanner } from '../buildings/lot-planner';
@@ -116,6 +117,7 @@ export class CityEditor {
     private readonly lotPlanner: LotPlanner,
     private readonly exitPlanner: ExitPlanner,
     private readonly freeways: FreewayNetwork,
+    private readonly roads: RoadNetwork,
     private readonly random: RandomSource,
     /** Told about every block the player changes, so the simulation keeps that part of the region active. */
     private readonly noteEdit: (index: number) => void = () => undefined,
@@ -126,6 +128,8 @@ export class CityEditor {
     const tile = this.map.tile(index);
     switch (tool) {
       case 'zone':
+        // Zones keep to the roads: only land close enough to one for a building to reach it.
+        if (!this.canZone(index)) return null;
         if (tile.kind === 'grass' || (isZone(tile.kind) && tile.kind !== options.zone)) return this.replace(index, options.zone, 0);
         return null;
       case 'park':
@@ -135,6 +139,11 @@ export class CityEditor {
       case 'bulldoze':
         return this.bulldoze(index);
     }
+  }
+
+  /** Whether a block is close enough to a road to be zoned (see RoadNetwork.zoneReachAt). */
+  canZone(index: number): boolean {
+    return this.roads.zoneReachAt(index) !== null;
   }
 
   /** Land a road off the grid runs over the edge of: zones only (their buildings keep clear of the road). */

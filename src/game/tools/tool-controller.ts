@@ -172,7 +172,7 @@ export class ToolController {
       case 'bulldoze': return HOVER_REFUSED;
       case 'zone': {
         const zone = this.chosenZone();
-        return tile.kind === 'grass' || isZone(tile.kind) ? ZONE_HOVER[zone] : HOVER_REFUSED;
+        return (tile.kind === 'grass' || isZone(tile.kind)) && this.model.editor.canZone(index) ? ZONE_HOVER[zone] : HOVER_REFUSED;
       }
       default: return tile.kind === 'grass' ? HOVER_OK : HOVER_REFUSED;
     }
