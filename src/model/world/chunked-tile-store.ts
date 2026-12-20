@@ -20,6 +20,8 @@ export class TileChunk {
   readonly routeId = new Uint32Array(BLOCKS_PER_CHUNK);
   /** Set by every write; saving uses it to keep only chunks the player changed. */
   modified = false;
+  /** Counts writes, so renderers can tell their mesh of this chunk is out of date. */
+  version = 0;
 
   constructor(
     readonly chunkColumn: number,
@@ -78,8 +80,37 @@ export class ChunkedTileStore {
       chunk = new TileChunk(Math.floor(column / CHUNK_SIZE), Math.floor(row / CHUNK_SIZE));
       this.chunks.set(key, chunk);
     }
-    chunk[field][ChunkedTileStore.offsetIn(column, row)] = value;
+    const offset = ChunkedTileStore.offsetIn(column, row);
+    if (chunk[field][offset] === value) return;
+    chunk[field][offset] = value;
     chunk.modified = true;
+    chunk.version++;
+  }
+
+  /** The chunk key of a block: row-major over chunks. */
+  chunkKeyOf(index: number): number {
+    const column = index % this.size;
+    return this.chunkKey(column, (index - column) / this.size);
+  }
+
+  /** The chunk at chunk coordinates, if it exists. */
+  chunkAt(chunkColumn: number, chunkRow: number): TileChunk | undefined {
+    if (chunkColumn < 0 || chunkRow < 0 || chunkColumn >= this.chunksPerSide || chunkRow >= this.chunksPerSide) return undefined;
+    return this.chunks.get(chunkRow * this.chunksPerSide + chunkColumn);
+  }
+
+  /** Every existing chunk. */
+  existingChunks(): IterableIterator<TileChunk> {
+    return this.chunks.values();
+  }
+
+  /** Block indices of one chunk (clipped to the map), in index order. */
+  indicesInChunk(chunkColumn: number, chunkRow: number): number[] {
+    const indices: number[] = [];
+    for (let row = chunkRow * CHUNK_SIZE; row < Math.min(this.size, (chunkRow + 1) * CHUNK_SIZE); row++) {
+      for (let column = chunkColumn * CHUNK_SIZE; column < Math.min(this.size, (chunkColumn + 1) * CHUNK_SIZE); column++) indices.push(row * this.size + column);
+    }
+    return indices;
   }
 
   /** How many chunks exist: the rest of the world is implicit grass. */

@@ -233,6 +233,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus-ring); ou
 .planner-aside { flex: none; width: 270px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
 .planner-header { display: flex; justify-content: space-between; align-items: center; }
 .planner-title { font-size: 18px; color: #fff; }
+.planner-zoom { display: flex; gap: 6px; }
 .planner-instructions { font-size: 13px; line-height: 1.5; color: var(--text-soft); }
 .planner-legend { display: flex; flex-direction: column; gap: 8px; font-size: 12px; color: var(--text-soft); }
 .planner-legend-row { display: flex; align-items: center; gap: 8px; }

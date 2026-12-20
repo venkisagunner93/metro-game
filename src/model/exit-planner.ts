@@ -212,15 +212,17 @@ export class ExitPlanner {
 
   /** Remove every ramp of an exit and widen its decks again. */
   removeExit(exitId: number): void {
-    this.map.forEachTile((tile, index) => {
-      const deck = tile.deck;
-      if (deck?.droppedForExit === exitId) {
-        deck.droppedForExit = null;
-        deck.dropOpen = false;
+    const rampBlocks: number[] = [];
+    for (const [index, structure] of this.map.structures.entries()) {
+      if (structure.type === 'deck' && structure.droppedForExit === exitId) {
+        structure.droppedForExit = null;
+        structure.dropOpen = false;
         this.map.markChanged(index);
+      } else if (structure.type === 'ramp' && structure.ramp.exitId === exitId) {
+        rampBlocks.push(index);
       }
-    });
-    for (const index of this.map.findIndices((tile) => tile.ramp?.exitId === exitId)) {
+    }
+    for (const index of rampBlocks) {
       this.map.setTile(index, new TileRecord('grass', this.map.tile(index).seed));
       this.map.markChangedAround(index);
     }

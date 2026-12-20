@@ -9,8 +9,10 @@ import { GRID_SIZE } from '../config';
 import { TILE_COUNT, columnOf, indexIfInside, isInsideGrid, rowOf } from './grid';
 import type { Lot } from './lot';
 import { Tile, type ElevatedStructure, type RoadAxes, type ServiceRole, type TileKind } from './tile';
-import { ChunkedTileStore } from './world/chunked-tile-store';
+import { ChunkedTileStore, type TileChunk } from './world/chunked-tile-store';
+import { CityTotals, type DevelopmentTotals } from './world/city-totals';
 import { LotStore } from './world/lot-store';
+import { StructureStore } from './world/structure-store';
 import {
   MEDIAN_GAP_BIT,
   SEED_SCALE,
@@ -51,7 +53,8 @@ export interface MapChanges {
 interface MapStorage {
   blocks: ChunkedTileStore;
   lots: LotStore;
-  structures: Map<number, ElevatedStructure>;
+  structures: StructureStore;
+  totals: CityTotals;
 }
 
 /** A block of the map, read and written in place. */
@@ -84,7 +87,13 @@ class TileView extends Tile {
   }
 
   set level(level: number) {
+    const previous = this.read('level');
+    if (previous === level) return;
+    const { totals, blocks } = this.storage;
+    const chunkKey = blocks.chunkKeyOf(this.index);
+    totals.apply(this.kind, previous, chunkKey, -1);
     this.write('level', level);
+    totals.apply(this.kind, level, chunkKey, 1);
   }
 
   get serviceRole(): ServiceRole {
@@ -118,12 +127,11 @@ class TileView extends Tile {
   }
 
   get elevated(): ElevatedStructure | null {
-    return this.storage.structures.get(this.index) ?? null;
+    return this.storage.structures.get(this.index);
   }
 
   set elevated(structure: ElevatedStructure | null) {
-    if (structure) this.storage.structures.set(this.index, structure);
-    else this.storage.structures.delete(this.index);
+    this.storage.structures.set(this.index, structure);
   }
 
   get freewayRouteId(): number | null {
@@ -156,17 +164,19 @@ class TileView extends Tile {
 
 export class CityMap {
   readonly size = GRID_SIZE;
-  private readonly storage: MapStorage = {
-    blocks: new ChunkedTileStore(GRID_SIZE),
-    lots: new LotStore(),
-    structures: new Map(),
-  };
+  private readonly storage: MapStorage;
   private changedTiles = new Set<number>();
   private changedLots = new Set<Lot>();
   private removedLots = new Set<Lot>();
   private fullRebuild = true;
   /** Ramp feet of planned freeways; the road network shapes curbs and signals around them. */
   freewayFeet: FreewayFoot[] = [];
+
+  constructor() {
+    const blocks = new ChunkedTileStore(GRID_SIZE);
+    const chunkKeyOf = (index: number) => blocks.chunkKeyOf(index);
+    this.storage = { blocks, lots: new LotStore(chunkKeyOf), structures: new StructureStore(chunkKeyOf), totals: new CityTotals() };
+  }
 
   /** A map of open grass. */
   static empty(): CityMap {
@@ -176,6 +186,45 @@ export class CityMap {
   /** Every lot on the map. */
   get lots(): LotStore {
     return this.storage.lots;
+  }
+
+  /** Freeway decks and exit ramps, by block and by chunk. */
+  get structures(): StructureStore {
+    return this.storage.structures;
+  }
+
+  /** Running totals of development across the map. */
+  get totals(): DevelopmentTotals {
+    return this.storage.totals.map;
+  }
+
+  /** Running totals for one chunk. */
+  chunkTotals(chunkKey: number): DevelopmentTotals {
+    return this.storage.totals.chunk(chunkKey);
+  }
+
+  /** Chunks per side of the map. */
+  get chunksPerSide(): number {
+    return this.storage.blocks.chunksPerSide;
+  }
+
+  chunkKeyOf(index: number): number {
+    return this.storage.blocks.chunkKeyOf(index);
+  }
+
+  /** The chunk's storage, if anything has been built in it. */
+  chunkAt(chunkColumn: number, chunkRow: number): TileChunk | undefined {
+    return this.storage.blocks.chunkAt(chunkColumn, chunkRow);
+  }
+
+  /** Every chunk with anything built in it. */
+  builtChunks(): IterableIterator<TileChunk> {
+    return this.storage.blocks.existingChunks();
+  }
+
+  /** Block indices of a chunk, in index order. */
+  indicesInChunk(chunkColumn: number, chunkRow: number): number[] {
+    return this.storage.blocks.indicesInChunk(chunkColumn, chunkRow);
   }
 
   /** Chunks holding anything but grass; the rest of the map takes no memory. */
@@ -193,6 +242,7 @@ export class CityMap {
     this.storage.blocks.clear();
     this.storage.lots.clear();
     this.storage.structures.clear();
+    this.storage.totals.clear();
     this.freewayFeet = [];
     this.fullRebuild = true;
     this.changedTiles.clear();
@@ -215,7 +265,9 @@ export class CityMap {
   /** Replace a block with `tile`'s contents; returns the live view of the new block. */
   setTile(index: number, tile: Tile): Tile {
     const view = this.tile(index);
-    const { blocks } = this.storage;
+    const { blocks, totals } = this.storage;
+    const chunkKey = blocks.chunkKeyOf(index);
+    totals.apply(view.kind, view.level, chunkKey, -1);
     blocks.write('kind', index, encodeKind(tile.kind));
     blocks.write('seed', index, Math.round(tile.seed * SEED_SCALE));
     blocks.write('level', index, tile.level);
@@ -227,6 +279,7 @@ export class CityMap {
     view.lot = tile.lot;
     view.elevated = tile.elevated;
     view.freewayRouteId = tile.freewayRouteId;
+    totals.apply(tile.kind, tile.level, chunkKey, 1);
     this.changedTiles.add(index);
     return view;
   }

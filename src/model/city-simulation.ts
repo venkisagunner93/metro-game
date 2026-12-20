@@ -6,7 +6,7 @@ import { columnOf, indexAt, isInsideGrid, rowOf } from './grid';
 import type { Lot } from './lot';
 import type { LotPlanner } from './lot-planner';
 import type { RandomSource } from './random';
-import { isService, isZone, type TileKind, type ZoneKind } from './tile';
+import { isZone, type TileKind, type ZoneKind } from './tile';
 import type { Treasury } from './treasury';
 
 /** Jobs per level of a shop or office block, and of an industrial block. */
@@ -106,18 +106,8 @@ export class CitySimulation {
   }
 
   statistics(): CityStatistics {
-    let homeLevels = 0;
-    let commercialLevels = 0;
-    let industrialLevels = 0;
-    let serviceBlocks = 0;
-    let roadBlocks = 0;
-    this.map.forEachTile((tile) => {
-      if (tile.kind === 'R') homeLevels += tile.level;
-      else if (tile.kind === 'C') commercialLevels += tile.level;
-      else if (tile.kind === 'I') industrialLevels += tile.level;
-      else if (isService(tile.kind)) serviceBlocks++;
-      else if (tile.isRoad) roadBlocks++;
-    });
+    // Running totals kept by the map: no block-by-block count, however big the map.
+    const { homeLevels, commercialLevels, industrialLevels, serviceBlocks, roadBlocks } = this.map.totals;
 
     const population = homeLevels * RESIDENTS_PER_HOME_LEVEL;
     const jobs = commercialLevels * JOBS_PER_COMMERCIAL_LEVEL + industrialLevels * JOBS_PER_INDUSTRIAL_LEVEL + serviceBlocks * JOBS_PER_SERVICE_BLOCK;
@@ -178,12 +168,9 @@ export class CitySimulation {
 
   /** Occupancy creeps towards what demand supports, with a little noise. */
   private driftOccupancy(stats: CityStatistics): void {
-    const seen = new Set<Lot>();
-    this.map.forEachTile((tile) => {
-      const lot = tile.lot;
-      if (!lot?.properties || seen.has(lot)) return;
-      seen.add(lot);
+    for (const lot of this.map.lots.all()) {
       const properties = lot.properties;
+      if (!properties) continue;
       const supported = properties.kind === 'home'
         ? 0.45 + stats.demandHomes * 0.5
         : properties.kind === 'mixed'
@@ -191,7 +178,7 @@ export class CitySimulation {
           : 0.4 + (lot.zone === 'I' ? stats.demandIndustry : stats.demandShops) * 0.55;
       properties.occupancy += (Math.min(1, supported) - properties.occupancy) * 0.02 + (this.random.next() - 0.5) * 0.02;
       properties.occupancy = Math.max(0, Math.min(1, properties.occupancy));
-    });
+    }
   }
 
   private randomCityBlock(): number {

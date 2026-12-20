@@ -6,7 +6,8 @@ import { GRID_SIZE } from '../config';
 export type PlannerPoint = readonly [number, number];
 
 /** Large roads by block, for checking crossings: none, along x, along z, or a junction of large roads. */
-export type LargeRoadMap = readonly LargeRoadKind[];
+/** What large road, if any, is at a block. A function, so no whole-map array is ever built. */
+export type LargeRoadLookup = (column: number, row: number) => LargeRoadKind;
 export type LargeRoadKind = 'none' | 'alongX' | 'alongZ' | 'junction';
 
 /** Corners are rounded to this radius in blocks. */
@@ -28,7 +29,7 @@ export type PlacementProblem = string;
 export class FreewayDraft {
   private placedPoints: [number, number][] = [];
 
-  constructor(private readonly largeRoads: LargeRoadMap | null) {}
+  constructor(private readonly largeRoads: LargeRoadLookup | null) {}
 
   get points(): readonly PlannerPoint[] {
     return this.placedPoints;
@@ -94,7 +95,7 @@ export class FreewayDraft {
       const column = Math.floor(from[0] + (to[0] - from[0]) * distance / length);
       const row = Math.floor(from[1] + (to[1] - from[1]) * distance / length);
       if (column < 0 || row < 0 || column >= GRID_SIZE || row >= GRID_SIZE) continue;
-      const kind = this.largeRoads[row * GRID_SIZE + column];
+      const kind = this.largeRoads(column, row);
       if (kind === 'junction') return 'Cross large roads between junctions, not through one.';
       if ((kind === 'alongX' && directionColumn !== 0) || (kind === 'alongZ' && directionRow !== 0)) return 'Cross large roads straight on, at 90°.';
     }
@@ -178,7 +179,7 @@ export function smoothCorners(points: readonly PlannerPoint[]): [number, number]
 }
 
 /** Large-road crossings along a path, each marked with whether an exit fits there. */
-export function findExitMarks(path: readonly PlannerPoint[], largeRoads: LargeRoadMap): ExitMark[] {
+export function findExitMarks(path: readonly PlannerPoint[], largeRoads: LargeRoadLookup): ExitMark[] {
   const samples = resampleEveryHalfBlock(path);
   const lastSample = samples.length - 1;
   const directionAt = (sampleNumber: number): [number, number] => {
@@ -191,7 +192,7 @@ export function findExitMarks(path: readonly PlannerPoint[], largeRoads: LargeRo
     const sample = samples[sampleNumber] as [number, number];
     const column = Math.floor(sample[0]);
     const row = Math.floor(sample[1]);
-    return column >= 0 && row >= 0 && column < GRID_SIZE && row < GRID_SIZE ? largeRoads[row * GRID_SIZE + column] ?? 'none' : 'none';
+    return column >= 0 && row >= 0 && column < GRID_SIZE && row < GRID_SIZE ? largeRoads(column, row) : 'none';
   };
   const crossesAlong = (sampleNumber: number) => { const kind = kindAt(sampleNumber); return kind === 'alongX' || kind === 'alongZ'; };
 

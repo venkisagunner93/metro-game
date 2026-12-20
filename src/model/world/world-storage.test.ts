@@ -102,3 +102,53 @@ describe('CityMap on chunked storage', () => {
     expect(city.map.lots.count).toBe(0);
   });
 });
+
+describe('running totals and indexes', () => {
+  function recount(map: CityMap) {
+    const totals = { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0 };
+    map.forEachTile((tile) => {
+      if (tile.kind === 'R') totals.homeLevels += tile.level;
+      else if (tile.kind === 'C') totals.commercialLevels += tile.level;
+      else if (tile.kind === 'I') totals.industrialLevels += tile.level;
+      else if (['School', 'Clinic', 'Police', 'Transit', 'Coal'].includes(tile.kind)) totals.serviceBlocks++;
+      else if (tile.isRoad) totals.roadBlocks++;
+    });
+    return totals;
+  }
+
+  it('match a full recount after growth, shrinking, road building and bulldozing', () => {
+    const city = new CityModel(new SeededRandom(11));
+    city.newCity();
+    for (let day = 0; day < 60; day++) city.simulation.advanceDay();
+    city.editor.buildRoad(city.editor.planRoad(indexAt(5, 5), indexAt(12, 5), 'medium'));
+    const someLot = city.map.findIndices((tile) => tile.lot !== null)[0] ?? -1;
+    city.editor.paint(someLot, 'bulldoze', { zone: 'R', service: 'School' });
+    expect({ ...city.map.totals }).toEqual(recount(city.map));
+  });
+
+  it('adds up chunk by chunk to the whole map', () => {
+    const city = new CityModel(new SeededRandom(12));
+    city.newCity();
+    let homeLevels = 0;
+    for (const chunk of city.map.builtChunks()) homeLevels += city.map.chunkTotals(chunk.chunkRow * city.map.chunksPerSide + chunk.chunkColumn).homeLevels;
+    expect(homeLevels).toBe(city.map.totals.homeLevels);
+  });
+
+  it('finds every lot through its chunk', () => {
+    const city = new CityModel(new SeededRandom(13));
+    city.newCity();
+    let indexed = 0;
+    for (const chunk of city.map.builtChunks()) indexed += city.map.lots.inChunk(chunk.chunkRow * city.map.chunksPerSide + chunk.chunkColumn).size;
+    expect(indexed).toBe(city.map.lots.count);
+    expect(indexed).toBeGreaterThan(50);
+  });
+
+  it('finds freeway structures through their chunk', () => {
+    const city = new CityModel(new SeededRandom(14));
+    city.newCity();
+    let indexed = 0;
+    for (const chunk of city.map.builtChunks()) indexed += city.map.structures.blocksInChunk(chunk.chunkRow * city.map.chunksPerSide + chunk.chunkColumn).size;
+    expect(indexed).toBe(city.map.structures.count);
+  });
+});
+

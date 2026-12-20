@@ -1,6 +1,7 @@
 /* Entry point for the main game screen: builds the model, the 3D scene and every panel,
    wires them together, and runs the frame loop. */
 
+import { HALF_GRID } from './config';
 import { FreewayPlanBook } from './game/freeway-plan-book';
 import { GameSession } from './game/game-session';
 import { SimulationClock, streetCarsFor } from './game/simulation-clock';
@@ -74,7 +75,11 @@ function startGame(): void {
 
   // Panels.
   const cameraPanel = new CameraPanel(cameraRig, skyCycle);
-  const planner = new FreewayPlannerPanel(stage, model, planBook, session, () => { toolController.cancelDrawing(); });
+  const planner = new FreewayPlannerPanel(stage, model, planBook, session, () => { toolController.cancelDrawing(); }, () => {
+    // The orbit target in world units, as a block position.
+    const target = world.controls.target;
+    return [target.x + HALF_GRID, target.z + HALF_GRID];
+  });
   const toolRail = new ToolRail(
     requireElement('tool-rail-buttons', HTMLElement),
     { dot: requireElement('tool-chip-dot', HTMLElement), title: requireElement('tool-chip-title', HTMLElement), hint: requireElement('tool-chip-hint', HTMLElement) },

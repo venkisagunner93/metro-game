@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { CityMap } from './city-map';
 import { CityModel } from './city-model';
-import { CORNER_RADIUS, FreewayDraft, cornerAt, smoothCorners, type LargeRoadMap } from './freeway-draft';
+import { CORNER_RADIUS, FreewayDraft, cornerAt, smoothCorners, type LargeRoadLookup } from './freeway-draft';
 import { CONSTRUCTION_RESERVE, FreewayRoute, resamplePolyline } from './freeway-network';
-import { TILE_COUNT, indexAt } from './grid';
+import { indexAt } from './grid';
 import { SeededRandom } from './random';
 
 describe('FreewayDraft', () => {
@@ -32,7 +32,7 @@ describe('FreewayDraft', () => {
   });
 
   it('refuses to cross a large road at an angle', () => {
-    const largeRoads: LargeRoadMap = Array.from({ length: TILE_COUNT }, (_unused, index) => (index % 96 === 30 ? 'alongZ' : 'none'));
+    const largeRoads: LargeRoadLookup = (column) => (column === 30 ? 'alongZ' : 'none');
     const draft = new FreewayDraft(largeRoads);
     draft.addPointNear([20, 20]);
     expect(draft.problemWith([40, 20])).toBe('');           // across the road at 90°
