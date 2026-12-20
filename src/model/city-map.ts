@@ -55,6 +55,9 @@ interface MapStorage {
   lots: LotStore;
   structures: StructureStore;
   totals: CityTotals;
+  /** Per chunk, changes saved with it that its block arrays don't show (see CityMap.touchChunk). */
+  chunkTouches: Map<number, number>;
+  touchChunk(chunkKey: number): void;
 }
 
 /** A block of the map, read and written in place. */
@@ -132,6 +135,7 @@ class TileView extends Tile {
 
   set elevated(structure: ElevatedStructure | null) {
     this.storage.structures.set(this.index, structure);
+    this.storage.touchChunk(this.storage.blocks.chunkKeyOf(this.index));
   }
 
   get freewayRouteId(): number | null {
@@ -175,7 +179,12 @@ export class CityMap {
   constructor() {
     const blocks = new ChunkedTileStore(GRID_SIZE);
     const chunkKeyOf = (index: number) => blocks.chunkKeyOf(index);
-    this.storage = { blocks, lots: new LotStore(chunkKeyOf), structures: new StructureStore(chunkKeyOf), totals: new CityTotals() };
+    const chunkTouches = new Map<number, number>();
+    this.storage = {
+      blocks, lots: new LotStore(chunkKeyOf), structures: new StructureStore(chunkKeyOf), totals: new CityTotals(),
+      chunkTouches,
+      touchChunk: (chunkKey) => { chunkTouches.set(chunkKey, (chunkTouches.get(chunkKey) ?? 0) + 1); },
+    };
   }
 
   /** A map of open grass. */
@@ -237,8 +246,49 @@ export class CityMap {
     return this.storage.blocks.bytes;
   }
 
+  /**
+   * Something saved with a chunk changed that its block arrays don't show: a lot's name or
+   * occupancy, say. Saving compares save versions to find chunks to write again.
+   */
+  touchChunk(chunkKey: number): void {
+    this.storage.touchChunk(chunkKey);
+  }
+
+  /** The player edited a building's details. */
+  noteLotEdited(lot: Lot): void {
+    this.touchChunk(this.chunkKeyOf(lot.anchorIndex));
+  }
+
+  /** Grows whenever anything saved with the chunk changes. */
+  saveVersionOf(chunk: TileChunk): number {
+    const chunkKey = chunk.chunkRow * this.chunksPerSide + chunk.chunkColumn;
+    return chunk.version + (this.storage.chunkTouches.get(chunkKey) ?? 0);
+  }
+
+  /**
+   * Put saved chunks, lots and structures back, replacing everything; running totals are recounted.
+   * Lots must come with the ids their blocks refer to.
+   */
+  restore(saved: { chunks: Iterable<{ chunkColumn: number; chunkRow: number; data: Uint8Array }>; lots: Iterable<Lot>; nextLotId: number; structures: Iterable<readonly [number, ElevatedStructure]>; freewayFeet: FreewayFoot[] }): void {
+    this.reset();
+    const { blocks, lots, structures, totals } = this.storage;
+    for (const { chunkColumn, chunkRow, data } of saved.chunks) {
+      const chunk = blocks.restoreChunk(chunkColumn, chunkRow, data);
+      const chunkKey = chunkRow * this.chunksPerSide + chunkColumn;
+      for (const index of blocks.indicesInChunk(chunk.chunkColumn, chunk.chunkRow)) {
+        const view = new TileView(this.storage, index);
+        totals.apply(view.kind, view.level, chunkKey, 1);
+      }
+    }
+    for (const lot of saved.lots) lots.add(lot);
+    lots.nextLotId = saved.nextLotId;
+    for (const [index, structure] of saved.structures) structures.set(index, structure);
+    this.freewayFeet = saved.freewayFeet;
+  }
+
   /** Back to open grass, e.g. for a new city. */
   reset(): void {
+    this.storage.chunkTouches.clear();
     this.storage.blocks.clear();
     this.storage.lots.clear();
     this.storage.structures.clear();
@@ -327,10 +377,12 @@ export class CityMap {
 
   markLotChanged(lot: Lot): void {
     this.changedLots.add(lot);
+    this.touchChunk(this.chunkKeyOf(lot.anchorIndex));
   }
 
   /** A lot is gone: drop it from the store and tell the renderer. */
   markLotRemoved(lot: Lot): void {
+    this.touchChunk(this.chunkKeyOf(lot.anchorIndex));
     this.storage.lots.remove(lot);
     this.changedLots.delete(lot);
     this.removedLots.add(lot);

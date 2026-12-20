@@ -26,6 +26,8 @@ export interface MetroTestHandle {
   selectedIndex(): number;
   /** What the last frame cost to draw. */
   renderStats(): RenderStats;
+  /** Save the city now; resolves to the number of chunks written. */
+  saveNow(): Promise<number>;
 }
 
 /** Numbers from the renderer, for budget checks. */
@@ -52,7 +54,16 @@ export interface CameraView {
   target: THREE.Vector3;
 }
 
-export function installTestHandle(model: CityModel, session: GameSession, view: CameraView, canvas: HTMLCanvasElement, renderStats: () => RenderStats): void {
+/** What the handle reads besides the model and session. */
+export interface TestHandleSources {
+  view: CameraView;
+  canvas: HTMLCanvasElement;
+  renderStats: () => RenderStats;
+  saveNow: () => Promise<number>;
+}
+
+export function installTestHandle(model: CityModel, session: GameSession, sources: TestHandleSources): void {
+  const { view, canvas, renderStats, saveNow } = sources;
   const { camera } = view;
   const projected = new THREE.Vector3();
   window.metroTest = {
@@ -78,6 +89,7 @@ export function installTestHandle(model: CityModel, session: GameSession, view: 
     day: () => model.simulation.day,
     selectedIndex: () => session.selectedIndex,
     renderStats,
+    saveNow,
   };
 }
 

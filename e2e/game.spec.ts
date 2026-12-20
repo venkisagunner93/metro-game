@@ -67,6 +67,29 @@ test('stays within the draw-call budget on a 2,560-block map', async ({ page }) 
   expect(errors).toEqual([]);
 });
 
+test('keeps the city between visits, and forgets it for a new city', async ({ page }) => {
+  const errors = await openGame(page);
+  await chooseToolOption(page, 'Zones', 'Industry');
+  const zoneAt = await screenPositionOf(page, OPEN_ZONE_BLOCK);
+  await page.mouse.click(zoneAt.x, zoneAt.y);
+  expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'I' });
+  const balance = await page.evaluate(() => window.metroTest?.balance());
+  await page.evaluate(() => window.metroTest?.saveNow());
+
+  await page.reload();
+  await expect(page.locator('#loading-message')).toBeHidden();
+  await page.waitForFunction(() => window.metroTest !== undefined);
+  expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'I' });
+  expect(await page.evaluate(() => window.metroTest?.balance())).toBe(balance);
+
+  await page.getByRole('button', { name: 'New city' }).click();
+  await page.evaluate(() => window.metroTest?.saveNow());
+  await page.reload();
+  await page.waitForFunction(() => window.metroTest !== undefined);
+  expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'grass' });
+  expect(errors).toEqual([]);
+});
+
 test('draws a medium road by dragging, and pays for it', async ({ page }) => {
   const errors = await openGame(page);
   await chooseToolOption(page, 'Roads', 'Medium road');

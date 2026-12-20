@@ -1,0 +1,208 @@
+/* Keeps the player's city in the browser (IndexedDB) and brings it back on the next visit.
+
+   Saving is incremental: each chunk is a record of its own, written again only when its save
+   version has moved since the last save. A save of a city where little happened writes the small
+   state record and a handful of chunks. */
+
+import type { CityModel } from '../model/city-model';
+import { captureChunk, captureState, isLoadable, restoreCity, type CitySnapshot, type SavedChunk, type SavedCityState } from '../model/save/city-snapshot';
+import type { TileChunk } from '../model/world/chunked-tile-store';
+import type { PlannedRoute } from './freeway-plan-book';
+
+/** The planner's own record: its routes (with their exit marks) and the next route number. */
+export interface PlannerSave {
+  plans: PlannedRoute[];
+  nextId: number;
+}
+
+export interface SavedGame extends CitySnapshot {
+  planner: PlannerSave;
+}
+
+/** Where saves go. */
+export interface SaveBackend {
+  load(): Promise<SavedGame | null>;
+  /** Write the state and these chunks; with `replaceAll`, chunks not listed are deleted first. */
+  write(update: { state: SavedCityState; planner: PlannerSave; chunks: SavedChunk[]; replaceAll: boolean }): Promise<void>;
+  clear(): Promise<void>;
+}
+
+/** The planner, as saving sees it. */
+export interface PlannerRecord {
+  snapshot(): PlannerSave;
+  restore(saved: PlannerSave): void;
+}
+
+export class SaveGame {
+  private savedVersions = new WeakMap<TileChunk, number>();
+  /** The next save replaces every chunk record (a new city was started). */
+  private replaceAll = true;
+  private saving: Promise<number> | null = null;
+
+  constructor(
+    private readonly model: CityModel,
+    private readonly planner: PlannerRecord,
+    private readonly backend: SaveBackend,
+    private readonly gridSize: number,
+  ) {}
+
+  /** Load the saved city, if there is one this version of the game can read. Returns whether it did. */
+  async load(): Promise<boolean> {
+    const saved = await this.backend.load();
+    if (!saved || !isLoadable(saved, this.gridSize)) return false;
+    restoreCity(this.model, saved);
+    this.planner.restore(saved.planner);
+    // What was just loaded is what's stored.
+    this.replaceAll = false;
+    this.savedVersions = new WeakMap();
+    for (const chunk of this.model.map.builtChunks()) this.savedVersions.set(chunk, this.model.map.saveVersionOf(chunk));
+    return true;
+  }
+
+  /** The player started a new city: the next save replaces the old one entirely. */
+  startNewCity(): void {
+    this.replaceAll = true;
+    this.savedVersions = new WeakMap();
+  }
+
+  /** Write what changed since the last save. Resolves to the number of chunks written. */
+  save(): Promise<number> {
+    // One save at a time; a call during a save waits for it, then saves again.
+    const previous = this.saving ?? Promise.resolve(0);
+    const next = previous.then(() => this.writeChanges(), () => this.writeChanges());
+    this.saving = next;
+    void next.finally(() => { if (this.saving === next) this.saving = null; });
+    return next;
+  }
+
+  private async writeChanges(): Promise<number> {
+    const map = this.model.map;
+    const changed: { chunk: TileChunk; version: number }[] = [];
+    for (const chunk of map.builtChunks()) {
+      const version = map.saveVersionOf(chunk);
+      if (this.replaceAll || this.savedVersions.get(chunk) !== version) changed.push({ chunk, version });
+    }
+    const replaceAll = this.replaceAll;
+    await this.backend.write({
+      state: captureState(this.model, this.gridSize),
+      planner: this.planner.snapshot(),
+      chunks: changed.map(({ chunk }) => captureChunk(this.model, chunk)),
+      replaceAll,
+    });
+    if (replaceAll) this.replaceAll = false;
+    for (const { chunk, version } of changed) this.savedVersions.set(chunk, version);
+    return changed.length;
+  }
+
+  /** Save every `intervalMs` and whenever the page is hidden. Returns a function that stops it. */
+  startAutosave(intervalMs: number): () => void {
+    const saveQuietly = () => { this.save().catch((error: unknown) => { console.warn('Saving the city failed', error); }); };
+    const timer = setInterval(saveQuietly, intervalMs);
+    const onHidden = () => { if (document.visibilityState === 'hidden') saveQuietly(); };
+    document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('pagehide', saveQuietly);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('pagehide', saveQuietly);
+    };
+  }
+}
+
+/** Keeps saves in memory: for tests, and when the browser offers no storage. */
+export class MemorySaveBackend implements SaveBackend {
+  private state: { state: SavedCityState; planner: PlannerSave } | null = null;
+  private readonly chunks = new Map<number, SavedChunk>();
+  writes = 0;
+
+  load(): Promise<SavedGame | null> {
+    const stored = this.state;
+    if (!stored) return Promise.resolve(null);
+    return Promise.resolve(structuredClone({ ...stored, chunks: [...this.chunks.values()] }));
+  }
+
+  write(update: { state: SavedCityState; planner: PlannerSave; chunks: SavedChunk[]; replaceAll: boolean }): Promise<void> {
+    this.writes++;
+    if (update.replaceAll) this.chunks.clear();
+    this.state = structuredClone({ state: update.state, planner: update.planner });
+    for (const chunk of update.chunks) this.chunks.set(chunk.key, structuredClone(chunk));
+    return Promise.resolve();
+  }
+
+  clear(): Promise<void> {
+    this.state = null;
+    this.chunks.clear();
+    return Promise.resolve();
+  }
+
+  get chunkCount(): number {
+    return this.chunks.size;
+  }
+}
+
+const DATABASE_NAME = 'metro-game';
+const DATABASE_VERSION = 1;
+const STATE_STORE = 'state';
+const CHUNK_STORE = 'chunks';
+const STATE_KEY = 'city';
+
+/** Turn an IndexedDB request into a promise. */
+function completed<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => { resolve(request.result); };
+    request.onerror = () => { reject(request.error ?? new Error('IndexedDB request failed')); };
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => { resolve(); };
+    transaction.onabort = () => { reject(transaction.error ?? new Error('IndexedDB transaction aborted')); };
+    transaction.onerror = () => { reject(transaction.error ?? new Error('IndexedDB transaction failed')); };
+  });
+}
+
+/** Saves in the browser's IndexedDB: one record for the state, one per chunk. */
+export class IndexedDbSaveBackend implements SaveBackend {
+  private constructor(private readonly database: IDBDatabase) {}
+
+  /** Open the database, or null when the browser won't give us one (private windows, old browsers). */
+  static async open(): Promise<IndexedDbSaveBackend | null> {
+    if (typeof indexedDB === 'undefined') return null;
+    try {
+      const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains(STATE_STORE)) database.createObjectStore(STATE_STORE);
+        if (!database.objectStoreNames.contains(CHUNK_STORE)) database.createObjectStore(CHUNK_STORE, { keyPath: 'key' });
+      };
+      return new IndexedDbSaveBackend(await completed(request));
+    } catch (error) {
+      console.warn('The city cannot be saved in this browser', error);
+      return null;
+    }
+  }
+
+  async load(): Promise<SavedGame | null> {
+    const transaction = this.database.transaction([STATE_STORE, CHUNK_STORE], 'readonly');
+    const stored = await completed(transaction.objectStore(STATE_STORE).get(STATE_KEY)) as { state: SavedCityState; planner: PlannerSave } | undefined;
+    const chunks = await completed(transaction.objectStore(CHUNK_STORE).getAll()) as SavedChunk[];
+    return stored ? { ...stored, chunks } : null;
+  }
+
+  async write(update: { state: SavedCityState; planner: PlannerSave; chunks: SavedChunk[]; replaceAll: boolean }): Promise<void> {
+    const transaction = this.database.transaction([STATE_STORE, CHUNK_STORE], 'readwrite');
+    const chunkStore = transaction.objectStore(CHUNK_STORE);
+    if (update.replaceAll) chunkStore.clear();
+    for (const chunk of update.chunks) chunkStore.put(chunk);
+    transaction.objectStore(STATE_STORE).put({ state: update.state, planner: update.planner }, STATE_KEY);
+    await transactionDone(transaction);
+  }
+
+  async clear(): Promise<void> {
+    const transaction = this.database.transaction([STATE_STORE, CHUNK_STORE], 'readwrite');
+    transaction.objectStore(STATE_STORE).clear();
+    transaction.objectStore(CHUNK_STORE).clear();
+    await transactionDone(transaction);
+  }
+}

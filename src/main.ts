@@ -1,9 +1,10 @@
 /* Entry point for the main game screen: builds the model, the 3D scene and every panel,
    wires them together, and runs the frame loop. */
 
-import { HALF_GRID } from './config';
+import { GRID_SIZE, HALF_GRID } from './config';
 import { FreewayPlanBook } from './game/freeway-plan-book';
 import { GameSession } from './game/game-session';
+import { IndexedDbSaveBackend, MemorySaveBackend, SaveGame } from './game/save-game';
 import { SimulationClock, streetCarsFor } from './game/simulation-clock';
 import { applyCameraViewFromAddress, installTestHandle } from './game/test-handle';
 import { ToolController } from './game/tool-controller';
@@ -33,8 +34,10 @@ const IDLE_FRAME_INTERVAL_MS = 100;
 const ACTIVE_AFTER_INPUT_MS = 1000;
 /** Street cars on screen before the simulation has run. */
 const STARTING_STREET_CARS = 14;
+/** The city is saved this often, and whenever the page is hidden. */
+const AUTOSAVE_INTERVAL_MS = 20_000;
 
-function startGame(): void {
+async function startGame(): Promise<void> {
   const stage = requireElement('map-stage', HTMLElement);
   const canvas = requireElement('map-canvas', HTMLCanvasElement);
   const loadingMessage = requireElement('loading-message', HTMLElement);
@@ -51,23 +54,28 @@ function startGame(): void {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const random = new SystemRandom();
 
-  // Model: the simulated city.
+  // Model: the simulated city; renderer: draws it.
   const model = new CityModel(random);
-  model.newCity();
-
-  // Rendering: draws the model.
   const renderer = new CityRenderer(world, model, random, reducedMotion);
-  renderer.sync();
-  renderer.syncTraffic(STARTING_STREET_CARS);
   const skyCycle = new SkyCycle(world, stage, reducedMotion);
   const cameraRig = new CameraRig(world);
-  loadingMessage.hidden = true;
 
   // Game: the player's tools and the clock.
   const session = new GameSession();
   const toolController = new ToolController(model, session, renderer.overlays);
   const mapPointer = new MapPointer(canvas, world.camera, toolController);
   const planBook = new FreewayPlanBook(model, renderer, session);
+
+  // Carry on with the saved city, or start Port Ashford.
+  const saveGame = new SaveGame(model, planBook, (await IndexedDbSaveBackend.open()) ?? new MemorySaveBackend(), GRID_SIZE);
+  const loaded = await saveGame.load().catch((error: unknown) => {
+    console.warn('The saved city could not be loaded; starting a new one', error);
+    return false;
+  });
+  if (!loaded) model.newCity();
+  renderer.sync();
+  renderer.syncTraffic(loaded ? streetCarsFor(model.simulation.statistics().population) : STARTING_STREET_CARS);
+  loadingMessage.hidden = true;
   const clock = new SimulationClock(model, session, () => {
     renderer.syncTraffic(streetCarsFor(model.simulation.statistics().population));
     planBook.refreshOverlay();
@@ -94,6 +102,8 @@ function startGame(): void {
   requireElement('new-city-button', HTMLButtonElement).addEventListener('click', () => {
     toolController.cancelDrawing();
     model.newCity();
+    saveGame.startNewCity();
+    void saveGame.save();
     session.clearSelection();
     renderer.sync();
     renderer.syncTraffic(STARTING_STREET_CARS);
@@ -106,13 +116,18 @@ function startGame(): void {
 
   // End-to-end tests read the game through this handle; it exists in development builds only.
   if (import.meta.env.DEV) {
-    installTestHandle(model, session, { camera: world.camera, target: world.controls.target }, canvas, () => ({
-      drawCalls: world.renderer.info.render.calls,
-      triangles: world.renderer.info.render.triangles,
-      pendingBuilds: renderer.chunks.pendingBuilds,
-      levels: renderer.chunks.levelCounts(),
-      cars: renderer.carCount,
-    }));
+    installTestHandle(model, session, {
+      view: { camera: world.camera, target: world.controls.target },
+      canvas,
+      renderStats: () => ({
+        drawCalls: world.renderer.info.render.calls,
+        triangles: world.renderer.info.render.triangles,
+        pendingBuilds: renderer.chunks.pendingBuilds,
+        levels: renderer.chunks.levelCounts(),
+        cars: renderer.carCount,
+      }),
+      saveNow: () => saveGame.save(),
+    });
     if (window.metroTest) applyCameraViewFromAddress(window.metroTest, new URLSearchParams(window.location.search));
   }
 
@@ -129,6 +144,7 @@ function startGame(): void {
   session.subscribe(markInput);
 
   clock.start();
+  const stopAutosave = saveGame.startAutosave(AUTOSAVE_INTERVAL_MS);
   let previousFrameTime = performance.now();
   const drawFrame = (frameTime: number) => {
     requestAnimationFrame(drawFrame);
@@ -152,6 +168,7 @@ function startGame(): void {
 
   window.addEventListener('pagehide', () => {
     clock.stop();
+    stopAutosave();
     mapPointer.dispose();
     world.dispose();
   });
@@ -183,4 +200,4 @@ function wireKeyboard(stage: HTMLElement, cameraRig: CameraRig, onEscape: () => 
   });
 }
 
-startGame();
+startGame().catch((error: unknown) => { console.error(error); });

@@ -125,7 +125,10 @@ export class SelectionPanel {
     this.resetButton.type = 'button';
     this.resetButton.addEventListener('click', () => {
       const lot = this.selectedLot();
-      if (lot) model.namer.resetToCityChoice(lot);
+      if (lot) {
+        model.namer.resetToCityChoice(lot);
+        model.map.noteLotEdited(lot);
+      }
       session.notifyChanged();
     });
 
@@ -148,10 +151,12 @@ export class SelectionPanel {
   }
 
   private edit(field: 'name' | 'kind' | 'use', value: string): void {
-    const properties = this.selectedLot()?.properties;
-    if (!properties) return;
+    const lot = this.selectedLot();
+    const properties = lot?.properties;
+    if (!lot || !properties) return;
     if (field === 'kind' && !isUseKind(value)) return;
     this.model.namer.edit(properties, field, value);
+    this.model.map.noteLotEdited(lot);
     this.session.notifyChanged();
   }
 

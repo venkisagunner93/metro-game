@@ -93,6 +93,11 @@ export class CitySimulation {
     this.activity.reset();
   }
 
+  /** Carry on from a saved day. */
+  restoreDay(day: number): void {
+    this.currentDay = day;
+  }
+
   /** The player changed this block: its chunk stays active for a while. */
   noteEdit(index: number): void {
     this.activity.noteEdit(this.map.chunkKeyOf(index), this.currentDay);
@@ -221,6 +226,8 @@ export class CitySimulation {
    */
   private driftOccupancy(chunkKey: number, stats: CityStatistics, days: number, noise: RandomSource | null): void {
     const remainingGap = (1 - OCCUPANCY_PULL) ** days;
+    // Occupancy is saved with the chunk's lots.
+    this.map.touchChunk(chunkKey);
     for (const lot of this.map.lots.inChunk(chunkKey)) {
       const properties = lot.properties;
       if (!properties) continue;

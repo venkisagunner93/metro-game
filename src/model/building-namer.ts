@@ -62,6 +62,15 @@ export class BuildingNamer {
 
   constructor(private readonly random: RandomSource) {}
 
+  /** The number the next building's id gets, for saving. */
+  get nextNumber(): number {
+    return this.nextBuildingNumber;
+  }
+
+  set nextNumber(number: number) {
+    this.nextBuildingNumber = number;
+  }
+
   /** Start numbering again for a new city. */
   reset(): void {
     this.nextBuildingNumber = 1;

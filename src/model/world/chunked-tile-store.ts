@@ -8,6 +8,8 @@ const BLOCKS_PER_CHUNK = CHUNK_SIZE * CHUNK_SIZE;
 
 /** Per-block fields, one typed array each. */
 export type TileField = 'kind' | 'level' | 'seed' | 'roadX' | 'roadZ' | 'flags' | 'lotId' | 'routeId';
+/** Field order in a packed chunk. */
+const PACKED_FIELDS: readonly TileField[] = ['kind', 'level', 'seed', 'roadX', 'roadZ', 'flags', 'lotId', 'routeId'];
 
 export class TileChunk {
   readonly kind = new Uint8Array(BLOCKS_PER_CHUNK);
@@ -37,6 +39,29 @@ export class TileChunk {
   /** Bytes this chunk holds: 15 per block (1+1+2+1+1+1+4+4). */
   static get bytes(): number {
     return BLOCKS_PER_CHUNK * (1 + 1 + 2 + 1 + 1 + 1 + 4 + 4);
+  }
+
+  /** Every field's bytes, one after another, for saving. */
+  pack(): Uint8Array {
+    const packed = new Uint8Array(TileChunk.bytes);
+    let offset = 0;
+    for (const field of PACKED_FIELDS) {
+      const values = this[field];
+      packed.set(new Uint8Array(values.buffer, values.byteOffset, values.byteLength), offset);
+      offset += values.byteLength;
+    }
+    return packed;
+  }
+
+  /** Fill the fields from `pack`'s output. */
+  unpack(packed: Uint8Array): void {
+    if (packed.byteLength !== TileChunk.bytes) throw new RangeError(`A packed chunk is ${String(TileChunk.bytes)} bytes, not ${String(packed.byteLength)}`);
+    let offset = 0;
+    for (const field of PACKED_FIELDS) {
+      const values = this[field];
+      new Uint8Array(values.buffer, values.byteOffset, values.byteLength).set(packed.subarray(offset, offset + values.byteLength));
+      offset += values.byteLength;
+    }
   }
 }
 
@@ -134,6 +159,14 @@ export class ChunkedTileStore {
       }
     }
     return indices.sort((first, second) => first - second);
+  }
+
+  /** Put a saved chunk back. */
+  restoreChunk(chunkColumn: number, chunkRow: number, packed: Uint8Array): TileChunk {
+    const chunk = new TileChunk(chunkColumn, chunkRow);
+    chunk.unpack(packed);
+    this.chunks.set(chunkRow * this.chunksPerSide + chunkColumn, chunk);
+    return chunk;
   }
 
   clear(): void {

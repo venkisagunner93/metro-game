@@ -57,6 +57,18 @@ export class FreewayPlanBook {
     return { builtBlocks: Math.round(route.builtSamples / 2), totalBlocks: Math.round(route.lastSample / 2) };
   }
 
+  /** The plans as saved. */
+  snapshot(): { plans: PlannedRoute[]; nextId: number } {
+    return { plans: structuredClone([...this.routes]), nextId: this.nextId };
+  }
+
+  /** Bring back saved plans (the model's routes are restored with the city). */
+  restore(saved: { plans: PlannedRoute[]; nextId: number }): void {
+    this.routes = structuredClone(saved.plans);
+    this.nextId = saved.nextId;
+    this.apply();
+  }
+
   /** Redraw the overlay, e.g. after construction moved on. */
   refreshOverlay(): void {
     this.overlay.showFreewayPlans(this.routes, (id) => this.model.freeways.route(id));

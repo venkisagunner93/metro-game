@@ -46,6 +46,13 @@ export class Treasury {
     this.currentBalance += this.lastMonthFlow;
   }
 
+  /** Put saved money back. */
+  restore(saved: { balance: number; taxRate: number; monthlyFlow: number }): void {
+    this.currentBalance = saved.balance;
+    this.currentTaxRate = Math.max(MINIMUM_TAX_RATE, Math.min(MAXIMUM_TAX_RATE, saved.taxRate));
+    this.lastMonthFlow = saved.monthlyFlow;
+  }
+
   reset(): void {
     this.currentBalance = STARTING_BALANCE;
     this.currentTaxRate = STARTING_TAX_RATE;

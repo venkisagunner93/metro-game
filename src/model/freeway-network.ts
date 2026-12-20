@@ -112,7 +112,7 @@ export class FreewayRoute {
   readonly claimedTiles = new Set<number>();
   exits: FreewayExit[] = [];
 
-  constructor(readonly id: number, points: readonly (readonly [number, number])[]) {
+  constructor(readonly id: number, readonly points: readonly (readonly [number, number])[]) {
     this.samples = resamplePolyline(points, SAMPLE_SPACING);
   }
 
@@ -235,6 +235,26 @@ export class FreewayNetwork {
 
   route(id: number): FreewayRoute | undefined {
     return this.routes.get(id);
+  }
+
+  /**
+   * Put a saved route back as it was: its plan, how far it's built, the ground it holds and its exits.
+   * The map (decks, ramps, claimed blocks) is restored separately.
+   */
+  restoreRoute(saved: { id: number; points: readonly (readonly [number, number])[]; build: boolean; builtSamples: number; claimedTiles: readonly number[]; exits: FreewayExit[] }): void {
+    const route = new FreewayRoute(saved.id, saved.points);
+    route.wantsBuilding = saved.build;
+    route.builtSamples = saved.builtSamples;
+    for (const index of saved.claimedTiles) route.claimedTiles.add(index);
+    route.exits = saved.exits;
+    this.routes.set(route.id, route);
+    this.changedRoutes.add(route);
+  }
+
+  /** Forget every route without touching the map (before restoring a saved city). */
+  clearRoutes(): void {
+    for (const route of this.routes.values()) this.removedRoutes.add(route);
+    this.routes.clear();
   }
 
   /** Match the routes to the planner's plans: add new ones, drop deleted ones, pick up Build presses. */
