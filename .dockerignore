@@ -1,0 +1,13 @@
+# Keep the build context small and the image reproducible: dependencies are installed
+# inside the image from package-lock.json, never copied from the host.
+node_modules
+dist
+coverage
+.git
+.devcontainer
+.vscode
+.DS_Store
+*.log
+compose.yaml
+Dockerfile
+.dockerignore

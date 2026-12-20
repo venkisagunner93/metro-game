@@ -1,0 +1,22 @@
+# Start the game:   docker compose up --build
+# Then open:        http://localhost:8080
+# Stop it:          docker compose down
+#
+# The image builds only if typecheck, lint and tests pass.
+
+name: metro-game
+
+services:
+  game:
+    image: metro-game:latest
+    build: .
+    ports:
+      - "${GAME_PORT:-8080}:8080"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp # nginx keeps its pid and temp files here
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

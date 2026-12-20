@@ -3,6 +3,21 @@
 A city-building game for the browser, built with TypeScript and Three.js.
 The UI follows the design canvas *City builder: main game screen* (main 3D screen, District layer, City layer).
 
+## Run the game
+
+With Docker running:
+
+```sh
+docker compose up --build -d     # build the image and start the server
+open http://localhost:8080       # play
+docker compose down              # stop it
+```
+
+The image builds only if typecheck, lint and tests pass. It contains just the built static files,
+served by unprivileged nginx on port 8080 (set `GAME_PORT` to use another host port). It's deployable
+anywhere that runs a container: `docker build -t metro-game .` then `docker run -p 8080:8080 metro-game`.
+`/healthz` answers `ok` for load-balancer health checks.
+
 ## Development setup
 
 The toolchain runs inside a dev container, so the host machine needs only Docker and VS Code.
