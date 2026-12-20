@@ -36,12 +36,14 @@ const TAKEN_FOR_CURVE: Readonly<Record<DrawableRoadTier, number>> = { small: 2, 
  * A stroke from `from` towards `to`, snapped to the nearest of the eight directions: the direction
  * (each part −1, 0 or 1) and how many blocks it runs. Null when it doesn't go anywhere.
  */
-function snappedStroke(from: readonly [number, number], to: readonly [number, number]): { direction: [number, number]; steps: number } | null {
+function snappedStroke(from: readonly [number, number], to: readonly [number, number], directions: 4 | 8 = 8): { direction: [number, number]; steps: number } | null {
   const columnDelta = to[0] - from[0];
   const rowDelta = to[1] - from[1];
   if (Math.hypot(columnDelta, rowDelta) < 0.75) return null;
-  const octant = Math.round(Math.atan2(rowDelta, columnDelta) / (Math.PI / 4));
-  const direction: [number, number] = [Math.round(Math.cos(octant * Math.PI / 4)), Math.round(Math.sin(octant * Math.PI / 4))];
+  // The nearest of the eight directions, or of the four along the grid.
+  const turn = (2 * Math.PI) / directions;
+  const nearest = Math.round(Math.atan2(rowDelta, columnDelta) / turn);
+  const direction: [number, number] = [Math.round(Math.cos(nearest * turn)), Math.round(Math.sin(nearest * turn))];
   const diagonal = direction[0] !== 0 && direction[1] !== 0;
   const steps = diagonal ? Math.round((Math.abs(columnDelta) + Math.abs(rowDelta)) / 2) : Math.round(Math.max(Math.abs(columnDelta), Math.abs(rowDelta)));
   return steps > 0 ? { direction, steps } : null;
@@ -112,6 +114,13 @@ export interface PaintOptions {
 export type EditResult = string | null;
 
 export class CityEditor {
+  /**
+   * Whether roads may run diagonally and turn with curves. Off: roads are straight along the grid
+   * and meet at right angles (curves and diagonals are for freeways only). The code for angled
+   * roads stays, for roads already built that way and for turning this back on.
+   */
+  allowAngledRoads = false;
+
   constructor(
     private readonly map: CityMap,
     private readonly treasury: Treasury,
@@ -389,9 +398,9 @@ export class CityEditor {
    * when `toward` is too close to `from` to go anywhere.
    */
   planStretch(from: readonly [number, number], toward: readonly [number, number], tier: DrawableRoadTier): { plan: RoadDrawPlan; end: [number, number] } | null {
-    const continued = this.stretchFromRoadEnd(from, toward, tier);
+    const continued = this.allowAngledRoads ? this.stretchFromRoadEnd(from, toward, tier) : undefined;
     if (continued !== undefined) return continued;
-    const pointed = snappedStroke(from, toward);
+    const pointed = snappedStroke(from, toward, this.allowAngledRoads ? 8 : 4);
     if (!pointed) return null;
     // Ending close to another road, the stretch joins it: its end moves onto that road's centre line.
     const joinAt = this.joinOntoRoad(from, pointed.direction, pointed.steps);
@@ -423,7 +432,16 @@ export class CityEditor {
       lastAlong = Math.floor(along) + direction * stroke.steps;
       acrossBlock = Math.floor(across);
     }
-    const startIndex = alongX ? blockAt(firstAlong, acrossBlock) : blockAt(acrossBlock, firstAlong);
+    const blockOf = (along: number, acrossPosition: number) => (alongX ? blockAt(along, acrossPosition) : blockAt(acrossPosition, along));
+    let startIndex = blockOf(firstAlong, acrossBlock);
+    // An avenue turning a corner from another's end starts on a block corner at that end's edge, with
+    // only the block on one side of it part of the old road: start there, so the two line up in a
+    // square corner (see roadCells).
+    const strokeAxis: Axis = alongX ? 'x' : 'z';
+    if (ROAD_TIERS[tier].widthInBlocks % 2 === 0 && !this.cornerSquareAt(startIndex, strokeAxis, tier)) {
+      const beside = blockOf(firstAlong, acrossBlock - 1);
+      if (this.cornerSquareAt(beside, strokeAxis, tier)) startIndex = beside;
+    }
     const endIndex = alongX ? blockAt(lastAlong, acrossBlock) : blockAt(acrossBlock, lastAlong);
     return RoadEditorLines.withActualEnd(this.planRoad(startIndex, endIndex, tier, ROAD_TIERS[tier].widthInBlocks === 2 ? -1 : 1, undefined, false), end);
   }
@@ -556,9 +574,9 @@ export class CityEditor {
   planRoad(startIndex: number, endIndex: number, tier: DrawableRoadTier, avenueSide: -1 | 1 = 1, diagonalLine?: [[number, number], [number, number]], findContinuation = true): RoadDrawPlan {
     // A stroke that continues from a road's end turns with a curve; a stroke ending on a road's end
     // counts as starting there.
-    const continued = findContinuation ? this.continuation(startIndex, endIndex, tier) ?? this.continuation(endIndex, startIndex, tier) : null;
+    const continued = this.allowAngledRoads && findContinuation ? this.continuation(startIndex, endIndex, tier) ?? this.continuation(endIndex, startIndex, tier) : null;
     if (continued) return this.planPath(continued.points, tier, continued);
-    const diagonal = this.diagonalPoints(startIndex, endIndex);
+    const diagonal = this.allowAngledRoads ? this.diagonalPoints(startIndex, endIndex) : null;
     if (diagonal) return this.planPath(diagonalLine ?? diagonal, tier);
     const cells = this.roadCells(startIndex, endIndex, tier, avenueSide).map((cell) => ({ ...cell, status: this.roadCellStatus(cell) }));
     let buildCount = 0;

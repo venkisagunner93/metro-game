@@ -54,12 +54,18 @@ interface RoadChain {
   /** This press started the chain: releasing it without dragging keeps the chain waiting. */
   startedByThisPress: boolean;
   plan: RoadDrawPlan | null;
+  /** Where the last click that laid a stretch was: clicking there again finishes the road. */
+  lastClickAt: [number, number] | null;
+  /** The size of road being laid: picking another finishes this road. */
+  road: DrawableRoadTier;
 }
 
 type GroundPoint = { column: number; row: number };
 
 /** A press that moves less than this (in blocks) before release is a click, not a drag. */
 const CLICK_TOLERANCE = 0.4;
+/** A click this close (in blocks) to the last one counts as the same spot, which finishes the road. */
+const SAME_SPOT = 0.6;
 
 const PLACEABLE_SERVICES = new Set<string>(['School', 'Clinic', 'Police', 'Transit']);
 
@@ -78,7 +84,7 @@ export class ToolController {
     session.subscribe(() => {
       this.showSelectionOutline();
       // Picking another tool finishes the road being laid.
-      if (this.chain && this.session.tool !== 'road') this.cancelDrawing();
+      if (this.chain && (this.session.tool !== 'road' || this.chosenRoad() !== this.chain.road)) this.cancelDrawing();
     });
   }
 
@@ -103,7 +109,7 @@ export class ToolController {
         this.chain.pointer = here;
         this.chain.startedByThisPress = false;
       } else {
-        this.chain = { from: CityEditor.snapToCentreLine(here, road), pointer: here, pressedAt: here, startedByThisPress: true, plan: null };
+        this.chain = { from: CityEditor.snapToCentreLine(here, road), pointer: here, pressedAt: here, startedByThisPress: true, plan: null, lastClickAt: null, road };
       }
       this.updateRoadPreview();
       return;
@@ -151,12 +157,19 @@ export class ToolController {
     const pressedAt = chain.pressedAt;
     chain.pressedAt = null;
     const dragged = Math.hypot(chain.pointer[0] - pressedAt[0], chain.pointer[1] - pressedAt[1]) > CLICK_TOLERANCE;
+    // The same spot clicked twice finishes the road, wherever the last stretch ended up.
+    const sameSpot = !dragged && chain.lastClickAt !== null && Math.hypot(chain.pointer[0] - chain.lastClickAt[0], chain.pointer[1] - chain.lastClickAt[1]) < SAME_SPOT;
+    if (sameSpot) {
+      this.cancelDrawing();
+      return;
+    }
     const stretch = this.model.editor.planStretch(chain.from, chain.pointer, this.chosenRoadTier());
     if (stretch && (dragged || !chain.startedByThisPress)) {
       // Lay this stretch; the next one starts where it ends.
       const result = this.model.editor.buildRoad(stretch.plan);
       if (result) this.session.showNote(result);
       else chain.from = stretch.end;
+      chain.lastClickAt = [chain.pointer[0], chain.pointer[1]];
     } else if (!stretch && !chain.startedByThisPress) {
       // The same spot clicked again: done.
       this.cancelDrawing();

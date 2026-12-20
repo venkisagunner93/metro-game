@@ -10,6 +10,9 @@ import type { RoadAxes } from '../map/tile';
 import type { RoadTier } from './road-tiers';
 
 /** A compass direction on the grid: north is −row, south +row, west −column, east +column. */
+/** Whether a road turning a right-angle corner is drawn as a curve. Off: the corner is square. */
+export const CURVED_CORNERS: boolean = false;
+
 export type Direction = 'north' | 'south' | 'west' | 'east';
 
 const DIRECTION_OFFSETS: Readonly<Record<Direction, readonly [number, number]>> = {

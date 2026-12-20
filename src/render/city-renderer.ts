@@ -1,3 +1,4 @@
+import { CURVED_CORNERS } from '../model/roads/road-shapes';
 /* The renderer's front door. It reads what changed in the model and tells the world renderer which
    chunks to redraw; it also runs the per-frame work: building chunks around the camera, fog, signals,
    cars and smoke. */
@@ -58,7 +59,7 @@ export class CityRenderer {
       buildings: new BuildingFactory(materials, geometries, addTree),
       freeways: this.freeways,
       addTree,
-      isRoadBend: (index) => model.map.tile(index).isJunction && model.roads.junctionShapeAt(index)?.bend != null,
+      isRoadBend: (index) => CURVED_CORNERS && model.map.tile(index).isJunction && model.roads.junctionShapeAt(index)?.bend != null,
       isRoadCut: (index) => model.map.tile(index).isRoad && model.roads.gridCutAt(index) !== null,
       roadPaths: new RoadPathRenderer(model.map, model.roads, materials),
     }, reducedMotion);

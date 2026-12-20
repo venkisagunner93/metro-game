@@ -40,6 +40,7 @@ describe('RoadPath', () => {
 describe('zoning cells beside a road off the grid', () => {
   const diagonalCity = () => {
     const city = new CityModel(new SeededRandom(9));
+    city.editor.allowAngledRoads = true;
     const diagonal = city.editor.planStretch([20.5, 100.5], [30.5, 110.5], 'small');
     if (!diagonal) throw new Error('a diagonal');
     expect(city.editor.buildRoad(diagonal.plan)).toBeNull();
@@ -124,6 +125,7 @@ describe('zoning cells beside a road off the grid', () => {
     if (!cell) throw new Error('a cell');
     city.editor.paintAt(cell.column, cell.row, 'zone', { zone: 'I', service: 'School' });
     const restored = new CityModel(new SeededRandom(2));
+    restored.editor.allowAngledRoads = true;
     restoreCity(restored, structuredClone(captureCity(city, GRID_SIZE)));
     const again = restored.map.frontage.cellAt(cell.column, cell.row);
     expect(again?.tile).toBe(cell.tile);
@@ -135,6 +137,7 @@ describe('zoning cells beside a road off the grid', () => {
 describe('a grid road running into a road off the grid', () => {
   it('stops at its centre line, so no square end pokes out past it', () => {
     const city = new CityModel(new SeededRandom(3));
+    city.editor.allowAngledRoads = true;
     // A diagonal avenue, then an avenue along x ending into it from the east.
     const diagonal = city.editor.planStretch([3, 63], [15, 75], 'medium');
     if (!diagonal) throw new Error('a diagonal');
@@ -167,6 +170,7 @@ describe('where roads off the grid meet others', () => {
 
   it('rounds the four corners where a diagonal crosses a grid road', () => {
     const city = new CityModel(new SeededRandom(5));
+    city.editor.allowAngledRoads = true;
     expect(city.editor.buildRoad(city.editor.planRoad(indexAt(20, 90), indexAt(40, 90), 'small'))).toBeNull();
     const diagonal = city.editor.planStretch([24.5, 84.5], [36.5, 96.5], 'small');
     if (!diagonal) throw new Error('a diagonal');
@@ -188,6 +192,7 @@ describe('drawing diagonal roads', () => {
   let city: CityModel;
   beforeEach(() => {
     city = new CityModel(new SeededRandom(6));
+    city.editor.allowAngledRoads = true;
     city.newCity();
   });
   const at = (column: number, row: number) => indexAt(5 + column, 5 + row);
@@ -216,6 +221,7 @@ describe('drawing diagonal roads', () => {
   it('keeps diagonal roads through a save', () => {
     city.editor.buildRoad(city.editor.planRoad(at(0, 0), at(8, 8), 'large'));
     const restored = new CityModel(new SeededRandom(7));
+    restored.editor.allowAngledRoads = true;
     restoreCity(restored, structuredClone(captureCity(city, GRID_SIZE)));
     expect(restored.map.paths.count).toBe(1);
     expect(restored.map.paths.at(at(4, 4))[0]?.tier).toBe('large');
@@ -227,6 +233,7 @@ describe('curves where a stroke continues from a road’s end', () => {
   let city: CityModel;
   beforeEach(() => {
     city = new CityModel(new SeededRandom(8));
+    city.editor.allowAngledRoads = true;
     city.newCity();
   });
   const at = (column: number, row: number) => indexAt(5 + column, 5 + row);
@@ -269,6 +276,7 @@ describe('junctions where a diagonal meets a road', () => {
   let city: CityModel;
   beforeEach(() => {
     city = new CityModel(new SeededRandom(9));
+    city.editor.allowAngledRoads = true;
     city.newCity();
   });
   const at = (column: number, row: number) => indexAt(5 + column, 5 + row);

@@ -11,7 +11,7 @@ import type { RoadPath } from '../../model/roads/road-path';
 import { isZone, type RoadLane, type Tile } from '../../model/map/tile';
 import { SeededRandom } from '../../model/shared/random';
 import { LampPoolMaker, PartBuilder, SurfaceBuilder, type Point3 } from './geometry-helpers';
-import { directionOffset, type Direction } from '../../model/roads/road-shapes';
+import { CURVED_CORNERS, directionOffset, type Direction } from '../../model/roads/road-shapes';
 import { ROAD_TIERS, type RoadTier } from '../../model/roads/road-tiers';
 import type { AddTree, MaterialLibrary, SharedGeometries } from '../scene/world-scene';
 
@@ -96,7 +96,7 @@ export class RoadDecorator {
     }
 
     // A road turning a corner: the square's first block draws the whole curve; the rest draw nothing.
-    const bend = tile.isJunction ? this.roads.junctionShapeAt(index) : null;
+    const bend = CURVED_CORNERS && tile.isJunction ? this.roads.junctionShapeAt(index) : null;
     if (bend?.bend) {
       if (column === bend.firstColumn && row === bend.firstRow) this.addBend(parts, bend.columns, bend.bend.tier, bend.bend.arms);
       group.position.set(worldX(index), 0, worldZ(index));
@@ -239,7 +239,7 @@ export class RoadDecorator {
       if (!opposite?.isJunction || !isGridRoad(opposite)) continue;
       if (!isGridRoad(tileTowards(columnSign, -rowSign)) || !isGridRoad(tileTowards(-columnSign, rowSign))) continue;
       const oppositeIndex = indexAt(vertexColumn + (columnSign > 0 ? -1 : 0), vertexRow + (rowSign > 0 ? -1 : 0));
-      if (this.roads.junctionShapeAt(oppositeIndex)?.bend) continue;
+      if (CURVED_CORNERS && this.roads.junctionShapeAt(oppositeIndex)?.bend) continue;
       return [columnSign, rowSign];
     }
     return null;

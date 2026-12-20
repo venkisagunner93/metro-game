@@ -156,11 +156,46 @@ describe('turning corners', () => {
   });
 });
 
-describe('laying roads stretch by stretch', () => {
+describe('laying roads: straight along the grid, with right-angle corners', () => {
+  let city: CityModel;
+  beforeEach(() => {
+    city = new CityModel(new SeededRandom(10));
+  });
+
+  it('lays a drag near 45° as a straight road along the grid, never a diagonal', () => {
+    const stretch = city.editor.planStretch([5.5, 5.5], [9.9, 10.3], 'small');
+    expect(stretch?.plan.path).toBeUndefined();
+    // Further down than across: straight down.
+    expect(stretch?.end).toEqual([5.5, 10.5]);
+    expect(stretch?.plan.cells.every((cell) => cell.axes.z !== undefined)).toBe(true);
+  });
+
+  it('turns a corner square where the next stretch starts at the last one\'s end', () => {
+    const first = city.editor.planStretch([5.5, 20.5], [12.5, 20.5], 'small');
+    if (!first) throw new Error('a stretch');
+    expect(city.editor.buildRoad(first.plan)).toBeNull();
+    const second = city.editor.planStretch(first.end, [first.end[0] + 0.4, first.end[1] + 6], 'small');
+    if (!second) throw new Error('a turn');
+    expect(second.plan.path).toBeUndefined();
+    expect(city.editor.buildRoad(second.plan)).toBeNull();
+    // No road off the grid anywhere: every block of both stretches is a grid road.
+    expect(city.map.paths.count).toBe(0);
+    expect(city.map.tile(indexAt(12, 20)).isRoad).toBe(true);
+    expect(city.map.tile(indexAt(12, 26)).roadAxes.z).toBeDefined();
+  });
+
+  it('does not make a diagonal from two blocks that are not in line', () => {
+    expect(city.editor.buildRoad(city.editor.planRoad(indexAt(30, 30), indexAt(36, 36), 'small'))).toBeNull();
+    expect(city.map.paths.count).toBe(0);
+  });
+});
+
+describe('laying angled roads stretch by stretch (switched off in the game, kept for later)', () => {
   let city: CityModel;
   beforeEach(() => {
     city = new CityModel(new SeededRandom(10));
     city.newCity();
+    city.editor.allowAngledRoads = true;
   });
 
   it('snaps the start to where the road’s centre line can run', () => {
