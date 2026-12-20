@@ -203,7 +203,8 @@ export class FreewayRenderer {
 
     for (let sampleNumber = exit.farSample; sampleNumber !== exit.endSample; sampleNumber += step) {
       const near = route.frame(sampleNumber);
-      const far = route.frame(sampleNumber + step);
+      // The last stretch stops at the street's edge, not at the next half-block sample.
+      const far = sampleNumber + step === exit.endSample ? route.frameAt(exit.footPosition) : route.frame(sampleNumber + step);
       const nearDistance = exitRampDistance(exit, sampleNumber);
       const farDistance = exitRampDistance(exit, sampleNumber + step);
       const nearHeight = Math.max(rampHeight(nearDistance), 0.014);
@@ -230,7 +231,7 @@ export class FreewayRenderer {
 
   /** Crosswalk at the foot; off-ramps also get a stop line and a signal. */
   private buildExitFoot(group: THREE.Group, route: FreewayRoute, exit: FreewayExit, step: number): void {
-    const endFrame = route.frame(exit.endSample);
+    const endFrame = route.frameAt(exit.footPosition);
     const distance = exitRampDistance(exit, exit.endSample);
     const centreOffset = exitRampOffset(exit, distance);
     const footWidth = rampWidth(distance);

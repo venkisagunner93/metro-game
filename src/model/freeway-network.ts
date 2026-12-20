@@ -67,6 +67,12 @@ export interface FreewayExit {
   dropTo: number;
   /** World points along the ramp from deck to street, for cars. */
   path: { x: number; y: number; z: number }[];
+  /**
+   * Where exactly the ramp meets the street's edge, as a fractional sample position between
+   * endSample (on the street) and its neighbour towards farSample. The ramp's last, flat
+   * stretch stops here, so it lands on the curb line wherever the samples fall.
+   */
+  footPosition: number;
   /** The street block at the foot, or -1. */
   footIndex: number;
   /** Which signal phase lets ramp traffic go: the cross street's axis. */
@@ -183,7 +189,7 @@ export class FreewayRoute {
 
   /** The block `offset` blocks to the left of the curve at a sample, or -1. */
   blockBeside(sampleNumber: number, offset: number): number {
-    const frame = this.frame(sampleNumber);
+    const frame = this.frameAt(sampleNumber);
     return indexAtPoint(frame.column + frame.normalColumn * offset, frame.row + frame.normalRow * offset);
   }
 
@@ -398,11 +404,23 @@ export class FreewayNetwork {
         for (let probe = crossingStart - 6; probe <= crossingEnd; probe++) if (streetAt(probe, footOffset)) { endBefore = probe; break; }
         let endAfter = crossingEnd;
         for (let probe = crossingEnd + 6; probe >= crossingStart; probe--) if (streetAt(probe, footOffset)) { endAfter = probe; break; }
+        // The street's edge lies somewhere between the first on-street sample and the one before it.
+        const edgeBetween = (onStreet: number, offStreet: number) => {
+          if (streetAt(offStreet, footOffset)) return onStreet;
+          let inside = onStreet;
+          let outside = offStreet;
+          for (let step = 0; step < BOUNDARY_SEARCH_STEPS; step++) {
+            const middle = (inside + outside) / 2;
+            if (streetAt(middle, footOffset)) inside = middle;
+            else outside = middle;
+          }
+          return inside;
+        };
         const dropFrom = endBefore - 1 - EXIT_LENGTH_IN_SAMPLES;
         const dropTo = endAfter + 1 + EXIT_LENGTH_IN_SAMPLES;
         const blank = { path: [], footIndex: -1, signalAxis: 'x' as Axis, dropFrom, dropTo, side };
-        exits.push({ ...blank, kind: kindBefore, farSample: dropFrom, endSample: endBefore });
-        exits.push({ ...blank, kind: kindAfter, farSample: dropTo, endSample: endAfter });
+        exits.push({ ...blank, kind: kindBefore, farSample: dropFrom, endSample: endBefore, footPosition: edgeBetween(endBefore, endBefore - 1) });
+        exits.push({ ...blank, kind: kindAfter, farSample: dropTo, endSample: endAfter, footPosition: edgeBetween(endAfter, endAfter + 1) });
       }
     }
     return exits;
@@ -435,7 +453,8 @@ export class FreewayNetwork {
     const step = exit.endSample > exit.farSample ? 1 : -1;
     exit.path = [];
     for (let sampleNumber = exit.farSample; sampleNumber !== exit.endSample + step; sampleNumber += step) {
-      const frame = route.frame(sampleNumber);
+      // The last point is the foot itself, at the street's edge.
+      const frame = route.frameAt(sampleNumber === exit.endSample ? exit.footPosition : sampleNumber);
       const distance = exitRampDistance(exit, sampleNumber);
       const offset = exitRampOffset(exit, distance);
       exit.path.push({
@@ -453,7 +472,7 @@ export class FreewayNetwork {
   }
 
   private footOf(route: FreewayRoute, exit: FreewayExit): FreewayFoot {
-    const frame = route.frame(exit.endSample);
+    const frame = route.frameAt(exit.footPosition);
     const distance = exitRampDistance(exit, exit.endSample);
     const offset = exitRampOffset(exit, distance);
     return {
