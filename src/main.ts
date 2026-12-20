@@ -141,6 +141,8 @@ function startGame(): void {
     previousFrameTime = frameTime;
     skyCycle.update(secondsElapsed, session.speed > 0);
     cameraRig.update(secondsElapsed);
+    // The simulation works hardest where the player is looking.
+    model.simulation.activity.setFocus(world.controls.target.x + HALF_GRID, world.controls.target.z + HALF_GRID);
     renderer.sync();
     renderer.update(secondsElapsed, session.speed);
     world.render();

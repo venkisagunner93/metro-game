@@ -1,5 +1,6 @@
 /* The whole simulated city, wired together. Nothing here knows about rendering or the DOM. */
 
+import { CITY_ORIGIN, CITY_SIZE } from '../config';
 import { BuildingNamer } from './building-namer';
 import { CityEditor } from './city-editor';
 import { CityGenerator } from './city-generator';
@@ -13,6 +14,7 @@ import type { RandomSource } from './random';
 import { RoadNetwork } from './road-network';
 import { TrafficSignals } from './traffic-signals';
 import { Treasury } from './treasury';
+import { RegionActivity } from './world/region-activity';
 
 export class CityModel {
   readonly map = CityMap.empty();
@@ -34,8 +36,11 @@ export class CityModel {
     this.exitPlanner = new ExitPlanner(this.map);
     this.freeways = new FreewayNetwork(this.map, this.lotPlanner, this.treasury);
     this.roads = new RoadNetwork(this.map);
-    this.editor = new CityEditor(this.map, this.treasury, this.lotPlanner, this.exitPlanner, this.freeways, random);
-    this.simulation = new CitySimulation(this.map, this.lotPlanner, this.treasury, random);
+    const activity = new RegionActivity(this.map.chunksPerSide);
+    // Until the player looks elsewhere, the simulation works around the starting city.
+    activity.setFocus(CITY_ORIGIN + CITY_SIZE / 2, CITY_ORIGIN + CITY_SIZE / 2);
+    this.simulation = new CitySimulation(this.map, this.lotPlanner, this.treasury, random, activity);
+    this.editor = new CityEditor(this.map, this.treasury, this.lotPlanner, this.exitPlanner, this.freeways, random, (index) => { this.simulation.noteEdit(index); });
     this.inspector = new Inspector(this.map, this.lotPlanner);
     this.generator = new CityGenerator(this.map, this.lotPlanner, this.exitPlanner, this.namer, random);
     // The city builds planned freeways a little each day.

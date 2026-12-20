@@ -1,13 +1,20 @@
-/* The daily simulation: demand, growth, occupancy, the calendar and monthly taxes. */
+/* The daily simulation: demand, growth, occupancy, the calendar and monthly taxes.
 
-import { CITY_ORIGIN, CITY_SIZE } from '../config';
+   Demand and money are worked out for the whole city from running totals. Growth and occupancy are
+   worked out chunk by chunk, only where the region is active (see RegionActivity); a chunk that slept
+   makes up its missed days when it wakes, with a random source seeded by the chunk and the day, so
+   the result doesn't depend on when the player happened to look. */
+
+import { CITY_SIZE } from '../config';
 import type { CityMap } from './city-map';
 import { columnOf, indexAt, isInsideGrid, rowOf } from './grid';
 import type { Lot } from './lot';
 import type { LotPlanner } from './lot-planner';
-import type { RandomSource } from './random';
+import { SeededRandom, type RandomSource } from './random';
 import { isZone, type TileKind, type ZoneKind } from './tile';
 import type { Treasury } from './treasury';
+import { CHUNK_SIZE } from './world/chunked-tile-store';
+import type { RegionActivity } from './world/region-activity';
 
 /** Jobs per level of a shop or office block, and of an industrial block. */
 export const JOBS_PER_COMMERCIAL_LEVEL = 620;
@@ -19,8 +26,16 @@ export const WORKFORCE_SHARE = 0.55;
 /** The calendar starts on day 60: March 1st of year 1. */
 export const STARTING_DAY = 60;
 const DAYS_PER_MONTH = 30;
-/** Blocks sampled for growth each day. */
-const BLOCKS_SAMPLED_PER_DAY = 14;
+/**
+ * Growth samples per block per day. The game was tuned with 14 samples a day over the 26 × 26
+ * starting city; every active chunk is sampled at that same rate.
+ */
+const SAMPLES_PER_BLOCK_PER_DAY = 14 / (CITY_SIZE * CITY_SIZE);
+const SAMPLES_PER_CHUNK_PER_DAY = SAMPLES_PER_BLOCK_PER_DAY * CHUNK_SIZE * CHUNK_SIZE;
+/** A chunk waking up makes up at most this many missed days of growth. */
+export const MAX_CATCH_UP_DAYS = 180;
+/** Each day occupancy closes this share of the gap to what demand supports. */
+const OCCUPANCY_PULL = 0.02;
 
 /** What nearby features do to a block: [reach in blocks, effect]. Positive raises land value. */
 const NEARBY_EFFECTS: Partial<Record<TileKind, readonly [number, number]>> = {
@@ -61,6 +76,7 @@ export class CitySimulation {
     private readonly lotPlanner: LotPlanner,
     private readonly treasury: Treasury,
     private readonly random: RandomSource,
+    readonly activity: RegionActivity,
   ) {}
 
   get day(): number {
@@ -74,6 +90,12 @@ export class CitySimulation {
 
   reset(): void {
     this.currentDay = STARTING_DAY;
+    this.activity.reset();
+  }
+
+  /** The player changed this block: its chunk stays active for a while. */
+  noteEdit(index: number): void {
+    this.activity.noteEdit(this.map.chunkKeyOf(index), this.currentDay);
   }
 
   /** Land-value effects on a block from what's within reach of it, by cause, each within ±25. */
@@ -137,53 +159,82 @@ export class CitySimulation {
   /** One simulated day. */
   advanceDay(): void {
     const stats = this.statistics();
-    const demandFor: Record<ZoneKind, number> = { R: stats.demandHomes, C: stats.demandShops, I: stats.demandIndustry };
-
-    for (let sample = 0; sample < BLOCKS_SAMPLED_PER_DAY; sample++) {
-      const index = this.randomCityBlock();
-      const tile = this.map.tile(index);
-      if (!isZone(tile.kind)) continue;
-      const demand = demandFor[tile.kind];
-      const appeal = tile.kind === 'R' ? this.landValueBonus(index) : 0;
-      const growthChance = demand * 0.3 * (1 + appeal / 40);
-      if (tile.lot) this.evolveLot(tile.lot, demand, growthChance);
-      else if (this.random.next() < growthChance) this.lotPlanner.formLot(index, 1);
+    for (const chunkKey of this.activity.activeChunks(this.currentDay)) {
+      const missedDays = this.activity.takeMissedDays(chunkKey, this.currentDay);
+      if (!this.map.chunkTotals(chunkKey).zonedBlocks) continue;
+      if (missedDays) this.catchUp(chunkKey, missedDays, stats);
+      this.growChunk(chunkKey, SAMPLES_PER_CHUNK_PER_DAY, stats, this.random);
+      this.driftOccupancy(chunkKey, stats, 1, this.random);
     }
-
-    this.driftOccupancy(stats);
     this.currentDay++;
     for (const handler of this.endOfDayHandlers) handler();
     if (this.currentDay % DAYS_PER_MONTH === 0) this.treasury.closeMonth(stats.income, stats.upkeep);
   }
 
-  private evolveLot(lot: Lot, demand: number, growthChance: number): void {
+  /**
+   * Make up for days a chunk slept through: the growth those days would have brought, drawn from a
+   * random source seeded by the chunk and today, and occupancy moved as far as those days would have
+   * moved it (without the daily noise, which averages out).
+   */
+  private catchUp(chunkKey: number, missedDays: number, stats: CityStatistics): void {
+    const days = Math.min(MAX_CATCH_UP_DAYS, missedDays);
+    const seeded = new SeededRandom((Math.imul(chunkKey, 2654435761) ^ Math.imul(this.currentDay, 40503)) >>> 0);
+    this.growChunk(chunkKey, SAMPLES_PER_CHUNK_PER_DAY * days, stats, seeded);
+    this.driftOccupancy(chunkKey, stats, days, null);
+  }
+
+  /** Sample blocks of one chunk for growth: `samples` on average (a fraction rounds randomly). */
+  private growChunk(chunkKey: number, samples: number, stats: CityStatistics, random: RandomSource): void {
+    const demandFor: Record<ZoneKind, number> = { R: stats.demandHomes, C: stats.demandShops, I: stats.demandIndustry };
+    const chunksPerSide = this.map.chunksPerSide;
+    const firstColumn = (chunkKey % chunksPerSide) * CHUNK_SIZE;
+    const firstRow = Math.floor(chunkKey / chunksPerSide) * CHUNK_SIZE;
+    const count = Math.floor(samples) + (random.next() < samples % 1 ? 1 : 0);
+    for (let sample = 0; sample < count; sample++) {
+      const column = firstColumn + Math.floor(random.next() * CHUNK_SIZE);
+      const row = firstRow + Math.floor(random.next() * CHUNK_SIZE);
+      if (!isInsideGrid(column, row)) continue;
+      const index = indexAt(column, row);
+      const tile = this.map.tile(index);
+      if (!isZone(tile.kind)) continue;
+      const demand = demandFor[tile.kind];
+      const appeal = tile.kind === 'R' ? this.landValueBonus(index) : 0;
+      const growthChance = demand * 0.3 * (1 + appeal / 40);
+      if (tile.lot) this.evolveLot(tile.lot, demand, growthChance, random);
+      else if (random.next() < growthChance) this.lotPlanner.formLot(index, 1);
+    }
+  }
+
+  private evolveLot(lot: Lot, demand: number, growthChance: number, random: RandomSource): void {
     if (!this.lotPlanner.lotTouchesStreet(lot)) {
-      if (this.random.next() < 0.3) this.lotPlanner.shrink(lot);
-    } else if (lot.level < 3 && this.random.next() < growthChance / Math.sqrt(lot.tiles.length)) {
+      if (random.next() < 0.3) this.lotPlanner.shrink(lot);
+    } else if (lot.level < 3 && random.next() < growthChance / Math.sqrt(lot.tiles.length)) {
       this.lotPlanner.setLevel(lot, lot.level + 1);
-    } else if (this.random.next() < (1 - demand) * 0.03) {
+    } else if (random.next() < (1 - demand) * 0.03) {
       this.lotPlanner.shrink(lot);
     }
   }
 
-  /** Occupancy creeps towards what demand supports, with a little noise. */
-  private driftOccupancy(stats: CityStatistics): void {
-    for (const lot of this.map.lots.all()) {
+  /**
+   * Occupancy creeps towards what demand supports. One day adds a little noise; several days at
+   * once (`noise` null) use the closed form: the gap shrinks by (1 − pull) each day.
+   */
+  private driftOccupancy(chunkKey: number, stats: CityStatistics, days: number, noise: RandomSource | null): void {
+    const remainingGap = (1 - OCCUPANCY_PULL) ** days;
+    for (const lot of this.map.lots.inChunk(chunkKey)) {
       const properties = lot.properties;
       if (!properties) continue;
-      const supported = properties.kind === 'home'
-        ? 0.45 + stats.demandHomes * 0.5
-        : properties.kind === 'mixed'
-          ? 0.45 + (stats.demandHomes + stats.demandShops) * 0.25
-          : 0.4 + (lot.zone === 'I' ? stats.demandIndustry : stats.demandShops) * 0.55;
-      properties.occupancy += (Math.min(1, supported) - properties.occupancy) * 0.02 + (this.random.next() - 0.5) * 0.02;
+      const supported = Math.min(1, supportedOccupancy(properties.kind, lot.zone, stats));
+      properties.occupancy = supported + (properties.occupancy - supported) * remainingGap;
+      if (noise) properties.occupancy += (noise.next() - 0.5) * 0.02;
       properties.occupancy = Math.max(0, Math.min(1, properties.occupancy));
     }
   }
+}
 
-  private randomCityBlock(): number {
-    const column = CITY_ORIGIN + Math.floor(this.random.next() * CITY_SIZE);
-    const row = CITY_ORIGIN + Math.floor(this.random.next() * CITY_SIZE);
-    return indexAt(column, row);
-  }
+/** The share of a building's spaces that demand keeps filled. */
+function supportedOccupancy(kind: 'home' | 'work' | 'mixed', zone: ZoneKind, stats: CityStatistics): number {
+  if (kind === 'home') return 0.45 + stats.demandHomes * 0.5;
+  if (kind === 'mixed') return 0.45 + (stats.demandHomes + stats.demandShops) * 0.25;
+  return 0.4 + (zone === 'I' ? stats.demandIndustry : stats.demandShops) * 0.55;
 }

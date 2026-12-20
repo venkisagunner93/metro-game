@@ -152,7 +152,7 @@ describe('TriangleSoup', () => {
 });
 
 describe('farChunkColor', () => {
-  const empty = { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0 };
+  const empty = { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0, zonedBlocks: 0 };
 
   it('shows nothing for open country', () => {
     expect(farChunkColor(empty)).toBeNull();

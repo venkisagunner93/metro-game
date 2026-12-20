@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { carsForArea, trafficFlowOf } from './traffic-flow';
 
-const empty = { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0 };
+const empty = { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0, zonedBlocks: 0 };
 
 describe('traffic flow', () => {
   it('has no flow without roads, and more flow with more building', () => {

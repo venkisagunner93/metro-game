@@ -105,8 +105,9 @@ describe('CityMap on chunked storage', () => {
 
 describe('running totals and indexes', () => {
   function recount(map: CityMap) {
-    const totals = { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0 };
+    const totals = { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0, zonedBlocks: 0 };
     map.forEachTile((tile) => {
+      if (tile.kind === 'R' || tile.kind === 'C' || tile.kind === 'I') totals.zonedBlocks++;
       if (tile.kind === 'R') totals.homeLevels += tile.level;
       else if (tile.kind === 'C') totals.commercialLevels += tile.level;
       else if (tile.kind === 'I') totals.industrialLevels += tile.level;

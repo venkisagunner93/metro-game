@@ -55,6 +55,8 @@ export class CityEditor {
     private readonly exitPlanner: ExitPlanner,
     private readonly freeways: FreewayNetwork,
     private readonly random: RandomSource,
+    /** Told about every block the player changes, so the simulation keeps that part of the region active. */
+    private readonly noteEdit: (index: number) => void = () => undefined,
   ) {}
 
   /** Apply a painting tool to one block (clicks and drags call this per block). */
@@ -86,6 +88,7 @@ export class CityEditor {
     const ramp = tile.ramp;
     if (ramp) {
       if (!this.treasury.spend(BULLDOZE_COST)) return NOT_ENOUGH_MONEY;
+      this.noteEdit(index);
       this.exitPlanner.removeExit(ramp.exitId);
       return null;
     }
@@ -98,6 +101,7 @@ export class CityEditor {
     if (!this.treasury.spend(cost)) return NOT_ENOUGH_MONEY;
     const previous = this.map.tile(index);
     if (previous.lot) this.lotPlanner.removeLot(previous.lot);
+    this.noteEdit(index);
     const replacement = new TileRecord(kind, this.random.next());
     if (options.keepStructures) {
       replacement.elevated = previous.elevated;
@@ -196,6 +200,7 @@ export class CityEditor {
       }
       tile.roadAxes = { ...tile.roadAxes, ...cell.axes };
       this.map.markChangedAround(cell.index);
+      this.noteEdit(cell.index);
       touched.push(cell.index);
     }
     this.freeways.refreshRoutesTouching(touched);
@@ -211,6 +216,7 @@ export class CityEditor {
   buildExit(plan: ExitPlan | { error: string; cells: RampCell[] }): EditResult {
     if (plan.error || !('ramps' in plan)) return plan.error || null;
     if (!this.treasury.spend(EXIT_COST)) return NOT_ENOUGH_MONEY;
+    for (const cell of plan.cells) this.noteEdit(cell.index);
     this.exitPlanner.buildExit(plan);
     return null;
   }

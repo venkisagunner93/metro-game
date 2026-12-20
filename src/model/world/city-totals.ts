@@ -9,10 +9,12 @@ export interface DevelopmentTotals {
   industrialLevels: number;
   serviceBlocks: number;
   roadBlocks: number;
+  /** Blocks zoned for homes, shops or industry, built on or not: where the city can grow. */
+  zonedBlocks: number;
 }
 
 function emptyTotals(): DevelopmentTotals {
-  return { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0 };
+  return { homeLevels: 0, commercialLevels: 0, industrialLevels: 0, serviceBlocks: 0, roadBlocks: 0, zonedBlocks: 0 };
 }
 
 export class CityTotals {
@@ -28,6 +30,7 @@ export class CityTotals {
       this.byChunk.set(chunkKey, chunk);
     }
     for (const totals of [this.map, chunk]) {
+      if (kind === 'R' || kind === 'C' || kind === 'I') totals.zonedBlocks += sign;
       if (kind === 'R') totals.homeLevels += sign * level;
       else if (kind === 'C') totals.commercialLevels += sign * level;
       else if (kind === 'I') totals.industrialLevels += sign * level;
