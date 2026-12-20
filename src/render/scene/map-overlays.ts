@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { HALF_GRID } from '../../config';
 import type { Lot } from '../../model/buildings/lot';
+import type { FrontageStore } from '../../model/map/storage/frontage-store';
 import { worldX, worldZ } from '../../model/map/grid';
 import { RAMP_BLOCKS, rampHeight } from '../../model/freeways/ramp-geometry';
 
@@ -30,6 +31,7 @@ export interface RoadPreview {
 
 const PREVIEW_COLORS = { buildable: 0x4da3ff, blocked: 0xf2545b } as const;
 const PREVIEW_HEIGHT = 0.07;
+const ZONING_GRID_HEIGHT = 0.035;
 const PREVIEW_DASH = 0.3;
 
 export class MapOverlays {
@@ -40,6 +42,8 @@ export class MapOverlays {
   private readonly color = new THREE.Color();
   private readonly cursor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   private roadPreview: THREE.Group | null = null;
+  private zoningGrid: THREE.LineSegments | null = null;
+  private zoningGridVersion = -1;
   private readonly previewBand = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide });
   private readonly previewLine = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
 
@@ -65,11 +69,54 @@ export class MapOverlays {
   }
 
   /** Highlight a block in a colour, or hide the highlight with index -1. */
-  showHover(index: number, colorHex: number): void {
-    this.hover.visible = index >= 0;
-    if (index < 0) return;
-    this.hover.position.set(worldX(index), 0.04, worldZ(index));
+  showHover(index: number, colorHex: number, cell?: { column: number; row: number; tangentColumn: number; tangentRow: number }): void {
+    this.hover.visible = index >= 0 || cell !== undefined;
+    if (!this.hover.visible) return;
+    // A zoning cell beside a road off the grid is highlighted where it lies, turned with its road.
+    if (cell) {
+      this.hover.position.set(cell.column - HALF_GRID, 0.04, cell.row - HALF_GRID);
+      this.hover.rotation.y = Math.atan2(-cell.tangentRow, cell.tangentColumn);
+    } else {
+      this.hover.position.set(worldX(index), 0.04, worldZ(index));
+      this.hover.rotation.y = 0;
+    }
     this.hover.material.color.setHex(colorHex);
+  }
+
+  /**
+   * Outline the zoning cells along roads off the grid (while zoning), or hide them with null. The
+   * lines are rebuilt only when the cells have changed.
+   */
+  showZoningGrid(frontage: FrontageStore | null): void {
+    if (!frontage) {
+      if (this.zoningGrid) this.zoningGrid.visible = false;
+      return;
+    }
+    if (!this.zoningGrid || this.zoningGridVersion !== frontage.version) {
+      const positions: number[] = [];
+      for (const cell of frontage.all()) {
+        const corner = (along: number, across: number) => [
+          cell.column + cell.tangentColumn * along - cell.tangentRow * across - HALF_GRID,
+          ZONING_GRID_HEIGHT,
+          cell.row + cell.tangentRow * along + cell.tangentColumn * across - HALF_GRID,
+        ] as const;
+        const corners = [corner(-0.5, -0.5), corner(-0.5, 0.5), corner(0.5, 0.5), corner(0.5, -0.5)];
+        for (let side = 0; side < 4; side++) positions.push(...(corners[side] as readonly number[]), ...(corners[(side + 1) % 4] as readonly number[]));
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      if (this.zoningGrid) {
+        this.zoningGrid.geometry.dispose();
+        this.zoningGrid.geometry = geometry;
+      } else {
+        this.zoningGrid = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }));
+        this.zoningGrid.frustumCulled = false;
+        this.zoningGrid.renderOrder = 3;
+        this.scene.add(this.zoningGrid);
+      }
+      this.zoningGridVersion = frontage.version;
+    }
+    this.zoningGrid.visible = true;
   }
 
   /** A round marker where a road would start, at a point in blocks; null hides it. */
@@ -167,10 +214,12 @@ export class MapOverlays {
     const lot = selection.lot;
     if (lot) {
       this.selection.scale.set(lot.width, 1, lot.height);
-      this.selection.position.set(lot.column + lot.width / 2 - HALF_GRID, 0.25, lot.row + lot.height / 2 - HALF_GRID);
+      this.selection.position.set(lot.centreColumn - HALF_GRID, 0.25, lot.centreRow - HALF_GRID);
+      this.selection.rotation.y = lot.site?.angle ?? 0;
     } else {
       this.selection.scale.set(1, 1, 1);
       this.selection.position.set(worldX(selection.index), 0.25, worldZ(selection.index));
+      this.selection.rotation.y = 0;
     }
   }
 

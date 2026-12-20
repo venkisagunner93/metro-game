@@ -28,8 +28,6 @@ function testRenderer(city: CityModel): ChunkRingRenderer {
     addTree,
     isRoadBend: () => false,
     isRoadCut: () => false,
-    zoneEdgeOf: () => null,
-    roadsideZonesOf: () => [],
     roadPaths: new RoadPathRenderer(city.map, city.roads, library),
   }, true);
 }

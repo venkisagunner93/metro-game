@@ -7,6 +7,7 @@
 
 import type { RoadPath } from '../roads/road-path';
 import { RoadPathStore } from './storage/road-path-store';
+import { FrontageStore } from './storage/frontage-store';
 import { GRID_SIZE } from '../../config';
 import { TILE_COUNT, columnOf, indexIfInside, isInsideGrid, rowOf } from './grid';
 import type { Lot } from '../buildings/lot';
@@ -178,6 +179,8 @@ export class CityMap {
   private fullRebuild = true;
   /** Ramp feet of planned freeways; the road network shapes curbs and signals around them. */
   freewayFeet: FreewayFoot[] = [];
+  /** Zoning cells along roads off the grid (see FrontageStore). */
+  readonly frontage = new FrontageStore(GRID_SIZE);
 
   constructor() {
     const blocks = new ChunkedTileStore(GRID_SIZE);
@@ -302,6 +305,7 @@ export class CityMap {
     this.storage.lots.clear();
     this.storage.structures.clear();
     this.storage.paths.clear();
+    this.frontage.clear();
     this.storage.totals.clear();
     this.freewayFeet = [];
     this.fullRebuild = true;

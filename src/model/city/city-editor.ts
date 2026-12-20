@@ -6,6 +6,7 @@ import { EXIT_COST, type ExitPlan, type ExitPlanner, type RampCell } from '../fr
 import type { FreewayNetwork } from '../freeways/freeway-network';
 import { columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { junctionControl, type JunctionControl } from '../roads/junction-rules';
+import type { FrontagePlanner } from '../roads/frontage-planner';
 import type { RoadNetwork } from '../roads/road-network';
 import { CURVE_RADIUS, RoadPath } from '../roads/road-path';
 import { junctionShapeAt, type RoadLookup } from '../roads/road-shapes';
@@ -118,12 +119,39 @@ export class CityEditor {
     private readonly exitPlanner: ExitPlanner,
     private readonly freeways: FreewayNetwork,
     private readonly roads: RoadNetwork,
+    private readonly frontage: FrontagePlanner,
     private readonly random: RandomSource,
     /** Told about every block the player changes, so the simulation keeps that part of the region active. */
     private readonly noteEdit: (index: number) => void = () => undefined,
   ) {}
 
   /** Apply a painting tool to one block (clicks and drags call this per block). */
+  /**
+   * Use a tool at a point on the ground (in blocks). Beside a road off the grid that's the zoning
+   * cell there (zones and bulldozing act on it; parks and services need a plain block); anywhere
+   * else, the block under the point.
+   */
+  paintAt(column: number, row: number, tool: PaintTool, options: PaintOptions): EditResult {
+    const cell = this.map.frontage.cellAt(column, row);
+    if (!cell) {
+      if (!isInsideGrid(Math.floor(column), Math.floor(row))) return null;
+      const index = indexAt(Math.floor(column), Math.floor(row));
+      // Bulldozing anywhere on a road off the grid's band takes the road, even over a block it only clips.
+      const road = tool === 'bulldoze' && !this.map.tile(index).isRoad ? this.map.paths.at(index).find((path) => path.covers(column, row)) : undefined;
+      if (road) {
+        if (!this.treasury.spend(BULLDOZE_COST)) return NOT_ENOUGH_MONEY;
+        this.noteEdit(index);
+        this.removePath(road);
+        return null;
+      }
+      return this.paint(index, tool, options);
+    }
+    const tile = this.map.tile(cell.tile);
+    if (tool === 'zone') return tile.kind === 'grass' || (isZone(tile.kind) && tile.kind !== options.zone) ? this.replace(cell.tile, options.zone, 0) : null;
+    if (tool === 'bulldoze') return isZone(tile.kind) ? this.bulldoze(cell.tile) : null;
+    return null;
+  }
+
   paint(index: number, tool: PaintTool, options: PaintOptions): EditResult {
     const tile = this.map.tile(index);
     switch (tool) {
@@ -133,28 +161,37 @@ export class CityEditor {
         if (tile.kind === 'grass' || (isZone(tile.kind) && tile.kind !== options.zone)) return this.replace(index, options.zone, 0);
         return null;
       case 'park':
-        return tile.kind === 'grass' && !this.clippedByRoad(index) ? this.replace(index, 'park', PARK_COST) : null;
+        return tile.kind === 'grass' && !this.usedByCells(index) ? this.replace(index, 'park', PARK_COST) : null;
       case 'service':
-        return tile.kind === 'grass' && !this.clippedByRoad(index) ? this.replace(index, options.service, SERVICE_COSTS[options.service]) : null;
+        return tile.kind === 'grass' && !this.usedByCells(index) ? this.replace(index, options.service, SERVICE_COSTS[options.service]) : null;
       case 'bulldoze':
         return this.bulldoze(index);
     }
   }
 
-  /** Whether a block is close enough to a road to be zoned (see RoadNetwork.zoneReachAt). */
+  /**
+   * Whether a block can be zoned as a block: within a grid road's reach, and not land that zoning
+   * cells beside a road off the grid use (those are zoned through paintAt).
+   */
   canZone(index: number): boolean {
-    return this.roads.zoneReachAt(index) !== null;
+    return this.roads.zoneReachAt(index) !== null && !this.usedByCells(index);
   }
 
-  /** Land a road off the grid runs over the edge of: zones only (their buildings keep clear of the road). */
-  private clippedByRoad(index: number): boolean {
-    return this.map.paths.at(index).length > 0;
+  /** Whether a point on the ground (in blocks) can be zoned: a zoning cell, or a block that can be. */
+  canZoneAt(column: number, row: number): boolean {
+    if (this.map.frontage.cellAt(column, row)) return true;
+    return isInsideGrid(Math.floor(column), Math.floor(row)) && this.canZone(indexAt(Math.floor(column), Math.floor(row)));
+  }
+
+  /** Land that zoning cells beside a road off the grid use: a cell's backing block, or under a cell's middle. */
+  private usedByCells(index: number): boolean {
+    return this.map.frontage.cellOfTile(index) !== undefined || this.map.frontage.cellsOverBlock(index).length > 0;
   }
 
   private bulldoze(index: number): EditResult {
     const tile = this.map.tile(index);
     const paths = this.map.paths.at(index);
-    if (paths.length && !tile.roadAxes.x && !tile.roadAxes.z) {
+    if (paths.length && tile.isRoad && !tile.roadAxes.x && !tile.roadAxes.z) {
       if (!this.treasury.spend(BULLDOZE_COST)) return NOT_ENOUGH_MONEY;
       this.noteEdit(index);
       for (const path of paths) this.removePath(path);
@@ -733,6 +770,8 @@ export class CityEditor {
       touched.push(cell.index);
     }
     this.freeways.refreshRoutesTouching(touched);
+    // Zoning cells of roads off the grid that this road now runs over go.
+    this.frontage.revalidate();
     return null;
   }
 
@@ -740,31 +779,32 @@ export class CityEditor {
   private buildPath(plan: RoadDrawPlan, planned: NonNullable<RoadDrawPlan['path']>): EditResult {
     // Extending a path replaces it with the longer one.
     const replaced = planned.replaces !== undefined ? this.map.paths.get(planned.replaces) : undefined;
-    if (replaced) this.removePath(replaced);
+    if (replaced) this.removePath(replaced, true);
     const path = new RoadPath(this.map.paths.takeId(), plan.tier, planned.points, this.map.size);
     // Grid blocks the curve takes over lose their grid direction.
     for (const index of planned.clearsGridBlocks ?? []) this.map.tile(index).roadAxes = {};
-    const roadBlocks = new Set(path.roadBlocks);
-    for (const index of path.footprint) {
+    for (const index of path.roadBlocks) {
       const tile = this.map.tile(index);
-      if (roadBlocks.has(index)) {
-        if (!tile.isRoad && (tile.kind === 'grass' || tile.kind === 'elevated' || (isZone(tile.kind) && !tile.lot))) {
-          this.map.setTile(index, tile.convertTo('road', this.random.next()));
-        }
-      } else if (tile.lot) {
-        // A block the band only clips stays land; a building on it makes way, to grow back facing the road.
-        this.lotPlanner.removeLot(tile.lot);
+      if (!tile.isRoad && (tile.kind === 'grass' || tile.kind === 'elevated' || (isZone(tile.kind) && !tile.lot))) {
+        this.map.setTile(index, tile.convertTo('road', this.random.next()));
       }
+    }
+    for (const index of path.footprint) {
       this.map.markChangedAround(index);
       this.noteEdit(index);
     }
     this.map.paths.add(path);
+    // Other roads' zoning cells under the new road go; then the new road gets its own (an extended
+    // road keeps the cells it had, with their zones and buildings).
+    this.frontage.revalidate();
+    this.frontage.pathAdded(path, replaced);
     return null;
   }
 
   /** Take away a road off the grid; blocks only it covered go back to grass. */
-  private removePath(path: RoadPath): void {
+  private removePath(path: RoadPath, keepCells = false): void {
     this.map.paths.remove(path);
+    if (!keepCells) this.frontage.pathRemoved(path);
     for (const index of path.footprint) {
       const tile = this.map.tile(index);
       const onlyThisPath = tile.isRoad && !tile.roadAxes.x && !tile.roadAxes.z && this.map.paths.at(index).length === 0;

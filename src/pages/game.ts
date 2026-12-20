@@ -182,6 +182,8 @@ async function startGame(): Promise<void> {
     // The simulation works hardest where the player is looking.
     model.simulation.activity.setFocus(world.controls.target.x + HALF_GRID, world.controls.target.z + HALF_GRID);
     renderer.sync();
+    // While zoning, the cells along roads off the grid show as a grid.
+    renderer.overlays.showZoningGrid(session.tool === 'zone' ? model.map.frontage : null);
     renderer.update(secondsElapsed, session.speed);
     world.render();
     cameraPanel.showCompass(cameraRig.compassDegrees);

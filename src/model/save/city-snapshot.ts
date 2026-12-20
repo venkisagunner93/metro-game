@@ -9,7 +9,7 @@ import type { CityModel } from '../city/city-model';
 import type { FreewayFoot } from '../map/city-map';
 import type { FreewayExit } from '../freeways/freeway-network';
 import { RoadPath } from '../roads/road-path';
-import { Lot, type BuildingProperties, type Frontage, type LotFacing } from '../buildings/lot';
+import { Lot, type BuildingProperties, type Frontage, type LotSite } from '../buildings/lot';
 import type { ElevatedStructure, ZoneKind } from '../map/tile';
 import type { TileChunk } from '../map/storage/chunked-tile-store';
 
@@ -26,8 +26,8 @@ export interface SavedLot {
   level: number;
   seed: number;
   frontage: Frontage;
-  /** Beside a road off the grid; missing in older saves. */
-  facing?: LotFacing | null;
+  /** For a lot on zoning cells beside a road off the grid. */
+  site?: LotSite | null;
   properties: BuildingProperties | null;
 }
 
@@ -63,7 +63,8 @@ export interface SavedCityState {
   /** Per chunk, the last day it was simulated. */
   simulatedDays: [number, number][];
   /** Roads off the grid (diagonals): their size and centre line. Missing in older saves. */
-  roadPaths?: { id: number; tier: RoadPath['tier']; points: [number, number][] }[];
+  /** Roads off the grid; `cells` are their zoning cells as [place number, backing block] (missing in older saves). */
+  roadPaths?: { id: number; tier: RoadPath['tier']; points: [number, number][]; cells?: [number, number][] }[];
 }
 
 export interface CitySnapshot {
@@ -74,16 +75,15 @@ export interface CitySnapshot {
 function saveLot(lot: Lot): SavedLot {
   return {
     id: lot.id, column: lot.column, row: lot.row, width: lot.width, height: lot.height,
-    zone: lot.zone, level: lot.level, seed: lot.seed, frontage: lot.frontage, facing: lot.facing ? { ...lot.facing } : null,
+    zone: lot.zone, level: lot.level, seed: lot.seed, frontage: lot.frontage, site: lot.site ? { ...lot.site, tiles: [...lot.site.tiles] } : null,
     properties: lot.properties ? structuredClone(lot.properties) : null,
   };
 }
 
 function loadLot(saved: SavedLot): Lot {
-  const lot = new Lot(saved.column, saved.row, saved.width, saved.height, saved.zone, saved.level, saved.seed);
+  const lot = new Lot(saved.column, saved.row, saved.width, saved.height, saved.zone, saved.level, saved.seed, saved.site ? { ...saved.site, tiles: [...saved.site.tiles] } : null);
   lot.id = saved.id;
   lot.frontage = saved.frontage;
-  lot.facing = saved.facing ? { ...saved.facing } : null;
   lot.properties = saved.properties ? structuredClone(saved.properties) : null;
   return lot;
 }
@@ -123,7 +123,10 @@ export function captureState(model: CityModel, gridSize: number): SavedCityState
       exits: structuredClone(route.exits),
     })),
     simulatedDays: model.simulation.activity.simulatedDays(),
-    roadPaths: [...model.map.paths.all()].map((path) => ({ id: path.id, tier: path.tier, points: path.points.map(([column, row]) => [column, row] as [number, number]) })),
+    roadPaths: [...model.map.paths.all()].map((path) => ({
+      id: path.id, tier: path.tier, points: path.points.map(([column, row]) => [column, row] as [number, number]),
+      cells: model.map.frontage.cellsOf(path.id).map((cell) => [cell.number, cell.tile] as [number, number]),
+    })),
   };
 }
 
@@ -155,6 +158,13 @@ export function restoreCity(model: CityModel, snapshot: CitySnapshot): void {
     freewayFeet: structuredClone(state.freewayFeet),
     paths: (state.roadPaths ?? []).map((saved) => new RoadPath(saved.id, saved.tier, saved.points, gridSizeOf(model))),
   });
+  // Zoning cells beside roads off the grid: as saved, or laid out afresh for a save from before they existed.
+  for (const saved of state.roadPaths ?? []) {
+    const path = model.map.paths.get(saved.id);
+    if (!path) continue;
+    if (saved.cells) model.frontage.restore(path, saved.cells);
+    else model.frontage.pathAdded(path);
+  }
   model.treasury.restore(state.treasury);
   model.namer.nextNumber = state.nextBuildingNumber;
   model.simulation.activity.reset();

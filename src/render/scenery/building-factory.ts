@@ -194,10 +194,9 @@ export class BuildingFactory {
     if (lot.zone === 'R') this.buildHomes(group, lot);
     else if (lot.zone === 'C') this.buildCommercial(group, lot);
     else this.buildIndustry(group, lot, chimneyTops);
-    // Beside a road off the grid the building turns to face it, moved clear of it.
-    const facing = lot.facing;
-    if (facing) group.rotation.y = facing.angle;
-    return this.finish(group, lot.column + lot.width / 2 + (facing?.shiftColumn ?? 0) - HALF_GRID, lot.row + lot.height / 2 + (facing?.shiftRow ?? 0) - HALF_GRID, chimneyTops);
+    // On zoning cells beside a road off the grid, the building is turned to face that road.
+    if (lot.site) group.rotation.y = lot.site.angle;
+    return this.finish(group, lot.centreColumn - HALF_GRID, lot.centreRow - HALF_GRID, chimneyTops);
   }
 
   /** Unit vector towards the lot's street. */

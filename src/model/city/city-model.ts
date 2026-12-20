@@ -12,6 +12,7 @@ import { Inspector } from './inspector';
 import { LotPlanner } from '../buildings/lot-planner';
 import type { RandomSource } from '../shared/random';
 import { RoadNetwork } from '../roads/road-network';
+import { FrontagePlanner } from '../roads/frontage-planner';
 import { TrafficSignals } from '../roads/traffic-signals';
 import { Treasury } from '../simulation/treasury';
 import { RegionActivity } from '../simulation/region-activity';
@@ -22,6 +23,8 @@ export class CityModel {
   readonly signals = new TrafficSignals();
   readonly namer: BuildingNamer;
   readonly lotPlanner: LotPlanner;
+  /** Zoning cells beside roads off the grid. */
+  readonly frontage: FrontagePlanner;
   readonly exitPlanner: ExitPlanner;
   readonly freeways: FreewayNetwork;
   readonly roads: RoadNetwork;
@@ -40,7 +43,8 @@ export class CityModel {
     // Until the player looks elsewhere, the simulation works around the starting city.
     activity.setFocus(CITY_ORIGIN + CITY_SIZE / 2, CITY_ORIGIN + CITY_SIZE / 2);
     this.simulation = new CitySimulation(this.map, this.lotPlanner, this.treasury, random, activity);
-    this.editor = new CityEditor(this.map, this.treasury, this.lotPlanner, this.exitPlanner, this.freeways, this.roads, random, (index) => { this.simulation.noteEdit(index); });
+    this.frontage = new FrontagePlanner(this.map, this.roads, this.lotPlanner);
+    this.editor = new CityEditor(this.map, this.treasury, this.lotPlanner, this.exitPlanner, this.freeways, this.roads, this.frontage, random, (index) => { this.simulation.noteEdit(index); });
     this.inspector = new Inspector(this.map, this.lotPlanner);
     this.generator = new CityGenerator(this.map, this.lotPlanner, this.exitPlanner, this.namer, random);
     // The city builds planned freeways a little each day.

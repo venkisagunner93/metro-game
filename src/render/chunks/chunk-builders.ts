@@ -21,6 +21,7 @@ import { CHUNK_SIZE } from '../../model/map/storage/chunked-tile-store';
 import { DECK_HEIGHT } from '../../model/freeways/ramp-geometry';
 import type { RouteChunkPart } from '../../model/freeways/route-chunks';
 import type { RoadPath } from '../../model/roads/road-path';
+import type { FrontageCell } from '../../model/map/storage/frontage-store';
 import type { RoadPathRenderer } from '../scenery/road-path-renderer';
 import type { BuildingFactory } from '../scenery/building-factory';
 import type { ElevatedDecorator } from '../scenery/elevated-decorator';
@@ -54,6 +55,8 @@ export function groundColorFor(tile: Tile, index: number): number | null {
 }
 
 /** Share of open-country blocks with a tree. */
+/** Zoning cells' ground: a hair above the blocks', which they overlap at angles. */
+const CELL_GROUND_HEIGHT = 0.0105;
 const GROVE_DENSITY = 0.05;
 /** Blocks, and full-detail buildings, handled between yields: each step stays around a millisecond or two. */
 const BLOCKS_PER_STEP = 32;
@@ -89,10 +92,6 @@ export interface ChunkContentSources {
   isRoadBend(index: number): boolean;
   /** A grid road block cut short where it runs into a road off the grid: it draws its own surface. */
   isRoadCut(index: number): boolean;
-  /** Where a zone beside a road off the grid stops (a line along the road), or null for a whole block. */
-  zoneEdgeOf(index: number): ZoneEdge | null;
-  /** For a block a road off the grid made road: the zones beside it and the half of the block each colours. */
-  roadsideZonesOf(index: number): (ZoneEdge & { zoneIndex: number })[];
   /** Draws roads off the grid (diagonals). */
   roadPaths: RoadPathRenderer;
   /** Buildings rising into place are drawn on their own until they finish: skip them here. */
@@ -103,24 +102,12 @@ export interface ChunkContentSources {
  * Flat ground for the chunk's developed blocks, in runs of one colour along each row. Blocks
  * `isDrawnElsewhere` says yes to are left out (a road bend draws its own curved surface).
  */
-/**
- * A straight edge a zone stops at, beside a road off the grid (see RoadNetwork.zoneReachAt): the
- * zone covers points p with (p − foot)·away ≤ limit, in blocks.
- */
-export interface ZoneEdge {
-  footColumn: number;
-  footRow: number;
-  awayColumn: number;
-  awayRow: number;
-  limit: number;
-}
-
-function addGround(soup: TriangleSoup, map: CityMap, chunkColumn: number, chunkRow: number, isDrawnElsewhere: (index: number) => boolean = () => false, zoneEdgeOf: (index: number) => ZoneEdge | null = () => null, roadsideZonesOf: (index: number) => (ZoneEdge & { zoneIndex: number })[] = () => []): void {
+function addGround(soup: TriangleSoup, map: CityMap, chunkColumn: number, chunkRow: number, isDrawnElsewhere: (index: number) => boolean = () => false): void {
   const color = new THREE.Color();
   const firstColumn = chunkColumn * CHUNK_SIZE;
   const firstRow = chunkRow * CHUNK_SIZE;
   const lastColumn = Math.min(GRID_SIZE, firstColumn + CHUNK_SIZE);
-  const cutZones: { index: number; edge: ZoneEdge; color: number }[] = [];
+  const cells: { cell: FrontageCell; color: number }[] = [];
   for (let row = firstRow; row < Math.min(GRID_SIZE, firstRow + CHUNK_SIZE); row++) {
     let runStart = firstColumn;
     let runColor: number | null = null;
@@ -144,16 +131,10 @@ function addGround(soup: TriangleSoup, map: CityMap, chunkColumn: number, chunkR
         // Roads sit flush with the region plane; everything else a hair above, so edges read.
         heightHere = tile.isRoad ? 0 : 0.01;
         // A zone beside a road off the grid stops at a line along the road: drawn on its own, cut.
-        // A block a road off the grid made road: its corners either side of the band take the zone beside them.
-        if (isPathOnly(map, index)) {
-          for (const side of roadsideZonesOf(index)) {
-            const zoneColor = groundColorFor(map.tile(side.zoneIndex), side.zoneIndex);
-            if (zoneColor !== null) cutZones.push({ index, edge: side, color: zoneColor });
-          }
-        }
-        const edge = colorHere !== null && isZone(tile.kind) ? zoneEdgeOf(index) : null;
-        if (edge && colorHere !== null) {
-          cutZones.push({ index, edge, color: colorHere });
+        // A block backing a zoning cell beside a road off the grid: drawn as that cell, lined up with its road.
+        const cell = map.frontage.cellOfTile(index);
+        if (cell) {
+          if (colorHere !== null && isZone(tile.kind)) cells.push({ cell, color: colorHere });
           colorHere = null;
         }
       }
@@ -165,38 +146,16 @@ function addGround(soup: TriangleSoup, map: CityMap, chunkColumn: number, chunkR
       }
     }
   }
-  for (const { index, edge, color: zoneColor } of cutZones) {
-    const column = index % GRID_SIZE;
-    const row = Math.floor(index / GRID_SIZE);
-    const kept = clipToZoneEdge([[column, row], [column, row + 1], [column + 1, row + 1], [column + 1, row]], edge);
-    if (kept.length < 3) continue;
+  for (const { cell, color: zoneColor } of cells) {
     color.setHex(zoneColor);
-    const at = ([pointColumn, pointRow]: readonly [number, number]) => [pointColumn - HALF_GRID, 0.01, pointRow - HALF_GRID] as const;
-    const first = kept[0] as [number, number];
-    for (let corner = 1; corner < kept.length - 1; corner++) {
-      const second = kept[corner] as [number, number];
-      const third = kept[corner + 1] as [number, number];
-      soup.addFlatQuad('matte', color, [at(first), at(second), at(third), at(third)]);
-    }
+    const corner = (along: number, across: number) => [
+      cell.column + cell.tangentColumn * along - cell.tangentRow * across - HALF_GRID,
+      CELL_GROUND_HEIGHT,
+      cell.row + cell.tangentRow * along + cell.tangentColumn * across - HALF_GRID,
+    ] as const;
+    // Wound to face up like the block quads (west-north, west-south, east-south, east-north for a road heading east).
+    soup.addFlatQuad('matte', color, [corner(-0.5, -0.5), corner(-0.5, 0.5), corner(0.5, 0.5), corner(0.5, -0.5)]);
   }
-}
-
-/** The part of a polygon (in blocks, corners in order) on the zone's side of its edge. */
-export function clipToZoneEdge(corners: readonly (readonly [number, number])[], edge: ZoneEdge): [number, number][] {
-  const beyond = ([column, row]: readonly [number, number]) => (column - edge.footColumn) * edge.awayColumn + (row - edge.footRow) * edge.awayRow - edge.limit;
-  const kept: [number, number][] = [];
-  for (let corner = 0; corner < corners.length; corner++) {
-    const here = corners[corner] as readonly [number, number];
-    const next = corners[(corner + 1) % corners.length] as readonly [number, number];
-    const hereBeyond = beyond(here);
-    const nextBeyond = beyond(next);
-    if (hereBeyond <= 0) kept.push([here[0], here[1]]);
-    if ((hereBeyond <= 0) !== (nextBeyond <= 0)) {
-      const part = hereBeyond / (hereBeyond - nextBeyond);
-      kept.push([here[0] + (next[0] - here[0]) * part, here[1] + (next[1] - here[1]) * part]);
-    }
-  }
-  return kept;
 }
 
 interface GroveTree {
@@ -290,7 +249,7 @@ export function* buildNearChunk(sources: ChunkContentSources, chunkColumn: numbe
   };
 
   if (map.chunkAt(chunkColumn, chunkRow)) {
-    addGround(soup, map, chunkColumn, chunkRow, (index) => sources.isRoadBend(index) || sources.isRoadCut(index) || isPathOnly(map, index), (index) => sources.zoneEdgeOf(index), (index) => sources.roadsideZonesOf(index));
+    addGround(soup, map, chunkColumn, chunkRow, (index) => sources.isRoadBend(index) || sources.isRoadCut(index) || isPathOnly(map, index));
     yield;
     const indices = map.indicesInChunk(chunkColumn, chunkRow);
     for (let position = 0; position < indices.length; position++) {
@@ -362,9 +321,12 @@ export class BuildingOutlines {
     const narrowSide = Math.min(lot.width, lot.height);
     const height = low + (high - low) * lot.seed + perBlock * (narrowSide - 1);
     const inset = lot.level === 3 && narrowSide >= 2 ? narrowSide * 0.22 : 0.16;
-    const west = lot.column - HALF_GRID + inset;
-    const north = lot.row - HALF_GRID + inset;
-    return new THREE.Box3(new THREE.Vector3(west, 0, north), new THREE.Vector3(lot.column + lot.width - HALF_GRID - inset, height, lot.row + lot.height - HALF_GRID - inset));
+    // Seen from afar, a lot on zoning cells is a square box about its middle (its turn doesn't show).
+    const halfWidth = (lot.site ? narrowSide : lot.width) / 2 - inset;
+    const halfDepth = (lot.site ? narrowSide : lot.height) / 2 - inset;
+    const middleX = lot.centreColumn - HALF_GRID;
+    const middleZ = lot.centreRow - HALF_GRID;
+    return new THREE.Box3(new THREE.Vector3(middleX - halfWidth, 0, middleZ - halfDepth), new THREE.Vector3(middleX + halfWidth, height, middleZ + halfDepth));
   }
 
   forBlock(tile: Tile, index: number): THREE.Box3 | null {
@@ -402,7 +364,7 @@ export function* buildMidChunk(sources: ChunkContentSources, outlines: BuildingO
   };
 
   if (map.chunkAt(chunkColumn, chunkRow)) {
-    addGround(soup, map, chunkColumn, chunkRow, (index) => isPathOnly(map, index), (index) => sources.zoneEdgeOf(index), (index) => sources.roadsideZonesOf(index));
+    addGround(soup, map, chunkColumn, chunkRow, (index) => isPathOnly(map, index));
     yield;
     const indices = map.indicesInChunk(chunkColumn, chunkRow);
     for (let position = 0; position < indices.length; position++) {

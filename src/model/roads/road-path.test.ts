@@ -37,60 +37,98 @@ describe('RoadPath', () => {
   });
 });
 
-describe('land beside a road off the grid', () => {
-  it('stays land where the band only clips a block, so it can be zoned', () => {
+describe('zoning cells beside a road off the grid', () => {
+  const diagonalCity = () => {
     const city = new CityModel(new SeededRandom(9));
     const diagonal = city.editor.planStretch([20.5, 100.5], [30.5, 110.5], 'small');
     if (!diagonal) throw new Error('a diagonal');
     expect(city.editor.buildRoad(diagonal.plan)).toBeNull();
-    // On the centre line: road. Beside it, half-covered at one corner: still grass, and zonable.
+    const path = [...city.map.paths.all()][0];
+    if (!path) throw new Error('a path');
+    return { city, path };
+  };
+
+  it('only the blocks under the band become road', () => {
+    const { city } = diagonalCity();
     expect(city.map.tile(indexAt(25, 105)).isRoad).toBe(true);
     expect(city.map.tile(indexAt(26, 105)).kind).toBe('grass');
-    expect(city.editor.paint(indexAt(26, 105), 'zone', { zone: 'R', service: 'School' })).toBeNull();
-    expect(city.map.tile(indexAt(26, 105)).kind).toBe('R');
-    // Parks and services, which fill their block, keep off it.
-    city.editor.paint(indexAt(24, 105), 'park', { zone: 'R', service: 'School' });
-    expect(city.map.tile(indexAt(24, 105)).kind).toBe('grass');
   });
 
-  it('turns a building beside it to face it, standing clear of it', () => {
-    const city = new CityModel(new SeededRandom(9));
-    const diagonal = city.editor.planStretch([20.5, 100.5], [30.5, 110.5], 'small');
-    if (!diagonal) throw new Error('a diagonal');
-    city.editor.buildRoad(diagonal.plan);
-    city.editor.paint(indexAt(26, 105), 'zone', { zone: 'R', service: 'School' });
-    const lot = city.lotPlanner.formLot(indexAt(26, 105), 1);
-    expect(lot?.width).toBe(1);
-    const facing = lot?.facing;
-    if (!facing) throw new Error('a facing');
-    // The road runs down-right; the block is above-right of it, so the building faces down-left.
-    expect(Math.sin(facing.angle)).toBeCloseTo(-Math.SQRT1_2, 3);
-    expect(Math.cos(facing.angle)).toBeCloseTo(Math.SQRT1_2, 3);
-    // Moved away from the road (up and right), and its middle well off the band.
-    expect(facing.shiftColumn).toBeGreaterThan(0);
-    expect(facing.shiftRow).toBeLessThan(0);
+  it('lays cells in rows along both sides, lined up with the road, each backed by its own block', () => {
+    const { city, path } = diagonalCity();
+    const cells = city.map.frontage.cellsOf(path.id);
+    // 14 cells along (the road is 14.1 blocks long), three rows deep, both sides.
+    expect(cells).toHaveLength(14 * 3 * 2);
+    expect(new Set(cells.map((cell) => cell.tile)).size).toBe(cells.length);
+    for (const cell of cells) {
+      expect(cell.tangentColumn).toBeCloseTo(Math.SQRT1_2, 3);
+      expect(cell.tangentRow).toBeCloseTo(Math.SQRT1_2, 3);
+      // Row by row from the band's edge: middles 1, 2 and 3 blocks from the centre line.
+      expect(path.awayFrom(cell.column, cell.row).distance).toBeCloseTo(cell.depth + 1, 2);
+      expect(city.map.tile(cell.tile).kind).toBe('grass');
+    }
   });
-});
 
-describe('how far zones reach from roads', () => {
-  it('follows a road off the grid: a strip two blocks deep, ending at a line along the road', () => {
-    const city = new CityModel(new SeededRandom(11));
-    const diagonal = city.editor.planStretch([20.5, 100.5], [30.5, 110.5], 'small');
-    if (!diagonal) throw new Error('a diagonal');
-    city.editor.buildRoad(diagonal.plan);
-    // Beside the road, on a line across it through (25.5, 105.5): each block out is 0.707 further.
-    const reachAt = (stepsOut: number) => city.roads.zoneReachAt(indexAt(25 + stepsOut, 105));
-    const near = reachAt(1);
-    expect(near?.kind).toBe('path');
-    if (near?.kind !== 'path') throw new Error('a strip');
-    expect(near.limit).toBeCloseTo(2.5, 6);
-    expect(near.awayColumn).toBeCloseTo(Math.SQRT1_2, 3);
-    expect(near.awayRow).toBeCloseTo(-Math.SQRT1_2, 3);
-    // Four blocks out the line still cuts the block (2.83 from the centre line); five out is past it.
-    expect(reachAt(4)?.kind).toBe('path');
-    expect(reachAt(5)).toBeNull();
-    // Past the road's end there is nothing to face.
-    expect(city.roads.zoneReachAt(indexAt(33, 113))).toBeNull();
+  it('zones the cell under a point, and finds it again there', () => {
+    const { city, path } = diagonalCity();
+    const cell = city.map.frontage.cellsOf(path.id).find((candidate) => candidate.depth === 0 && candidate.along === 6 && candidate.side === 1);
+    if (!cell) throw new Error('a cell');
+    expect(city.editor.canZoneAt(cell.column, cell.row)).toBe(true);
+    expect(city.editor.paintAt(cell.column + 0.3, cell.row, 'zone', { zone: 'R', service: 'School' })).toBeNull();
+    expect(city.map.tile(cell.tile).kind).toBe('R');
+    expect(city.map.frontage.cellAt(cell.column, cell.row)).toBe(cell);
+    // Parks and services need a plain block: not here.
+    city.editor.paintAt(cell.column, cell.row, 'park', { zone: 'R', service: 'School' });
+    expect(city.map.tile(cell.tile).kind).toBe('R');
+    // Far from any road nothing can be zoned.
+    expect(city.editor.canZoneAt(60.5, 100.5)).toBe(false);
+  });
+
+  it('grows a building on cells from the road back, turned to face the road', () => {
+    const { city, path } = diagonalCity();
+    const side = city.map.frontage.cellsOf(path.id).filter((candidate) => candidate.side === 1);
+    for (const cell of side) city.editor.paintAt(cell.column, cell.row, 'zone', { zone: 'R', service: 'School' });
+    const front = side.find((candidate) => candidate.depth === 0 && candidate.along === 6);
+    if (!front) throw new Error('a cell');
+    const lot = city.lotPlanner.formLot(front.tile, 1);
+    if (!lot?.site) throw new Error('a lot on cells');
+    expect(lot.tiles).toContain(front.tile);
+    expect(lot.tiles).toHaveLength(lot.width * lot.height);
+    // Side +1 of a road heading down-right is up-right of it: the building faces down-left.
+    expect(Math.sin(lot.site.angle)).toBeCloseTo(-Math.SQRT1_2, 3);
+    expect(Math.cos(lot.site.angle)).toBeCloseTo(Math.SQRT1_2, 3);
+    expect(city.lotPlanner.lotTouchesStreet(lot)).toBe(true);
+  });
+
+  it('keeps cells, zones and all, when the road is extended, and frees them when it is bulldozed', () => {
+    const { city, path } = diagonalCity();
+    const cell = city.map.frontage.cellsOf(path.id).find((candidate) => candidate.depth === 1 && candidate.along === 3);
+    if (!cell) throw new Error('a cell');
+    city.editor.paintAt(cell.column, cell.row, 'zone', { zone: 'C', service: 'School' });
+    const end = path.points[path.points.length - 1] as readonly [number, number];
+    const further = city.editor.planStretch([end[0], end[1]], [end[0] + 5, end[1] + 5], 'small');
+    if (!further) throw new Error('an extension');
+    expect(city.editor.buildRoad(further.plan)).toBeNull();
+    expect(city.map.tile(cell.tile).kind).toBe('C');
+    expect(city.map.frontage.cellOfTile(cell.tile)).toBeDefined();
+    // Bulldozing the road takes its cells, and what was zoned on them.
+    city.editor.paintAt(25.5, 105.5, 'bulldoze', { zone: 'R', service: 'School' });
+    expect(city.map.paths.count).toBe(0);
+    expect(city.map.tile(cell.tile).kind).toBe('grass');
+    expect(city.map.frontage.cellOfTile(cell.tile)).toBeUndefined();
+  });
+
+  it('comes back from a save as it was', () => {
+    const { city, path } = diagonalCity();
+    const cell = city.map.frontage.cellsOf(path.id)[5];
+    if (!cell) throw new Error('a cell');
+    city.editor.paintAt(cell.column, cell.row, 'zone', { zone: 'I', service: 'School' });
+    const restored = new CityModel(new SeededRandom(2));
+    restoreCity(restored, structuredClone(captureCity(city, GRID_SIZE)));
+    const again = restored.map.frontage.cellAt(cell.column, cell.row);
+    expect(again?.tile).toBe(cell.tile);
+    expect(restored.map.tile(cell.tile).kind).toBe('I');
+    expect(restored.map.frontage.cellsOf(path.id)).toHaveLength(city.map.frontage.cellsOf(path.id).length);
   });
 });
 
@@ -167,7 +205,7 @@ describe('drawing diagonal roads', () => {
     expect(city.map.tile(middle).isRoad).toBe(true);
     expect(city.roads.neighbours(middle).sort((first, second) => first - second)).toEqual([at(2, 2), at(4, 4)]);
     // A verge block beside the centre line is road, but not somewhere cars drive.
-    const verge = city.map.paths.get(1)?.footprint.find((index) => !city.map.paths.get(1)?.centreBlocks.includes(index)) ?? -1;
+    const verge = city.map.paths.get(1)?.roadBlocks.find((index) => !city.map.paths.get(1)?.centreBlocks.includes(index)) ?? -1;
     expect(city.roads.neighbours(verge)).toEqual([]);
 
     city.editor.paint(verge, 'bulldoze', { zone: 'R', service: 'School' });

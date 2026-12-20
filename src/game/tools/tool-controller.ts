@@ -11,13 +11,14 @@ import type { CityModel } from '../../model/city/city-model';
 import type { ExitPlan, RampCell } from '../../model/freeways/exit-planner';
 import type { Lot } from '../../model/buildings/lot';
 import type { RoadDrawPlan } from '../../model/city/city-editor';
-import { columnOf, indexAt, rowOf } from '../../model/map/grid';
+import { columnOf, indexAt, isInsideGrid, rowOf } from '../../model/map/grid';
 import { isZone, type ServiceKind, type ZoneKind } from '../../model/map/tile';
 import type { GameSession } from '../game-session';
 
 /** The visual feedback the controller drives (implemented by the renderer's MapOverlays). */
 export interface MapFeedback {
-  showHover(index: number, colorHex: number): void;
+  /** Highlight a block, or (with `cell`) a zoning cell beside a road off the grid where it lies; index −1 and no cell hides it. */
+  showHover(index: number, colorHex: number, cell?: { column: number; row: number; tangentColumn: number; tangentRow: number }): void;
   showSelection(selection: { lot: Lot | null; index: number } | null): void;
   showGhost(cells: readonly { index: number; status: 'new' | 'change' | 'same' | 'blocked'; rampStep?: number }[]): void;
   clearGhost(): void;
@@ -26,6 +27,9 @@ export interface MapFeedback {
   /** A round marker where a road would start (a point in blocks); null hides it. */
   showCursor(point: readonly [number, number] | null, colorHex?: number): void;
 }
+
+/** While painting, the tool is used at points this far apart (in blocks) along the drag. */
+const PAINT_STEP = 0.34;
 
 export const HOVER_OK = 0xffffff;
 export const HOVER_REFUSED = 0xff6b5a;
@@ -62,6 +66,7 @@ const PLACEABLE_SERVICES = new Set<string>(['School', 'Clinic', 'Police', 'Trans
 export class ToolController {
   private painting = false;
   private lastPainted = -1;
+  private lastPaintedPoint: [number, number] | null = null;
   private exitDrag: ExitDrag | null = null;
   private chain: RoadChain | null = null;
 
@@ -105,7 +110,8 @@ export class ToolController {
     }
     this.painting = tool !== 'select';
     this.lastPainted = index;
-    this.applyTool(index);
+    this.lastPaintedPoint = point ? [point.column, point.row] : null;
+    this.applyTool(index, this.lastPaintedPoint);
   }
 
   pointerMove(index: number, point: GroundPoint | null = null): void {
@@ -118,9 +124,21 @@ export class ToolController {
       this.updateRoadPreview();
     }
     this.showHoverFor(index, point);
-    if (this.painting && index >= 0 && index !== this.lastPainted) {
-      // Every block on the way from the last one painted, so a fast or diagonal drag leaves no gaps.
-      for (const between of blocksBetween(this.lastPainted, index)) this.applyTool(between);
+    if (this.painting && index >= 0 && point && this.lastPaintedPoint) {
+      // Everything on the way from the last point painted, a third of a block at a time, so a fast
+      // drag leaves no gaps (zoning cells beside roads off the grid don't follow the blocks).
+      const [fromColumn, fromRow] = this.lastPaintedPoint;
+      const steps = Math.max(1, Math.ceil(Math.hypot(point.column - fromColumn, point.row - fromRow) / PAINT_STEP));
+      for (let step = 1; step <= steps; step++) {
+        const at: [number, number] = [fromColumn + (point.column - fromColumn) * step / steps, fromRow + (point.row - fromRow) * step / steps];
+        if (isInsideGrid(Math.floor(at[0]), Math.floor(at[1]))) this.applyTool(indexAt(Math.floor(at[0]), Math.floor(at[1])), at);
+      }
+      // Blocks a diagonal step would cut the corner of, too.
+      for (const between of blocksBetween(this.lastPainted, index)) if (!this.model.map.frontage.cellsOverBlock(between).length) this.applyTool(between, null);
+      this.lastPainted = index;
+      this.lastPaintedPoint = [point.column, point.row];
+    } else if (this.painting && index >= 0 && index !== this.lastPainted) {
+      for (const between of blocksBetween(this.lastPainted, index)) this.applyTool(between, null);
       this.lastPainted = index;
     }
   }
@@ -194,17 +212,27 @@ export class ToolController {
       return;
     }
     this.feedback.showCursor(null);
-    this.feedback.showHover(index, this.hoverColorAt(index));
+    // Over a zoning cell beside a road off the grid, the highlight is the cell.
+    const tool = this.session.tool;
+    const cell = point && (tool === 'zone' || tool === 'bulldoze' || tool === 'select') ? this.model.map.frontage.cellAt(point.column, point.row) : undefined;
+    if (cell) this.feedback.showHover(-1, tool === 'zone' ? ZONE_HOVER[this.chosenZone()] : tool === 'bulldoze' ? HOVER_REFUSED : HOVER_OK, cell);
+    else this.feedback.showHover(index, this.hoverColorAt(index));
   }
 
-  private applyTool(index: number): void {
+  /** Use the tool on a block, or (given the point pressed, in blocks) on the zoning cell there if there is one. */
+  private applyTool(index: number, point: readonly [number, number] | null): void {
     const tool = this.session.tool;
     if (tool === 'select') {
-      this.session.select(index);
+      // A zoning cell's building is recorded on the block backing the cell.
+      const cell = point ? this.model.map.frontage.cellAt(point[0], point[1]) : undefined;
+      this.session.select(cell ? cell.tile : index);
       return;
     }
     if (tool === 'zone' || tool === 'park' || tool === 'service' || tool === 'bulldoze') {
-      const result = this.model.editor.paint(index, tool satisfies PaintTool, { zone: this.chosenZone(), service: this.chosenService() });
+      const options = { zone: this.chosenZone(), service: this.chosenService() };
+      const result = point
+        ? this.model.editor.paintAt(point[0], point[1], tool satisfies PaintTool, options)
+        : this.model.editor.paint(index, tool satisfies PaintTool, options);
       if (result) this.session.showNote(result);
     }
   }

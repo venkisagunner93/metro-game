@@ -33,6 +33,21 @@ export interface PathFrame {
   normalRow: number;
 }
 
+/**
+ * A place for a zoning cell beside a road: which side (+1 is the frame's normal), how far along
+ * (in cells) and how deep (0 touches the road), its middle in blocks, and the road's direction there.
+ */
+export interface FrontagePlace {
+  number: number;
+  side: 1 | -1;
+  along: number;
+  depth: number;
+  column: number;
+  row: number;
+  tangentColumn: number;
+  tangentRow: number;
+}
+
 export class RoadPath {
   readonly samples: [number, number][];
   readonly width: number;
@@ -64,6 +79,39 @@ export class RoadPath {
     this.centreBlocks = this.findCentreBlocks();
     const centres = new Set(this.centreBlocks);
     this.roadBlocks = this.footprint.filter((index) => centres.has(index) || this.nearestSample((index % gridSize) + 0.5, Math.floor(index / gridSize) + 0.5).distance <= this.width / 2 + ROAD_BLOCK_TOLERANCE);
+  }
+
+  /** The frame at a distance along the centre line, in blocks from its start. */
+  frameAt(distance: number): PathFrame {
+    return this.frame(Math.round(distance / PATH_SAMPLE_SPACING));
+  }
+
+  /**
+   * Where zoning cells sit along both sides of the road: one-block squares in rows `depth` deep,
+   * lined up with the road (so they turn with it), the first row starting at the band's edge.
+   * `number` identifies a place on this path; it stays the same while the path's start does.
+   */
+  frontagePlaces(depth: number): FrontagePlace[] {
+    const count = Math.floor(this.length + 1e-6);
+    const lead = (this.length - count) / 2;
+    const places: FrontagePlace[] = [];
+    for (const side of [1, -1] as const) {
+      for (let along = 0; along < count; along++) {
+        const frame = this.frameAt(lead + along + 0.5);
+        for (let row = 0; row < depth; row++) {
+          const offset = side * (this.width / 2 + row + 0.5);
+          places.push({
+            number: ((side > 0 ? 0 : count) + along) * depth + row,
+            side, along, depth: row,
+            column: frame.column + frame.normalColumn * offset,
+            row: frame.row + frame.normalRow * offset,
+            tangentColumn: frame.tangentColumn,
+            tangentRow: frame.tangentRow,
+          });
+        }
+      }
+    }
+    return places;
   }
 
   /** The box around the centre line, in blocks: [min column, min row, max column, max row]. */

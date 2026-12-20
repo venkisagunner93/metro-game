@@ -1,6 +1,6 @@
 /* A building's plot: a rectangle of 1×1 up to 3×3 blocks of one zone, touching a road. Beside a
-   road off the grid (a diagonal or curve) the lot is square, and its building turns to face that
-   road and moves clear of it (see LotFacing). */
+   road off the grid (a diagonal or curve) it's a rectangle of that road's zoning cells instead,
+   lined up with the road (see LotSite). */
 
 import { indexAt } from '../map/grid';
 import type { ZoneKind } from '../map/tile';
@@ -11,13 +11,15 @@ export type Frontage = 'N' | 'S' | 'W' | 'E';
 export type UseKind = 'home' | 'work' | 'mixed';
 
 /**
- * How a building beside a road off the grid sits on its lot: turned by `angle` (radians, about the
- * vertical, from facing south), its middle moved by (shiftColumn, shiftRow) blocks from the lot's.
+ * Where a lot on zoning cells beside a road off the grid is: the world blocks backing its cells,
+ * its middle (in blocks), and the angle its building is turned by to face the road (radians about
+ * the vertical, from facing south). Its width runs along the road and its height back from it.
  */
-export interface LotFacing {
+export interface LotSite {
+  tiles: number[];
+  centreColumn: number;
+  centreRow: number;
   angle: number;
-  shiftColumn: number;
-  shiftRow: number;
 }
 
 /** What the city decided this building is; the player can override name, kind and use. */
@@ -36,8 +38,6 @@ export class Lot {
   id = 0;
   readonly tiles: readonly number[];
   frontage: Frontage = 'S';
-  /** Set beside a road off the grid: the building faces that road instead of a side. */
-  facing: LotFacing | null = null;
   properties: BuildingProperties | null = null;
 
   constructor(
@@ -50,7 +50,13 @@ export class Lot {
     public level: number,
     /** Re-rolled on every level change so the new building looks different. */
     public seed: number,
+    /** Set for a lot on zoning cells beside a road off the grid; `column` and `row` are then the block under its middle. */
+    readonly site: LotSite | null = null,
   ) {
+    if (site) {
+      this.tiles = [...site.tiles];
+      return;
+    }
     const tiles: number[] = [];
     for (let rowOffset = 0; rowOffset < height; rowOffset++) {
       for (let columnOffset = 0; columnOffset < width; columnOffset++) tiles.push(indexAt(column + columnOffset, row + rowOffset));
@@ -58,9 +64,23 @@ export class Lot {
     this.tiles = tiles;
   }
 
+  /** A lot on zoning cells: `width` cells along the road by `height` back from it. */
+  static onCells(site: LotSite, width: number, height: number, zone: ZoneKind, level: number, seed: number): Lot {
+    return new Lot(Math.floor(site.centreColumn), Math.floor(site.centreRow), width, height, zone, level, seed, site);
+  }
+
+  /** The lot's middle, in blocks. */
+  get centreColumn(): number {
+    return this.site ? this.site.centreColumn : this.column + this.width / 2;
+  }
+
+  get centreRow(): number {
+    return this.site ? this.site.centreRow : this.row + this.height / 2;
+  }
+
   /** The top-left block; it carries the building in the renderer. */
   get anchorIndex(): number {
-    return indexAt(this.column, this.row);
+    return this.site ? (this.tiles[0] ?? indexAt(this.column, this.row)) : indexAt(this.column, this.row);
   }
 
   get area(): number {

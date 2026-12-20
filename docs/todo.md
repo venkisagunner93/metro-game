@@ -28,6 +28,16 @@ At some right-angle junctions the curb has a break or a step where the rounded c
 - **Rounded corners and buildings:** a grid junction's corner stays square when something is built in the corner block. Once a lot appears there, a rounded corner drawn earlier isn't redrawn if the lot is in another chunk.
 - **Older saves:** in a city saved before the footprint fix (commit 1cd1696), blocks beside diagonals may still count as road. Bulldozing and redrawing the road clears it.
 
+## Zoning
+
+Roads off the grid (diagonals and curves) have zoning cells: a grid along both sides, lined up with the road, three rows deep. Still to do:
+
+- **Free-angle roads:** roads still snap to eight directions; drawing at any angle, with a curve tool, is the next step.
+- **Grid roads:** land beside grid roads is still zoned block by block (within three blocks), and shows no grid while zoning. Giving every road the same cells would make them consistent.
+- **Bends:** on the outside of a curve the cells leave wedge-shaped gaps; on the inside some are dropped.
+- **Selecting:** the selection outline of a building on cells is right, but a single empty cell is outlined at its backing block, which can be a block away.
+- **After bulldozing a road:** neighbouring roads don't reclaim the land with new cells until they are redrawn.
+
 ## History
 
 Fixed items, newest first, with their commits.

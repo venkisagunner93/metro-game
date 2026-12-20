@@ -3,10 +3,10 @@
 import type { BuildingNamer } from './building-namer';
 import type { CityMap } from '../map/city-map';
 import { columnOf, indexAt, isInsideGrid, rowOf } from '../map/grid';
-import { Lot, type Frontage, type LotFacing } from './lot';
+import { Lot, type Frontage } from './lot';
 import type { RandomSource } from '../shared/random';
 import { isZone, type ZoneKind } from '../map/tile';
-import type { RoadPath } from '../roads/road-path';
+import type { FrontageCell } from '../map/storage/frontage-store';
 
 /** Lot shapes per zone as [width, height, weight]; heavier shapes are tried first more often. */
 const LOT_SHAPES: Readonly<Record<ZoneKind, readonly (readonly [number, number, number])[]>> = {
@@ -15,17 +15,8 @@ const LOT_SHAPES: Readonly<Record<ZoneKind, readonly (readonly [number, number, 
   I: [[1, 1, 1], [1, 2, 2], [1, 3, 1], [2, 2, 3], [2, 3, 2.5], [3, 3, 2]],
 };
 
-/**
- * Half the width of a standard building on a square lot 1 and 2 blocks across, for fitting one
- * beside a road off the grid; bigger lots aren't formed there.
- */
-const FACING_HALF_SIZE: readonly number[] = [0.35, 0.8];
-/** How far a building facing a road off the grid stands back from the road's edge, in blocks. */
-const FACING_SETBACK = 0.12;
-/** No corner of it may come closer than this to any road's edge. */
-const FACING_CLEARANCE = 0.06;
-/** How far its corners may reach past the lot's edge (a turned building's corners stick out). */
-const FACING_OVERHANG = 0.2;
+/** Across a lot on zoning cells, the road's direction may turn by no more than this (as a cosine: about 8°). */
+const STRAIGHT_ENOUGH = 0.99;
 
 export class LotPlanner {
   constructor(
@@ -46,6 +37,8 @@ export class LotPlanner {
   }
 
   lotTouchesStreet(lot: Lot): boolean {
+    // A lot on zoning cells keeps its street as long as its cells last.
+    if (lot.site) return lot.tiles.every((index) => this.map.frontage.cellOfTile(index) !== undefined);
     return this.touchesStreet(lot.column, lot.row, lot.width, lot.height);
   }
 
@@ -72,6 +65,9 @@ export class LotPlanner {
   formLot(index: number, level: number): Lot | null {
     const zone = this.map.tile(index).kind;
     if (!isZone(zone)) return null;
+    // A block backing a zoning cell beside a road off the grid: the lot is made of cells.
+    const cell = this.map.frontage.cellOfTile(index);
+    if (cell) return this.formCellLot(cell, level);
     const startColumn = columnOf(index);
     const startRow = rowOf(index);
 
@@ -82,19 +78,13 @@ export class LotPlanner {
         if (!isInsideGrid(column, row) || !isInsideGrid(column + width - 1, row + height - 1)) continue;
         if (!this.isFreeZoneLand(column, row, width, height, zone)) continue;
         if (!this.touchesStreet(column, row, width, height)) continue;
-        // Beside a road off the grid, the building turns to face it: square lots only, and only
-        // where a standard building fits clear of the road.
-        const facing = this.facingFor(column, row, width, height);
-        if (facing === null) continue;
-
         const lot = new Lot(column, row, width, height, zone, level, this.random.next());
         for (const tileIndex of lot.tiles) {
           const tile = this.map.tile(tileIndex);
           tile.lot = lot;
           tile.level = level;
         }
-        lot.frontage = facing === 'square-on' ? this.frontageOf(lot) : 'S';
-        lot.facing = facing === 'square-on' ? null : facing;
+        lot.frontage = this.frontageOf(lot);
         this.namer.assign(lot);
         this.map.markLotChanged(lot);
         return lot;
@@ -104,47 +94,65 @@ export class LotPlanner {
   }
 
   /**
-   * How a building on this rectangle would sit: 'square-on' (facing a side, as usual) when no road
-   * off the grid runs over it; turned to face that road and moved clear of it when one does; null
-   * when it can't fit there.
+   * A lot on a road off the grid's zoning cells, including `cell`: so many cells along the road by
+   * so many back from it, starting at the road. Every cell must be free land of the same zone, and
+   * the road nearly straight across the lot (round a bend cells don't line up). Null if none fits.
    */
-  facingFor(column: number, row: number, width: number, height: number): LotFacing | 'square-on' | null {
-    const paths = new Set<RoadPath>();
-    for (let alongRow = row; alongRow < row + height; alongRow++) {
-      for (let alongColumn = column; alongColumn < column + width; alongColumn++) {
-        for (const path of this.map.paths.at(indexAt(alongColumn, alongRow))) paths.add(path);
+  private formCellLot(cell: FrontageCell, level: number): Lot | null {
+    const zone = this.map.tile(cell.tile).kind;
+    if (!isZone(zone)) return null;
+    const cells = new Map<string, FrontageCell>();
+    for (const other of this.map.frontage.cellsOf(cell.path.id)) if (other.side === cell.side) cells.set(`${String(other.along)}:${String(other.depth)}`, other);
+    for (const [width, depth] of this.shapesInTryOrder(zone)) {
+      if (depth <= cell.depth) continue;
+      // Each place along the road where a lot this wide would include the cell.
+      const starts = Array.from({ length: width }, (_unused, step) => cell.along - step);
+      for (const start of this.shuffled(starts)) {
+        const lotCells: FrontageCell[] = [];
+        for (let along = start; along < start + width; along++) {
+          for (let back = 0; back < depth; back++) {
+            const member = cells.get(`${String(along)}:${String(back)}`);
+            const tile = member ? this.map.tile(member.tile) : null;
+            if (member && tile && tile.kind === zone && !tile.lot) lotCells.push(member);
+          }
+        }
+        if (lotCells.length !== width * depth) continue;
+        const first = lotCells[0] as FrontageCell;
+        const last = lotCells[lotCells.length - 1] as FrontageCell;
+        if (first.tangentColumn * last.tangentColumn + first.tangentRow * last.tangentRow < STRAIGHT_ENOUGH) continue;
+
+        const centreColumn = lotCells.reduce((sum, member) => sum + member.column, 0) / lotCells.length;
+        const centreRow = lotCells.reduce((sum, member) => sum + member.row, 0) / lotCells.length;
+        // The building's front faces the road: from the cells, back across to the centre line.
+        const middle = lotCells[Math.floor(lotCells.length / 2)] as FrontageCell;
+        const towardsRoadColumn = -middle.tangentRow * cell.side;
+        const towardsRoadRow = middle.tangentColumn * cell.side;
+        const lot = Lot.onCells(
+          { tiles: lotCells.map((member) => member.tile), centreColumn, centreRow, angle: Math.atan2(towardsRoadColumn, towardsRoadRow) },
+          width, depth, zone, level, this.random.next(),
+        );
+        for (const member of lotCells) {
+          const tile = this.map.tile(member.tile);
+          tile.lot = lot;
+          tile.level = level;
+        }
+        lot.frontage = 'S';
+        this.namer.assign(lot);
+        this.map.markLotChanged(lot);
+        return lot;
       }
     }
-    if (paths.size === 0) return 'square-on';
-    if (width !== height || width > FACING_HALF_SIZE.length) return null;
-    const halfSize = FACING_HALF_SIZE[width - 1] ?? 0;
-    const middleColumn = column + width / 2;
-    const middleRow = row + height / 2;
-    // The nearest road: the building faces it, and backs off until it's clear of its band.
-    let nearest: { path: RoadPath; distance: number; awayColumn: number; awayRow: number } | null = null;
-    for (const path of paths) {
-      const away = path.awayFrom(middleColumn, middleRow);
-      if (!nearest || away.distance < nearest.distance) nearest = { path, ...away };
+    return null;
+  }
+
+  private shuffled<Item>(items: Item[]): Item[] {
+    for (let position = items.length - 1; position > 0; position--) {
+      const swapWith = Math.floor(this.random.next() * (position + 1));
+      const held = items[position] as Item;
+      items[position] = items[swapWith] as Item;
+      items[swapWith] = held;
     }
-    if (!nearest) return null;
-    const shift = Math.max(0, nearest.path.width / 2 + FACING_SETBACK + halfSize - nearest.distance);
-    const centreColumn = middleColumn + nearest.awayColumn * shift;
-    const centreRow = middleRow + nearest.awayRow * shift;
-    // Every corner on the lot (or just over its edge) and off every road.
-    const acrossColumn = -nearest.awayRow;
-    const acrossRow = nearest.awayColumn;
-    for (const [awaySign, acrossSign] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-      const cornerColumn = centreColumn + (nearest.awayColumn * awaySign + acrossColumn * acrossSign) * halfSize;
-      const cornerRow = centreRow + (nearest.awayRow * awaySign + acrossRow * acrossSign) * halfSize;
-      if (cornerColumn < column - FACING_OVERHANG || cornerColumn > column + width + FACING_OVERHANG) return null;
-      if (cornerRow < row - FACING_OVERHANG || cornerRow > row + height + FACING_OVERHANG) return null;
-      for (const path of paths) if (path.awayFrom(cornerColumn, cornerRow).distance < path.width / 2 + FACING_CLEARANCE) return null;
-    }
-    return {
-      angle: Math.atan2(-nearest.awayColumn, -nearest.awayRow),
-      shiftColumn: centreColumn - middleColumn,
-      shiftRow: centreRow - middleRow,
-    };
+    return items;
   }
 
   setLevel(lot: Lot, level: number): void {
