@@ -102,35 +102,45 @@ export class FreewayRenderer {
   }
 
   private buildDeck(group: THREE.Group, route: FreewayRoute, surfaces: RouteSurfaces): void {
-    let previousOverStreet = false;
+    const halfWidthAt = (sampleNumber: number, side: number) => (route.isLaneDropped(sampleNumber, side) ? NARROWED_HALF_WIDTH : FREEWAY_HALF_WIDTH);
+
+    // Structure follows the deck pieces, so walls start and stop exactly at a street's edge.
+    let previous: { overStreet: boolean; sampleNumber: number } | null = null;
+    for (const piece of route.deckPieces((frame) => this.isOverStreet(frame))) {
+      const near = route.frameAt(piece.from);
+      const far = route.frameAt(piece.to);
+      const sampleNumber = Math.min(Math.floor(piece.from), route.builtSamples - 1);
+      const wallBase = piece.overStreet ? DECK_HEIGHT - 0.14 : 0;
+
+      // Where the deck changes between solid wall and open span, close it off with a cross wall.
+      if (previous && piece.overStreet !== previous.overStreet) {
+        const earlier = previous.sampleNumber;
+        const plus = Math.min(halfWidthAt(sampleNumber, 1), halfWidthAt(earlier, 1));
+        const minus = Math.min(halfWidthAt(sampleNumber, -1), halfWidthAt(earlier, -1));
+        surfaces.walls.quad(at(near, plus, 0), at(near, -minus, 0), at(near, -minus, DECK_HEIGHT - 0.14), at(near, plus, DECK_HEIGHT - 0.14));
+      }
+      previous = { overStreet: piece.overStreet, sampleNumber };
+
+      for (const side of [1, -1]) this.buildDeckSideStructure(route, sampleNumber, near, far, side, wallBase, surfaces);
+      if (piece.overStreet) {
+        const plusEdge = halfWidthAt(sampleNumber, 1);
+        const minusEdge = -halfWidthAt(sampleNumber, -1);
+        surfaces.undersides.quad(at(near, plusEdge, DECK_HEIGHT - 0.14), at(near, minusEdge, DECK_HEIGHT - 0.14), at(far, minusEdge, DECK_HEIGHT - 0.14), at(far, plusEdge, DECK_HEIGHT - 0.14));
+      }
+    }
+
+    // Markings, the barrier top and lamps keep their regular half-block rhythm.
     for (let sampleNumber = 0; sampleNumber < route.builtSamples; sampleNumber++) {
       const near = route.frame(sampleNumber);
       const far = route.frame(sampleNumber + 1);
-      const overStreet = this.isOverStreet(near) || this.isOverStreet(far);
-      const wallBase = overStreet ? DECK_HEIGHT - 0.14 : 0;
-
-      // Where the deck changes between solid wall and open span, close the gap with a cross wall.
-      if (sampleNumber > 0 && overStreet !== previousOverStreet) {
-        const halfWidthFor = (side: number) => route.isLaneDropped(sampleNumber, side) || route.isLaneDropped(sampleNumber - 1, side) ? NARROWED_HALF_WIDTH : FREEWAY_HALF_WIDTH;
-        surfaces.walls.quad(at(near, halfWidthFor(1), 0), at(near, -halfWidthFor(-1), 0), at(near, -halfWidthFor(-1), DECK_HEIGHT - 0.14), at(near, halfWidthFor(1), DECK_HEIGHT - 0.14));
-      }
-      previousOverStreet = overStreet;
-
-      for (const side of [1, -1]) this.buildDeckSide(route, sampleNumber, near, far, side, wallBase, surfaces);
-      // Centre barrier top.
+      for (const side of [1, -1]) this.buildDeckSideMarkings(route, sampleNumber, near, far, side, surfaces);
       surfaces.barriers.quad(at(near, 0.05, DECK_HEIGHT + 0.14), at(near, -0.05, DECK_HEIGHT + 0.14), at(far, -0.05, DECK_HEIGHT + 0.14), at(far, 0.05, DECK_HEIGHT + 0.14));
-
-      if (overStreet) {
-        const plusEdge = route.isLaneDropped(sampleNumber, 1) ? NARROWED_HALF_WIDTH : FREEWAY_HALF_WIDTH;
-        const minusEdge = route.isLaneDropped(sampleNumber, -1) ? -NARROWED_HALF_WIDTH : -FREEWAY_HALF_WIDTH;
-        surfaces.undersides.quad(at(near, plusEdge, DECK_HEIGHT - 0.14), at(near, minusEdge, DECK_HEIGHT - 0.14), at(far, minusEdge, DECK_HEIGHT - 0.14), at(far, plusEdge, DECK_HEIGHT - 0.14));
-      }
       if (sampleNumber % LAMP_EVERY_SAMPLES === LAMP_EVERY_SAMPLES / 2) this.addBarrierLamp(group, near);
     }
   }
 
-  /** One side of the deck between two samples: surface, outer wall, parapet or open edge, barrier face, paint. */
-  private buildDeckSide(route: FreewayRoute, sampleNumber: number, near: RouteFrame, far: RouteFrame, side: number, wallBase: number, surfaces: RouteSurfaces): void {
+  /** One side of a deck piece: surface, outer wall, parapet or open edge, barrier face. */
+  private buildDeckSideStructure(route: FreewayRoute, sampleNumber: number, near: RouteFrame, far: RouteFrame, side: number, wallBase: number, surfaces: RouteSurfaces): void {
     const dropped = route.isLaneDropped(sampleNumber, side);
     const edgeOpen = dropped && route.isDropEdgeOpen(sampleNumber, side);
     const halfWidth = dropped ? NARROWED_HALF_WIDTH : FREEWAY_HALF_WIDTH;
@@ -149,8 +159,11 @@ export class FreewayRenderer {
       surfaces.parapets.quad(at(near, insideParapet, DECK_HEIGHT + 0.1), at(near, edge, DECK_HEIGHT + 0.1), at(far, edge, DECK_HEIGHT + 0.1), at(far, insideParapet, DECK_HEIGHT + 0.1));
     }
     surfaces.barriers.quad(at(near, side * 0.05, DECK_HEIGHT), at(near, side * 0.05, DECK_HEIGHT + 0.14), at(far, side * 0.05, DECK_HEIGHT + 0.14), at(far, side * 0.05, DECK_HEIGHT));
+  }
 
-    // Short dashes between lanes, twice a block; a solid line along the outer edge.
+  /** Short dashes between lanes, twice a block; a solid line along the outer edge. */
+  private buildDeckSideMarkings(route: FreewayRoute, sampleNumber: number, near: RouteFrame, far: RouteFrame, side: number, surfaces: RouteSurfaces): void {
+    const dropped = route.isLaneDropped(sampleNumber, side);
     const dashStart = interpolate(near, far, 0.26);
     const dashEnd = interpolate(near, far, 0.74);
     for (const laneLine of dropped ? [0.5] : [0.5, 1.0]) {

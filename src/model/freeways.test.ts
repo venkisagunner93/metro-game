@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CityMap } from './city-map';
 import { CityModel } from './city-model';
 import { CORNER_RADIUS, FreewayDraft, cornerAt, smoothCorners, type LargeRoadMap } from './freeway-draft';
-import { CONSTRUCTION_RESERVE, resamplePolyline } from './freeway-network';
+import { CONSTRUCTION_RESERVE, FreewayRoute, resamplePolyline } from './freeway-network';
 import { TILE_COUNT, indexAt } from './grid';
 import { SeededRandom } from './random';
 
@@ -108,3 +108,31 @@ describe('FreewayNetwork', () => {
     expect(() => new CityMap([])).toThrow();
   });
 });
+
+describe('FreewayRoute deck pieces', () => {
+  /** A street three blocks wide, columns 44–46, under a route along row 24. */
+  const isOverStreet = (frame: { column: number }) => frame.column >= 44 && frame.column < 47;
+
+  // Regression: walls used to start and stop on half-block sample positions, leaving a strip of
+  // open deck over grass beside the street (whichever side the sample grid happened to miss).
+  it.each([[8, 'samples on block edges'], [8.3, 'samples off block edges']])('opens the deck exactly over the street, with %s', (startColumn) => {
+    const route = new FreewayRoute(1, [[startColumn, 24.5], [startColumn + 80, 24.5]]);
+    route.builtSamples = route.lastSample;
+    const open = route.deckPieces(isOverStreet).filter((piece) => piece.overStreet);
+    const firstOpen = open[0];
+    const lastOpen = open[open.length - 1];
+    if (!firstOpen || !lastOpen) throw new Error('the route crosses the street');
+    expect(route.frameAt(firstOpen.from).column).toBeCloseTo(44, 2);
+    expect(route.frameAt(lastOpen.to).column).toBeCloseTo(47, 2);
+  });
+
+  it('covers the built stretch without gaps or overlaps', () => {
+    const route = new FreewayRoute(1, [[8.3, 24.5], [88.3, 24.5]]);
+    route.builtSamples = 100;
+    const pieces = route.deckPieces(isOverStreet);
+    expect(pieces[0]?.from).toBe(0);
+    expect(pieces[pieces.length - 1]?.to).toBe(100);
+    pieces.slice(1).forEach((piece, position) => { expect(piece.from).toBe(pieces[position]?.to); });
+  });
+});
+

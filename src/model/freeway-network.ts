@@ -41,6 +41,17 @@ export interface RouteFrame {
   normalRow: number;
 }
 
+/** A stretch of built deck, between fractional sample positions. */
+export interface DeckPiece {
+  from: number;
+  to: number;
+  /** Open underneath (spanning a street) rather than standing on a solid wall. */
+  overStreet: boolean;
+}
+
+/** Halving steps when locating a street's edge inside a half-block segment: 2⁻¹⁰ of a segment. */
+const BOUNDARY_SEARCH_STEPS = 10;
+
 export type RampKind = 'off' | 'on';
 
 export interface FreewayExit {
@@ -120,6 +131,54 @@ export class FreewayRoute {
       normalColumn: -tangentRow / length,
       normalRow: tangentColumn / length,
     };
+  }
+
+  /** The frame at a fractional position along the route, blended from the samples either side. */
+  frameAt(position: number): RouteFrame {
+    const clamped = Math.max(0, Math.min(this.lastSample, position));
+    const before = Math.min(Math.floor(clamped), Math.max(0, this.lastSample - 1));
+    const amount = clamped - before;
+    const from = this.frame(before);
+    const to = this.frame(before + 1);
+    const blend = (first: number, second: number) => first + (second - first) * amount;
+    return {
+      column: blend(from.column, to.column),
+      row: blend(from.row, to.row),
+      tangentColumn: blend(from.tangentColumn, to.tangentColumn),
+      tangentRow: blend(from.tangentRow, to.tangentRow),
+      normalColumn: blend(from.normalColumn, to.normalColumn),
+      normalRow: blend(from.normalRow, to.normalRow),
+    };
+  }
+
+  /**
+   * The built deck split into stretches over open ground (solid wall below) and over streets
+   * (open underneath). Boundaries are found to within a few thousandths of a block inside each
+   * half-block segment, so the walls line up with the street's edge wherever the samples fall.
+   * @param isOverStreet whether the deck at a frame spans a street
+   */
+  deckPieces(isOverStreet: (frame: RouteFrame) => boolean): DeckPiece[] {
+    const pieces: DeckPiece[] = [];
+    for (let sampleNumber = 0; sampleNumber < this.builtSamples; sampleNumber++) {
+      const nearOverStreet = isOverStreet(this.frame(sampleNumber));
+      const farOverStreet = isOverStreet(this.frame(sampleNumber + 1));
+      if (nearOverStreet === farOverStreet) {
+        pieces.push({ from: sampleNumber, to: sampleNumber + 1, overStreet: nearOverStreet });
+        continue;
+      }
+      // Halve the interval until the boundary is pinned down.
+      let low = 0;
+      let high = 1;
+      for (let step = 0; step < BOUNDARY_SEARCH_STEPS; step++) {
+        const middle = (low + high) / 2;
+        if (isOverStreet(this.frameAt(sampleNumber + middle)) === nearOverStreet) low = middle;
+        else high = middle;
+      }
+      const boundary = sampleNumber + high;
+      pieces.push({ from: sampleNumber, to: boundary, overStreet: nearOverStreet });
+      pieces.push({ from: boundary, to: sampleNumber + 1, overStreet: farOverStreet });
+    }
+    return pieces;
   }
 
   /** The block `offset` blocks to the left of the curve at a sample, or -1. */
