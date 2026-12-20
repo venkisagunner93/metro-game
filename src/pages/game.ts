@@ -37,6 +37,10 @@ const ACTIVE_AFTER_INPUT_MS = 1000;
 const STARTING_STREET_CARS = 14;
 /** The city is saved this often, and whenever the page is hidden. */
 const AUTOSAVE_INTERVAL_MS = 20_000;
+/** Following a link off the map waits at most this long for the city to be saved. */
+const SAVE_BEFORE_LEAVING_LIMIT_MS = 3_000;
+/** If the saved city takes longer than this to load, the loading message says what's happening. */
+const SLOW_LOAD_NOTICE_MS = 4_000;
 
 async function startGame(): Promise<void> {
   const stage = requireElement('map-stage', HTMLElement);
@@ -69,7 +73,10 @@ async function startGame(): Promise<void> {
 
   // Carry on with the saved city, or start Port Ashford.
   const saveGame = new SaveGame(model, planBook, (await IndexedDbSaveBackend.open()) ?? new MemorySaveBackend(), GRID_SIZE);
-  const loaded = await saveGame.load().catch((error: unknown) => {
+  const slowLoadNotice = setTimeout(() => {
+    loadingMessage.textContent = 'Still loading your saved city… If this doesn\u2019t finish, close other tabs of the game and reload.';
+  }, SLOW_LOAD_NOTICE_MS);
+  const loaded = await saveGame.load().finally(() => { clearTimeout(slowLoadNotice); }).catch((error: unknown) => {
     console.warn('The saved city could not be loaded; starting a new one', error);
     return false;
   });
@@ -154,6 +161,9 @@ async function startGame(): Promise<void> {
 
   clock.start();
   const stopAutosave = saveGame.startAutosave(AUTOSAVE_INTERVAL_MS);
+  saveBeforeFollowingLinks(saveGame);
+  // Back from the back/forward cache (the browser's Back button): carry on saving.
+  window.addEventListener('pageshow', (event) => { if (event.persisted) saveGame.resume(); });
   let previousFrameTime = performance.now();
   const drawFrame = (frameTime: number) => {
     requestAnimationFrame(drawFrame);
@@ -180,6 +190,23 @@ async function startGame(): Promise<void> {
     stopAutosave();
     mapPointer.dispose();
     world.dispose();
+  });
+}
+
+/**
+ * Links to other pages of the game (the District and City layers) save the city first, then go.
+ * Without this, the save started as the page leaves would be cut off, or left half done and locking
+ * the saved city while the page sits in the back/forward cache.
+ */
+function saveBeforeFollowingLinks(saveGame: SaveGame): void {
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!(link instanceof HTMLAnchorElement) || (link.target && link.target !== '_self')) return;
+    const destination = new URL(link.href, window.location.href);
+    if (destination.origin !== window.location.origin) return;
+    event.preventDefault();
+    void saveGame.saveBeforeLeaving(SAVE_BEFORE_LEAVING_LIMIT_MS).finally(() => { window.location.href = destination.href; });
   });
 }
 

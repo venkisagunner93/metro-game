@@ -90,6 +90,26 @@ test('keeps the city between visits, and forgets it for a new city', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('keeps the city when going to the District layer and back', async ({ page }) => {
+  const errors = await openGame(page);
+  await chooseToolOption(page, 'Zones', 'Industry');
+  const zoneAt = await screenPositionOf(page, OPEN_ZONE_BLOCK);
+  await page.mouse.click(zoneAt.x, zoneAt.y);
+  await page.getByRole('button', { name: 'Fastest' }).click();
+  await page.waitForFunction(() => (window.metroTest?.day() ?? 0) > 75);
+  const day = await page.evaluate(() => window.metroTest?.day() ?? 0);
+
+  // No manual save: following the link saves the city before leaving.
+  await page.locator('a[href="district.html"]').click();
+  await page.waitForURL(/district/);
+  await page.getByRole('link', { name: 'Back to the map' }).click();
+  await expect(page.locator('#loading-message')).toBeHidden();
+  await page.waitForFunction(() => window.metroTest !== undefined);
+  expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'I' });
+  expect(await page.evaluate(() => window.metroTest?.day() ?? 0)).toBeGreaterThanOrEqual(day);
+  expect(errors).toEqual([]);
+});
+
 test('draws a medium road by dragging, and pays for it', async ({ page }) => {
   const errors = await openGame(page);
   await chooseToolOption(page, 'Roads', 'Medium road');

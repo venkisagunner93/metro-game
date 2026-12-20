@@ -38,6 +38,8 @@ export class SaveGame {
   /** The next save replaces every chunk record (a new city was started). */
   private replaceAll = true;
   private saving: Promise<number> | null = null;
+  /** Set once the page is on its way out: no more saves start after the last one. */
+  private leaving = false;
 
   constructor(
     private readonly model: CityModel,
@@ -94,18 +96,45 @@ export class SaveGame {
     return changed.length;
   }
 
-  /** Save every `intervalMs` and whenever the page is hidden. Returns a function that stops it. */
+  /**
+   * Save, then stop saving: the page is about to go. Resolves when the save is written, or after
+   * `limitMilliseconds` at most, so leaving is never held up for long.
+   *
+   * A save must not still be running when the page goes. The browser either cuts it off (the save is
+   * lost) or freezes the page with it half done in the back/forward cache, where it keeps the save
+   * locked: the next page to load the city would then wait for it forever.
+   */
+  async saveBeforeLeaving(limitMilliseconds: number): Promise<void> {
+    const saved = this.save().catch((error: unknown) => { console.warn('Saving the city failed', error); });
+    this.leaving = true;
+    await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, limitMilliseconds))]);
+  }
+
+  /**
+   * Save every `intervalMs`, and when the player switches to another tab. Nothing starts while the
+   * page is being left (see saveBeforeLeaving). Returns a function that stops it.
+   */
   startAutosave(intervalMs: number): () => void {
-    const saveQuietly = () => { this.save().catch((error: unknown) => { console.warn('Saving the city failed', error); }); };
+    const saveQuietly = () => {
+      if (this.leaving) return;
+      this.save().catch((error: unknown) => { console.warn('Saving the city failed', error); });
+    };
     const timer = setInterval(saveQuietly, intervalMs);
     const onHidden = () => { if (document.visibilityState === 'hidden') saveQuietly(); };
+    // Once the page is going, it's too late to start a save.
+    const onLeaving = () => { this.leaving = true; };
     document.addEventListener('visibilitychange', onHidden);
-    window.addEventListener('pagehide', saveQuietly);
+    window.addEventListener('pagehide', onLeaving);
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onHidden);
-      window.removeEventListener('pagehide', saveQuietly);
+      window.removeEventListener('pagehide', onLeaving);
     };
+  }
+
+  /** The page came back from the back/forward cache: saving resumes. */
+  resume(): void {
+    this.leaving = false;
   }
 }
 
