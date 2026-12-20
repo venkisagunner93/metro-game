@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { CityMap } from '../../model/map/city-map';
 import { columnOf, rowOf, worldX, worldZ, type Axis } from '../../model/map/grid';
-import { RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../../model/freeways/ramp-geometry';
+import { DECK_HEIGHT, RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../../model/freeways/ramp-geometry';
 import type { RoadNetwork } from '../../model/roads/road-network';
 import type { RoadLane, Tile } from '../../model/map/tile';
 import { SeededRandom } from '../../model/shared/random';
@@ -29,6 +29,8 @@ interface StreetPalette {
 
 const CROSSWALK_STRIPE_SPACING = 0.16;
 const MAST_ARM_HEIGHT = 0.94;
+/** Height of a freeway deck's underside, where signals under it are fixed. */
+const DECK_UNDERSIDE = DECK_HEIGHT - 0.14;
 
 export class RoadDecorator {
   private readonly palette: StreetPalette;
@@ -204,16 +206,17 @@ export class RoadDecorator {
         break;
     }
 
-    if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, axis, road);
+    if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, axis, road, tile.deck !== null || tile.freewayRouteId !== null);
     else this.maybeAddStreetLamp(parts, index, tile, road, runsAlongZ, positionAlong, sides);
   }
 
   /**
-   * Signals for one carriageway of a boulevard where an exit lands: a stop line, and a pole in the
-   * median with an arm over the carriageway's two lanes, a head above each, facing oncoming traffic.
-   * The pole stands in the median because the exit's mouth takes up the outer curb.
+   * Signals for one carriageway of a boulevard where an exit lands: a stop line, and a head over each
+   * of the carriageway's two lanes, facing oncoming traffic. Under a freeway deck the heads hang from
+   * a bar fixed to the deck's underside, leaving the road clear; in the open they hang from an arm on
+   * a pole in the median (the exit's mouth takes up the outer curb).
    */
-  private addCarriagewaySignal(parts: PartBuilder, axis: Axis, road: RoadLane): void {
+  private addCarriagewaySignal(parts: PartBuilder, axis: Axis, road: RoadLane, underDeck: boolean): void {
     // Traffic keeps right: lane 0 of a road along x runs towards −x, along z towards +z.
     const travel = axis === 'x' ? (road.lane === 0 ? -1 : 1) : (road.lane === 0 ? 1 : -1);
     // The median lies across the road towards lane 1.
@@ -228,18 +231,33 @@ export class RoadDecorator {
     if (alongZ) parts.box(paint, 1, 0.004, 0.05, stopX, stopZ, 0.002);
     else parts.box(paint, 0.05, 0.004, 1, stopX, stopZ, 0.002);
 
-    const [poleX, poleZ] = place(-travel * 0.4, towardsMedian * 0.46);
-    parts.centredBox(this.materials.pole, 0.045, MAST_ARM_HEIGHT, 0.045, poleX, MAST_ARM_HEIGHT / 2, poleZ);
-    const armLength = 0.82;
-    const [armX, armZ] = place(-travel * 0.4, towardsMedian * (0.46 - armLength / 2));
-    parts.centredBox(this.materials.pole, alongZ ? armLength : 0.032, 0.032, alongZ ? 0.032 : armLength, armX, MAST_ARM_HEIGHT, armZ);
+    const headAcross = [towardsMedian * 0.3, -towardsMedian * 0.19];
+    const headHeight = MAST_ARM_HEIGHT - 0.13;
+    const headTop = headHeight + 0.11;
+    if (underDeck) {
+      // A bar along the deck's underside across both lanes, and a short rod down to each head.
+      const barHeight = DECK_UNDERSIDE - 0.016;
+      const barLength = 0.66;
+      const [barX, barZ] = place(-travel * 0.4, towardsMedian * 0.055);
+      parts.centredBox(this.materials.pole, alongZ ? barLength : 0.032, 0.032, alongZ ? 0.032 : barLength, barX, barHeight, barZ);
+      for (const across of headAcross) {
+        const [rodX, rodZ] = place(-travel * 0.4, across);
+        parts.centredBox(this.materials.pole, 0.024, barHeight - headTop, 0.024, rodX, (barHeight + headTop) / 2, rodZ);
+      }
+    } else {
+      const [poleX, poleZ] = place(-travel * 0.4, towardsMedian * 0.46);
+      parts.centredBox(this.materials.pole, 0.045, MAST_ARM_HEIGHT, 0.045, poleX, MAST_ARM_HEIGHT / 2, poleZ);
+      const armLength = 0.82;
+      const [armX, armZ] = place(-travel * 0.4, towardsMedian * (0.46 - armLength / 2));
+      parts.centredBox(this.materials.pole, alongZ ? armLength : 0.032, 0.032, alongZ ? 0.032 : armLength, armX, MAST_ARM_HEIGHT, armZ);
+    }
 
     // One head over each of the carriageway's two lanes, the lens on the face towards traffic.
-    for (const across of [towardsMedian * 0.3, -towardsMedian * 0.19]) {
+    for (const across of headAcross) {
       const [headX, headZ] = place(-travel * 0.4, across);
-      parts.centredBox(this.palette.signalHousing, 0.08, 0.22, 0.08, headX, MAST_ARM_HEIGHT - 0.13, headZ);
+      parts.centredBox(this.palette.signalHousing, 0.08, 0.22, 0.08, headX, headHeight, headZ);
       const [lensX, lensZ] = place(-travel * (0.4 + 0.045), across);
-      parts.sphere(lens, alongZ ? 0.055 : 0.03, 0.055, alongZ ? 0.03 : 0.055, lensX, MAST_ARM_HEIGHT - 0.13, lensZ);
+      parts.sphere(lens, alongZ ? 0.055 : 0.03, 0.055, alongZ ? 0.03 : 0.055, lensX, headHeight, lensZ);
     }
   }
 

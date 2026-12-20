@@ -228,24 +228,28 @@ export class ElevatedDecorator {
     const rampLens = alongX ? this.materials.signalAlongX : this.materials.signalAlongZ;
     const footWidth = rampWidth(RAMP_BLOCKS, rampKindOf(ramp));
     const outward = ramp.side;
-    const [poleX, poleZ] = pointAt(RAMP_BLOCKS - 0.25, outward * (footWidth / 2 + 0.1));
     const addHead = (headX: number, headY: number, headZ: number, lens: THREE.Material, facesAlongX: boolean, facing: number) => {
       parts.box(this.palette.signalHousing, 0.08, 0.22, 0.08, headX, headZ, headY - 0.11);
       parts.sphere(lens, facesAlongX ? 0.03 : 0.055, 0.055, facesAlongX ? 0.055 : 0.03,
         headX + (facesAlongX ? facing * 0.045 : 0), headY, headZ + (facesAlongX ? 0 : facing * 0.045));
     };
 
-    parts.box(this.materials.pole, 0.045, SIGNAL_ARM_HEIGHT, 0.045, poleX, poleZ);
-    // The arm reaches inward across the ramp, with a head over each lane. (The street's own
-    // signals stand in its median: see RoadDecorator.)
-    const armLength = footWidth / 2 + 0.1 + footWidth / 4 + 0.08;
-    const armCentre = outward * (footWidth / 2 + 0.1) - outward * armLength / 2;
-    const [armX, armZ] = pointAt(RAMP_BLOCKS - 0.25, armCentre);
-    if (alongX) parts.box(this.materials.pole, 0.032, 0.032, armLength, armX, armZ, SIGNAL_ARM_HEIGHT);
-    else parts.box(this.materials.pole, armLength, 0.032, 0.032, armX, armZ, SIGNAL_ARM_HEIGHT);
+    // Nothing stands on the road: the ramp hugs the deck, so an arm fixed to the deck's edge, just
+    // under its slab, reaches out over both lanes and a head hangs over each. (The street's own
+    // signals hang under the deck too: see RoadDecorator.)
+    const armBase = DECK_HEIGHT - 0.14 - 0.037;
+    const armFrom = -(footWidth / 2 + 0.05);
+    const armTo = footWidth / 4 + 0.08;
+    const [armX, armZ] = pointAt(RAMP_BLOCKS - 0.25, outward * (armFrom + armTo) / 2);
+    const armLength = armTo - armFrom;
+    if (alongX) parts.box(this.materials.pole, 0.032, 0.032, armLength, armX, armZ, armBase);
+    else parts.box(this.materials.pole, armLength, 0.032, 0.032, armX, armZ, armBase);
+    const headY = SIGNAL_ARM_HEIGHT - 0.02;
+    const headTop = headY + 0.11;
     for (const laneOffset of [-footWidth / 4, footWidth / 4]) {
-      const [headX, headZ] = pointAt(RAMP_BLOCKS - 0.25, laneOffset);
-      addHead(headX, SIGNAL_ARM_HEIGHT - 0.02, headZ, rampLens, alongX, -ramp.direction);
+      const [headX, headZ] = pointAt(RAMP_BLOCKS - 0.25, outward * laneOffset);
+      parts.box(this.materials.pole, 0.024, armBase - headTop, 0.024, headX, headZ, headTop);
+      addHead(headX, headY, headZ, rampLens, alongX, -ramp.direction);
     }
   }
 }

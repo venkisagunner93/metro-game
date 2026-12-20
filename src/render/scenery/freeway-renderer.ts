@@ -266,19 +266,27 @@ export class FreewayRenderer {
 
     flatMark(0.04, footWidth - 0.06, footX - travelX * 0.2, footZ - travelZ * 0.2, 0.026);
     const rampLens = exit.signalAxis === 'x' ? this.materials.signalAlongX : this.materials.signalAlongZ;
-    const poleX = footX - travelX * 0.3 + outwardX * (footWidth / 2 + 0.12);
-    const poleZ = footZ - travelZ * 0.3 + outwardZ * (footWidth / 2 + 0.12);
-
-    const pole = new THREE.Mesh(this.geometries.box, this.materials.pole);
-    pole.scale.set(0.045, SIGNAL_ARM_HEIGHT, 0.045);
-    pole.position.set(poleX, SIGNAL_ARM_HEIGHT / 2, poleZ);
-    group.add(pole);
-    const armLength = footWidth / 2 + 0.12 + footWidth / 4 + 0.08;
+    // Nothing stands on the road: the ramp hugs the deck, so an arm fixed to the deck's edge, just
+    // under its slab, reaches out over both lanes and a head hangs over each.
+    const armBaseX = footX - travelX * 0.3;
+    const armBaseZ = footZ - travelZ * 0.3;
+    const armHeight = DECK_HEIGHT - 0.14 - 0.021;
+    const armFrom = -(footWidth / 2 + 0.05);
+    const armTo = footWidth / 4 + 0.08;
+    const armLength = armTo - armFrom;
     const arm = new THREE.Mesh(this.geometries.box, this.materials.pole);
     arm.scale.set(0.032, 0.032, armLength);
-    arm.position.set(poleX - outwardX * armLength / 2, SIGNAL_ARM_HEIGHT, poleZ - outwardZ * armLength / 2);
+    arm.position.set(armBaseX + outwardX * (armFrom + armTo) / 2, armHeight, armBaseZ + outwardZ * (armFrom + armTo) / 2);
     arm.rotation.y = heading;
     group.add(arm);
+    const headTop = SIGNAL_ARM_HEIGHT - 0.13 + 0.11;
+    for (const laneOffset of [-footWidth / 4, footWidth / 4]) {
+      const rod = new THREE.Mesh(this.geometries.box, this.materials.pole);
+      const rodLength = armHeight - headTop;
+      rod.scale.set(0.024, rodLength, 0.024);
+      rod.position.set(armBaseX + outwardX * laneOffset, headTop + rodLength / 2, armBaseZ + outwardZ * laneOffset);
+      group.add(rod);
+    }
 
     /** A signal head facing one way: housing plus a lens on the face towards its traffic. */
     const addHead = (x: number, y: number, z: number, lens: THREE.Material, faceX: number, faceZ: number) => {
