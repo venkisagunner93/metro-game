@@ -168,7 +168,9 @@ export class TrafficRenderer {
     const fromTile = map.tile(from);
     const toTile = map.tile(to);
     if (!toTile.hasSignals || fromTile.hasSignals) return false;
-    const travelAxis: Axis = Math.abs(to - from) === 1 ? 'x' : 'z';
+    // Coming off a road off the grid, a car takes the phase across the grid road it meets.
+    const fromGrid = !!fromTile.roadAxes.x || !!fromTile.roadAxes.z;
+    const travelAxis: Axis = !fromGrid ? (toTile.roadAxes.x ? 'z' : 'x') : Math.abs(to - from) === 1 ? 'x' : 'z';
     return !signals.isGreen(travelAxis);
   }
 

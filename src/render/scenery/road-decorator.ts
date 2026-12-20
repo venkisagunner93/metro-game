@@ -210,12 +210,14 @@ export class RoadDecorator {
     const pocketSide = road.tier === 'large' && road.lane === 1 && !tile.medianGap
       ? [1, -1].find((side) => junctionAhead(side) !== null) ?? 0
       : 0;
+    // Where a road off the grid crosses, this block is the junction: plain asphalt, no markings.
+    const crossedByPath = this.roads.crossingPathAt(index) !== undefined;
 
-    if (road.tier === 'large' && road.lane === 1 && positionAlong % 2 === 1 && !hasDeckAbove && !tile.medianGap && !pocketSide) {
+    if (road.tier === 'large' && road.lane === 1 && positionAlong % 2 === 1 && !hasDeckAbove && !tile.medianGap && !pocketSide && !crossedByPath) {
       this.addMedianLampPost(parts, runsAlongZ);
     }
 
-    switch (road.tier) {
+    if (!crossedByPath) switch (road.tier) {
       case 'small':
         line(paint.whitePaint, 0, true);
         break;
@@ -252,11 +254,15 @@ export class RoadDecorator {
 
     for (const side of [1, -1]) {
       const control = junctionAhead(side);
-      if (control) this.addJunctionApproach(parts, axis, road, side, control);
+      if (!control || crossedByPath) continue;
+      this.addJunctionApproach(parts, axis, road, side, control);
+      // A crossing with a road off the grid has no junction corners for mast arms: a post instead.
+      const aheadIndex = indexAt(columnOf(index) + (runsAlongZ ? 0 : side), rowOf(index) + (runsAlongZ ? side : 0));
+      if (control === 'signals' && road.tier !== 'large' && this.roads.crossingPathAt(aheadIndex)) this.addSignalPost(parts, axis, road, side);
     }
 
     if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, index, axis, road);
-    else this.maybeAddStreetLamp(parts, index, tile, road, runsAlongZ, positionAlong, sides);
+    else if (!crossedByPath) this.maybeAddStreetLamp(parts, index, tile, road, runsAlongZ, positionAlong, sides);
   }
 
   /**
@@ -368,6 +374,19 @@ export class RoadDecorator {
     if (alongZ) parts.box(this.palette.whitePaint, lineLength, 0.004, 0.06, lineX, lineZ, 0.002);
     else parts.box(this.palette.whitePaint, 0.06, 0.004, lineLength, lineX, lineZ, 0.002);
     if (control === 'stop') this.addStopSign(parts, axis, side, right);
+  }
+
+  /** A signal on a post at the right-hand curb before a junction, facing traffic arriving. */
+  private addSignalPost(parts: PartBuilder, axis: Axis, road: RoadLane, side: number): void {
+    const travel = RoadDecorator.travelDirection(axis, road);
+    if (road.width > 1 && travel !== side) return;
+    const alongZ = axis === 'z';
+    const right = RoadDecorator.rightSide(axis, side);
+    const [postX, postZ] = alongZ ? [right * 0.44, side * 0.38] : [side * 0.38, right * 0.44];
+    parts.centredBox(this.materials.pole, 0.04, 0.6, 0.04, postX, 0.3, postZ);
+    parts.centredBox(this.palette.signalHousing, 0.08, 0.22, 0.08, postX, 0.66, postZ);
+    const lens = alongZ ? this.materials.signalAlongZ : this.materials.signalAlongX;
+    parts.sphere(lens, alongZ ? 0.055 : 0.03, 0.055, alongZ ? 0.03 : 0.055, postX - (alongZ ? 0 : side * 0.045), 0.66, postZ - (alongZ ? side * 0.045 : 0));
   }
 
   /** A stop sign on the right-hand corner before a junction, facing traffic arriving. */

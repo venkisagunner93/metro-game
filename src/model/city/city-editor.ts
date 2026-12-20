@@ -425,8 +425,25 @@ export class CityEditor {
     }
     return {
       tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount,
-      junctions: { open: 0, stop: 0, signals: 0 }, path: { points, ...joins },
+      junctions: this.pathJunctions(path, joins.clearsGridBlocks ?? []), path: { points, ...joins },
     };
+  }
+
+  /** Junctions a road off the grid would make: each run of grid road its centre line crosses. */
+  private pathJunctions(path: RoadPath, takenBlocks: readonly number[]): Record<JunctionControl, number> {
+    const counts: Record<JunctionControl, number> = { open: 0, stop: 0, signals: 0 };
+    let inJunction = false;
+    for (const index of path.centreBlocks) {
+      const tile = this.map.tile(index);
+      const gridTier = tile.isRoad && !takenBlocks.includes(index) ? tile.mainRoadTier : undefined;
+      if (gridTier && gridTier !== 'highway') {
+        if (!inJunction) counts[junctionControl(gridTier, path.tier)]++;
+        inJunction = true;
+      } else {
+        inJunction = false;
+      }
+    }
+    return counts;
   }
 
   /**

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { HALF_GRID } from '../../config';
 import type { CityMap } from '../../model/map/city-map';
 import { indexAtPoint } from '../../model/map/grid';
+import { junctionControl, type JunctionControl } from '../../model/roads/junction-rules';
 import { PATH_SAMPLE_SPACING, type PathFrame, type RoadPath } from '../../model/roads/road-path';
 import { ROAD_TIERS } from '../../model/roads/road-tiers';
 import { SurfaceBuilder, type Point3 } from './geometry-helpers';
@@ -61,18 +62,19 @@ export class RoadPathRenderer {
     const median = new SurfaceBuilder();
     const medianCurb = new SurfaceBuilder();
     const halfWidth = path.width / 2;
+    const paint = { white, yellow };
 
     for (let sample = Math.max(0, from); sample < Math.min(path.lastSample, to); sample++) {
       const near = path.frame(sample);
       const far = path.frame(sample + 1);
-      // Over a grid road, the grid road draws itself.
-      const middleColumn = (near.column + far.column) / 2;
-      const middleRow = (near.row + far.row) / 2;
-      const under = indexAtPoint(middleColumn, middleRow);
-      if (under >= 0) {
-        const tile = this.map.tile(under);
-        if (tile.roadAxes.x || tile.roadAxes.z) continue;
-      }
+      // Over a grid road, the grid road draws itself (it's a junction there).
+      const crossing = this.gridRoadUnder(path, sample);
+      if (crossing) continue;
+      // Arriving at a junction just ahead, or (driving the other way) just behind: stop markings.
+      const ahead = simple ? null : this.gridRoadUnder(path, sample + 1);
+      if (ahead) this.addApproach(group, paint, path, far, 1, ahead);
+      const behind = simple || sample === 0 ? null : this.gridRoadUnder(path, sample - 1);
+      if (behind) this.addApproach(group, paint, path, near, -1, behind);
       upQuad(asphalt, at(near, -halfWidth, 0.001), at(near, halfWidth, 0.001), at(far, halfWidth, 0.001), at(far, -halfWidth, 0.001));
       if (simple) continue;
 
@@ -104,7 +106,71 @@ export class RoadPathRenderer {
     medianCurb.addTo(group, this.materials.solid(0xb6bac1), false, true);
     return group;
   }
+
+  /**
+   * The grid road under the path's segment from `sample` to the next, as how a junction with it is
+   * controlled and the grid road's axis, or null over anything else.
+   */
+  private gridRoadUnder(path: RoadPath, sample: number): { control: JunctionControl; gridAxis: 'x' | 'z' } | null {
+    if (sample < 0 || sample >= path.lastSample) return null;
+    const [fromColumn, fromRow] = path.samples[sample] ?? [0, 0];
+    const [toColumn, toRow] = path.samples[sample + 1] ?? [0, 0];
+    const under = indexAtPoint((fromColumn + toColumn) / 2, (fromRow + toRow) / 2);
+    if (under < 0) return null;
+    const tile = this.map.tile(under);
+    const gridTier = tile.mainRoadTier;
+    if (!gridTier || gridTier === 'highway') return null;
+    return { control: junctionControl(path.tier, gridTier), gridAxis: tile.roadAxes.x ? 'x' : 'z' };
+  }
+
+  /**
+   * Markings where the path arrives at a junction, at `frame`, for traffic travelling `direction`
+   * along the path (+1 with its samples): a stop line across the arriving half, and a stop sign
+   * (when the path stops for a bigger road) or a signal post (at lights) on the right-hand verge.
+   */
+  private addApproach(group: THREE.Group, paint: { white: SurfaceBuilder; yellow: SurfaceBuilder }, path: RoadPath, frame: PathFrame, direction: number, junction: { control: JunctionControl; gridAxis: 'x' | 'z' }): void {
+    const stopsHere = junction.control === 'signals' || (junction.control === 'stop' && path.tier === 'small');
+    if (!stopsHere) return;
+    const right = -direction;
+    const halfWidth = path.width / 2;
+    // The line, a little back from the junction's edge.
+    const back = (along: number): PathFrame => ({ ...frame, column: frame.column - frame.tangentColumn * direction * along, row: frame.row - frame.tangentRow * direction * along });
+    const lineNear = back(0.12);
+    const lineFar = back(0.18);
+    upQuad(paint.white, at(lineNear, 0, PAINT_HEIGHT), at(lineNear, right * (halfWidth - 0.13), PAINT_HEIGHT), at(lineFar, right * (halfWidth - 0.13), PAINT_HEIGHT), at(lineFar, 0, PAINT_HEIGHT));
+
+    const [postX, , postZ] = at(back(0.25), right * (halfWidth + 0.12), 0);
+    const pole = new THREE.Mesh(BOX, this.materials.pole);
+    pole.scale.set(0.03, junction.control === 'signals' ? 0.6 : 0.42, 0.03);
+    pole.position.set(postX, pole.scale.y / 2, postZ);
+    group.add(pole);
+    // Facing the arriving traffic.
+    const facing = Math.atan2(frame.tangentRow * direction, -frame.tangentColumn * direction);
+    if (junction.control === 'signals') {
+      const housing = new THREE.Mesh(BOX, this.materials.solid(0x23262b));
+      housing.scale.set(0.08, 0.22, 0.08);
+      housing.position.set(postX, 0.66, postZ);
+      group.add(housing);
+      // Traffic off the grid takes the phase across the grid road it meets.
+      const lens = new THREE.Mesh(SPHERE, junction.gridAxis === 'x' ? this.materials.signalAlongZ : this.materials.signalAlongX);
+      lens.scale.set(0.055, 0.055, 0.03);
+      lens.position.set(postX - frame.tangentColumn * direction * 0.045, 0.66, postZ - frame.tangentRow * direction * 0.045);
+      lens.rotation.y = facing;
+      group.add(lens);
+    } else {
+      const plate = new THREE.Mesh(CYLINDER, this.materials.solid(0xc8102e));
+      plate.scale.set(0.16, 0.014, 0.16);
+      plate.position.set(postX, 0.44, postZ);
+      plate.rotation.set(Math.PI / 2, 0, 0);
+      plate.rotation.y = facing;
+      group.add(plate);
+    }
+  }
 }
+
+const BOX = new THREE.BoxGeometry(1, 1, 1);
+const SPHERE = new THREE.SphereGeometry(0.5, 8, 6);
+const CYLINDER = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
 
 /** World point `offset` blocks to the left of the path at a frame, at a height. */
 function at(frame: PathFrame, offset: number, height: number): Point3 {

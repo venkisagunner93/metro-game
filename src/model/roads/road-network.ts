@@ -7,7 +7,8 @@ import type { CityMap } from '../map/city-map';
 import { EDGE_NEIGHBOR_OFFSETS, TILE_COUNT, columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampHeight } from '../freeways/ramp-geometry';
 import type { RampPlacement, Tile } from '../map/tile';
-import { junctionControlOf, type JunctionControl } from './junction-rules';
+import { junctionControl, junctionControlOf, type JunctionControl } from './junction-rules';
+import type { RoadPath } from './road-path';
 import { junctionShapeAt, type JunctionShape, type RoadLookup } from './road-shapes';
 
 export const ELEVATED_NODE_OFFSET = TILE_COUNT;
@@ -36,11 +37,24 @@ export class RoadNetwork {
     return junctionShapeAt(this.roadLookup, columnOf(index), rowOf(index));
   }
 
-  /** How the junction at a block is controlled, or null where there is none (including bends). */
+  /**
+   * How the junction at a block is controlled, or null where there is none (including bends). A
+   * grid road block that a path's centre line crosses is a junction too, of the two roads' sizes.
+   */
   junctionControlAt(index: number): JunctionControl | null {
-    const control = junctionControlOf(this.map.tile(index));
-    if (!control) return null;
-    return this.junctionShapeAt(index)?.bend ? null : control;
+    const tile = this.map.tile(index);
+    const control = junctionControlOf(tile);
+    if (control) return this.junctionShapeAt(index)?.bend ? null : control;
+    const gridTier = tile.isRoad ? tile.mainRoadTier : undefined;
+    const crossing = this.crossingPathAt(index);
+    return gridTier && gridTier !== 'highway' && crossing ? junctionControl(gridTier, crossing.tier) : null;
+  }
+
+  /** A path whose centre line runs through this grid road block (a crossing or T), if any. */
+  crossingPathAt(index: number): RoadPath | undefined {
+    const tile = this.map.tile(index);
+    if (!tile.roadAxes.x && !tile.roadAxes.z) return undefined;
+    return this.map.paths.at(index).find((path) => path.centreBlocks.includes(index));
   }
 
   /** Ramps whose foot lands on this block or right beside it, in line with the ramp. */
@@ -140,7 +154,9 @@ export class RoadNetwork {
   stopsBefore(from: number, to: number): boolean {
     if (isElevatedNode(from) || isElevatedNode(to)) return false;
     const fromTile = this.map.tile(from);
-    if (fromTile.isJunction || fromTile.mainRoadTier !== 'small') return false;
+    if (this.junctionControlAt(from) !== null) return false;
+    const fromTier = fromTile.mainRoadTier ?? this.map.paths.at(from)[0]?.tier;
+    if (fromTier !== 'small') return false;
     return this.junctionControlAt(to) === 'stop';
   }
 

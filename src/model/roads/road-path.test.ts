@@ -105,3 +105,40 @@ describe('curves where a stroke continues from a road’s end', () => {
     expect([...city.map.paths.all()][0]?.points.length).toBe(3);
   });
 });
+
+describe('junctions where a diagonal meets a road', () => {
+  let city: CityModel;
+  beforeEach(() => {
+    city = new CityModel(new SeededRandom(9));
+    city.newCity();
+  });
+  const at = (column: number, row: number) => indexAt(5 + column, 5 + row);
+
+  it('follows the junction rules where a diagonal crosses grid roads', () => {
+    city.editor.buildRoad(city.editor.planRoad(at(0, 6), at(14, 6), 'medium'));
+    city.editor.buildRoad(city.editor.planRoad(at(0, 10), at(14, 10), 'small'));
+    const plan = city.editor.planRoad(at(2, 2), at(12, 12), 'small');
+    expect(plan.junctions).toEqual({ open: 1, stop: 1, signals: 0 });
+    city.editor.buildRoad(plan);
+    city.map.forEachTile((_tile, index) => { city.roads.updateRoadFeatures(index); });
+    const path = [...city.map.paths.all()][0];
+    if (!path) throw new Error('drawn');
+    const crossedAvenue = path.centreBlocks.find((index) => city.map.tile(index).mainRoadTier === 'medium') ?? -1;
+    expect(city.roads.junctionControlAt(crossedAvenue)).toBe('stop');
+    // A car on the diagonal stops before the avenue; avenue traffic doesn't.
+    const before = path.centreBlocks[path.centreBlocks.indexOf(crossedAvenue) - 1] ?? -1;
+    expect(city.roads.stopsBefore(before, crossedAvenue)).toBe(true);
+    expect(city.roads.stopsBefore(crossedAvenue - 1, crossedAvenue)).toBe(false);
+  });
+
+  it('puts lights where a diagonal avenue crosses a boulevard', () => {
+    city.editor.buildRoad(city.editor.planRoad(at(0, 8), at(16, 8), 'large'));
+    city.editor.buildRoad(city.editor.planRoad(at(2, 2), at(14, 14), 'medium'));
+    city.map.forEachTile((_tile, index) => { city.roads.updateRoadFeatures(index); });
+    const path = [...city.map.paths.all()][0];
+    const crossed = path?.centreBlocks.filter((index) => city.map.tile(index).mainRoadTier === 'large') ?? [];
+    expect(crossed.length).toBeGreaterThan(0);
+    for (const index of crossed) expect(city.roads.junctionControlAt(index)).toBe('signals');
+    expect(crossed.some((index) => city.map.tile(index).hasSignals)).toBe(true);
+  });
+});
