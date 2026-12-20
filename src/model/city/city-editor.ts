@@ -23,6 +23,28 @@ export const PARK_COST = 0.5;
 export const BULLDOZE_COST = 0.2;
 /** A drag never touches more blocks than this. */
 export const MAXIMUM_DRAWN_BLOCKS = 320;
+/** Blocks of a grid road's end a 45° curve takes over, by road size (room for the curve's radius). */
+const TAKEN_FOR_CURVE: Readonly<Record<DrawableRoadTier, number>> = { small: 2, medium: 3, large: 4 };
+
+/**
+ * A stroke from `from` towards `to`, snapped to the nearest of the eight directions: the direction
+ * (each part −1, 0 or 1) and how many blocks it runs. Null when it doesn't go anywhere.
+ */
+function snappedStroke(from: readonly [number, number], to: readonly [number, number]): { direction: [number, number]; steps: number } | null {
+  const columnDelta = to[0] - from[0];
+  const rowDelta = to[1] - from[1];
+  if (Math.hypot(columnDelta, rowDelta) < 0.75) return null;
+  const octant = Math.round(Math.atan2(rowDelta, columnDelta) / (Math.PI / 4));
+  const direction: [number, number] = [Math.round(Math.cos(octant * Math.PI / 4)), Math.round(Math.sin(octant * Math.PI / 4))];
+  const diagonal = direction[0] !== 0 && direction[1] !== 0;
+  const steps = diagonal ? Math.round((Math.abs(columnDelta) + Math.abs(rowDelta)) / 2) : Math.round(Math.max(Math.abs(columnDelta), Math.abs(rowDelta)));
+  return steps > 0 ? { direction, steps } : null;
+}
+
+/** Whether going `outgoing` after `incoming` turns by 90° or less (straight on counts). */
+function turnsAtMostRightAngle(incoming: readonly [number, number], outgoing: readonly [number, number]): boolean {
+  return incoming[0] * outgoing[0] + incoming[1] * outgoing[1] >= -1e-6 * Math.hypot(incoming[0], incoming[1]);
+}
 
 /** What drawing a road would do to a block. */
 export type RoadCellStatus = 'new' | 'change' | 'same' | 'blocked';
@@ -42,8 +64,11 @@ export interface RoadDrawPlan {
   blockedCount: number;
   /** Junctions the road makes or passes through, by control. */
   junctions: Record<JunctionControl, number>;
-  /** For a road off the grid (a diagonal): its centre line. */
-  path?: { points: [number, number][] };
+  /**
+   * For a road off the grid (a diagonal, or a curve from a road's end): its centre line, the path it
+   * extends (if any), and grid blocks it takes over.
+   */
+  path?: { points: [number, number][]; replaces?: number; clearsGridBlocks?: number[] };
 }
 
 export interface PaintOptions {
@@ -260,6 +285,10 @@ export class CityEditor {
   }
 
   planRoad(startIndex: number, endIndex: number, tier: DrawableRoadTier, avenueSide: -1 | 1 = 1): RoadDrawPlan {
+    // A stroke that continues from a road's end turns with a curve; a stroke ending on a road's end
+    // counts as starting there.
+    const continued = this.continuation(startIndex, endIndex, tier) ?? this.continuation(endIndex, startIndex, tier);
+    if (continued) return this.planPath(continued.points, tier, continued);
     const diagonal = this.diagonalPoints(startIndex, endIndex);
     if (diagonal) return this.planPath(diagonal, tier);
     const cells = this.roadCells(startIndex, endIndex, tier, avenueSide).map((cell) => ({ ...cell, status: this.roadCellStatus(cell) }));
@@ -288,12 +317,105 @@ export class CityEditor {
     return [[startColumn, startRow], [startColumn + Math.sign(columnSteps) * steps, startRow + Math.sign(rowSteps) * steps]];
   }
 
+  /**
+   * A stroke from block `from` towards `to` that continues from the end of a road of the same size
+   * already there, turning by 45° or 90° (or carrying straight on), as the points of a road off the
+   * grid. The corner becomes a curve. Continuing a path extends it (`replaces`); continuing a grid
+   * road diagonally takes its last few blocks into the new path (`clearsGridBlocks`). Null when
+   * `from` isn't at such an end.
+   */
+  private continuation(from: number, to: number, tier: DrawableRoadTier): { points: [number, number][]; replaces?: number; clearsGridBlocks?: number[] } | null {
+    const toCentre: [number, number] = [columnOf(to) + 0.5, rowOf(to) + 0.5];
+
+    // The end of a path of this size.
+    for (const path of this.map.paths.at(from)) {
+      if (path.tier !== tier) continue;
+      const atFirst = path.centreBlocks[0] === from;
+      const atLast = path.centreBlocks[path.centreBlocks.length - 1] === from;
+      if (!atFirst && !atLast) continue;
+      const oriented = atLast ? [...path.points] : [...path.points].reverse();
+      const end = oriented[oriented.length - 1];
+      const before = oriented[oriented.length - 2];
+      if (!end || !before) continue;
+      const stroke = snappedStroke(end, toCentre);
+      if (!stroke || !turnsAtMostRightAngle([end[0] - before[0], end[1] - before[1]], stroke.direction)) continue;
+      const newEnd: [number, number] = [end[0] + stroke.direction[0] * stroke.steps, end[1] + stroke.direction[1] * stroke.steps];
+      return { points: [...oriented.map(([column, row]) => [column, row] as [number, number]), newEnd], replaces: path.id };
+    }
+
+    // The end of a grid road of this size, leaving it diagonally (a 45° turn).
+    const end = this.gridRoadEnd(from, tier);
+    if (!end) return null;
+    const stroke = snappedStroke(end.corner, toCentre);
+    if (!stroke || stroke.direction[0] === 0 || stroke.direction[1] === 0) return null;
+    const forward = end.axis === 'x' ? stroke.direction[0] : stroke.direction[1];
+    if (forward !== end.side) return null;
+    const newEnd: [number, number] = [end.corner[0] + stroke.direction[0] * stroke.steps, end.corner[1] + stroke.direction[1] * stroke.steps];
+    return { points: [end.back, end.corner, newEnd], clearsGridBlocks: end.takenBlocks };
+  }
+
+  /**
+   * If `index` is near the dead end of a grid road of `tier`: where its centre line meets its end
+   * edge (`corner`), a point that many blocks back along it (`back`, far enough for a full curve),
+   * and the blocks in between, which a curve leaving the end takes over. Null otherwise.
+   */
+  private gridRoadEnd(index: number, tier: DrawableRoadTier): { axis: Axis; side: number; corner: [number, number]; back: [number, number]; takenBlocks: number[] } | null {
+    const tile = this.map.tile(index);
+    if (!tile.isRoad) return null;
+    const axis: Axis | null = tile.roadAxes.x && !tile.roadAxes.z ? 'x' : tile.roadAxes.z && !tile.roadAxes.x ? 'z' : null;
+    const road = axis ? tile.roadAxes[axis] : undefined;
+    if (!axis || !road || road.tier !== tier) return null;
+    const width = road.width;
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const alongOf = (step: number): [number, number] => (axis === 'x' ? [column + step, row] : [column, row + step]);
+    const plainSameRoad = (step: number) => {
+      const [atColumn, atRow] = alongOf(step);
+      const next = this.map.tileAt(atColumn, atRow);
+      const nextRoad = next?.isRoad ? next.roadAxes[axis] : undefined;
+      return nextRoad?.tier === tier && nextRoad.lane === road.lane && !next?.isJunction;
+    };
+    // The dead end must be within a road's width of here, with nothing beyond it.
+    let side = 0;
+    let distanceToEnd = 0;
+    for (const direction of [1, -1]) {
+      let steps = 0;
+      while (steps <= width && plainSameRoad(direction * (steps + 1))) steps++;
+      const [beyondColumn, beyondRow] = alongOf(direction * (steps + 1));
+      if (steps <= width && !this.map.tileAt(beyondColumn, beyondRow)?.isRoad) {
+        side = direction;
+        distanceToEnd = steps;
+        break;
+      }
+    }
+    if (side === 0) return null;
+    const taken = TAKEN_FOR_CURVE[tier];
+    const ownAlong = axis === 'x' ? column : row;
+    const endAlong = ownAlong + side * distanceToEnd;
+    // Enough plain road behind the end for the curve.
+    for (let step = 0; step <= taken; step++) if (!plainSameRoad(side * distanceToEnd - side * step) && step > 0) return null;
+    const edge = side > 0 ? endAlong + 1 : endAlong;
+    const laneOrigin = (axis === 'x' ? row : column) - road.lane;
+    const centreAcross = laneOrigin + width / 2;
+    const point = (along: number): [number, number] => (axis === 'x' ? [along, centreAcross] : [centreAcross, along]);
+    const takenBlocks: number[] = [];
+    for (let step = 0; step < taken; step++) {
+      for (let lane = 0; lane < width; lane++) {
+        const along = endAlong - side * step;
+        const acrossPosition = laneOrigin + lane;
+        takenBlocks.push(axis === 'x' ? indexAt(along, acrossPosition) : indexAt(acrossPosition, along));
+      }
+    }
+    return { axis, side, corner: point(edge), back: point(edge - side * taken), takenBlocks };
+  }
+
   /** A road off the grid along these points: the blocks its band covers, priced per new block. */
-  private planPath(points: [number, number][], tier: DrawableRoadTier): RoadDrawPlan {
+  private planPath(points: [number, number][], tier: DrawableRoadTier, joins: { replaces?: number; clearsGridBlocks?: number[] } = {}): RoadDrawPlan {
     const path = new RoadPath(0, tier, points, this.map.size);
     const cells = path.footprint.slice(0, MAXIMUM_DRAWN_BLOCKS).map((index) => {
       const cell = { index, axes: {} };
-      return { ...cell, status: this.roadCellStatus(cell) };
+      const taken = joins.clearsGridBlocks?.includes(index) ?? false;
+      return { ...cell, status: taken ? 'change' as const : this.roadCellStatus(cell) };
     });
     let buildCount = 0;
     let blockedCount = 0;
@@ -303,7 +425,7 @@ export class CityEditor {
     }
     return {
       tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount,
-      junctions: { open: 0, stop: 0, signals: 0 }, path: { points },
+      junctions: { open: 0, stop: 0, signals: 0 }, path: { points, ...joins },
     };
   }
 
@@ -344,7 +466,7 @@ export class CityEditor {
     }
     if (!plan.buildCount) return null;
     if (!this.treasury.spend(plan.cost)) return NOT_ENOUGH_MONEY;
-    if (plan.path) return this.buildPath(plan, plan.path.points);
+    if (plan.path) return this.buildPath(plan, plan.path);
 
     const touched: number[] = [];
     for (const cell of plan.cells) {
@@ -364,12 +486,20 @@ export class CityEditor {
   }
 
   /** Lay a road off the grid: its blocks become road (keeping any grid road already there). */
-  private buildPath(plan: RoadDrawPlan, points: readonly (readonly [number, number])[]): EditResult {
-    const path = new RoadPath(this.map.paths.takeId(), plan.tier, points, this.map.size);
-    for (const cell of plan.cells) {
-      if (cell.status === 'new') this.map.setTile(cell.index, this.map.tile(cell.index).convertTo('road', this.random.next()));
-      this.map.markChangedAround(cell.index);
-      this.noteEdit(cell.index);
+  private buildPath(plan: RoadDrawPlan, planned: NonNullable<RoadDrawPlan['path']>): EditResult {
+    // Extending a path replaces it with the longer one.
+    const replaced = planned.replaces !== undefined ? this.map.paths.get(planned.replaces) : undefined;
+    if (replaced) this.removePath(replaced);
+    const path = new RoadPath(this.map.paths.takeId(), plan.tier, planned.points, this.map.size);
+    // Grid blocks the curve takes over lose their grid direction.
+    for (const index of planned.clearsGridBlocks ?? []) this.map.tile(index).roadAxes = {};
+    for (const index of path.footprint) {
+      const tile = this.map.tile(index);
+      if (!tile.isRoad && (tile.kind === 'grass' || tile.kind === 'elevated' || (isZone(tile.kind) && !tile.lot))) {
+        this.map.setTile(index, tile.convertTo('road', this.random.next()));
+      }
+      this.map.markChangedAround(index);
+      this.noteEdit(index);
     }
     this.map.paths.add(path);
     return null;

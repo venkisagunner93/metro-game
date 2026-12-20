@@ -135,18 +135,18 @@ export class FreewayDraft {
 }
 
 /** The turn angle at `corner`, and how far back along each stretch the arc starts. */
-export function cornerAt(before: PlannerPoint, corner: PlannerPoint, after: PlannerPoint): { turnAngle: number; tangentLength: number } {
+export function cornerAt(before: PlannerPoint, corner: PlannerPoint, after: PlannerPoint, radius = CORNER_RADIUS): { turnAngle: number; tangentLength: number } {
   const inColumn = corner[0] - before[0];
   const inRow = corner[1] - before[1];
   const outColumn = after[0] - corner[0];
   const outRow = after[1] - corner[1];
   const cosine = Math.max(-1, Math.min(1, (inColumn * outColumn + inRow * outRow) / (Math.hypot(inColumn, inRow) * Math.hypot(outColumn, outRow))));
   const turnAngle = Math.acos(cosine);
-  return { turnAngle, tangentLength: CORNER_RADIUS * Math.tan(turnAngle / 2) };
+  return { turnAngle, tangentLength: radius * Math.tan(turnAngle / 2) };
 }
 
-/** Replace each interior corner with a 12-segment quadratic arc. */
-export function smoothCorners(points: readonly PlannerPoint[]): [number, number][] {
+/** Replace each interior corner with a 12-segment quadratic arc of about `radius` blocks. */
+export function smoothCorners(points: readonly PlannerPoint[], radius = CORNER_RADIUS): [number, number][] {
   const first = points[0];
   const last = points[points.length - 1];
   if (!first || !last) return [];
@@ -156,7 +156,7 @@ export function smoothCorners(points: readonly PlannerPoint[]): [number, number]
     const before = points[pointNumber - 1] as PlannerPoint;
     const corner = points[pointNumber] as PlannerPoint;
     const after = points[pointNumber + 1] as PlannerPoint;
-    const { turnAngle, tangentLength } = cornerAt(before, corner, after);
+    const { turnAngle, tangentLength } = cornerAt(before, corner, after, radius);
     if (turnAngle < 1e-3) { path.push([corner[0], corner[1]]); continue; }
     const inLength = Math.hypot(corner[0] - before[0], corner[1] - before[1]);
     const outLength = Math.hypot(after[0] - corner[0], after[1] - corner[1]);

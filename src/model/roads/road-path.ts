@@ -5,11 +5,15 @@
    block with no grid direction; the leftover corners of those blocks are verges. Cars drive along
    the blocks under the centre line. */
 
+import { smoothCorners } from '../freeways/freeway-draft';
 import { resamplePolyline } from '../shared/polyline';
 import { ROAD_TIERS, type RoadTier } from './road-tiers';
 
 /** Distance between samples along a path, in blocks. */
 export const PATH_SAMPLE_SPACING = 0.25;
+/** How tightly each size of road turns a corner: the radius of its centre line, in blocks. */
+export const CURVE_RADIUS: Readonly<Record<Exclude<RoadTier, 'highway'>, number>> = { small: 2, medium: 3, large: 4.5 };
+
 /** The band reaches this little bit past its edges when deciding which blocks it touches. */
 const FOOTPRINT_TOLERANCE = 0.05;
 
@@ -38,7 +42,8 @@ export class RoadPath {
     readonly points: readonly (readonly [number, number])[],
     private readonly gridSize: number,
   ) {
-    const samples = resamplePolyline(points, PATH_SAMPLE_SPACING);
+    // Corners between the points are rounded into curves.
+    const samples = resamplePolyline(smoothCorners(points, CURVE_RADIUS[tier]), PATH_SAMPLE_SPACING);
     const last = points[points.length - 1];
     const lastSample = samples[samples.length - 1];
     if (last && lastSample && Math.hypot(last[0] - lastSample[0], last[1] - lastSample[1]) > 1e-6) samples.push([last[0], last[1]]);
@@ -109,6 +114,24 @@ export class RoadPath {
       if (index >= 0 && blocks[blocks.length - 1] !== index) blocks.push(index);
     }
     return blocks;
+  }
+
+  /**
+   * At each end of the path, its last centre block and the block just beyond it, straight on along
+   * the path: where the path joins whatever road continues there.
+   */
+  get endJoins(): { endBlock: number; beyond: number }[] {
+    const joins: { endBlock: number; beyond: number }[] = [];
+    for (const atStart of [true, false]) {
+      const endBlock = atStart ? this.centreBlocks[0] : this.centreBlocks[this.centreBlocks.length - 1];
+      const point = atStart ? this.samples[0] : this.samples[this.lastSample];
+      if (endBlock === undefined || !point) continue;
+      const frame = this.frame(atStart ? 0 : this.lastSample);
+      const outward = atStart ? -1 : 1;
+      const beyond = this.indexAt(Math.floor(point[0] + frame.tangentColumn * outward * 0.6), Math.floor(point[1] + frame.tangentRow * outward * 0.6));
+      if (beyond >= 0 && beyond !== endBlock) joins.push({ endBlock, beyond });
+    }
+    return joins;
   }
 
   /** The centre blocks before and after `index` along this path (cars can drive both ways). */

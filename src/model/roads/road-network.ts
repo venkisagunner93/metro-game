@@ -144,6 +144,32 @@ export class RoadNetwork {
     return this.junctionControlAt(to) === 'stop';
   }
 
+  /**
+   * The grid road blocks a path's end joins when it meets `beyond`: that block, or, where it is a
+   * boulevard's median (no one drives there), the carriageway blocks on either side of it.
+   */
+  private joinPartners(beyond: number): number[] {
+    if (!this.hasGridRoad(beyond)) return [];
+    const tile = this.map.tile(beyond);
+    if (!RoadNetwork.isMedian(tile)) return [beyond];
+    const along: Axis = tile.roadAxes.x?.lane === 1 ? 'x' : 'z';
+    const column = columnOf(beyond);
+    const row = rowOf(beyond);
+    return [-1, 1].flatMap((offset) => {
+      const acrossColumn = along === 'x' ? column : column + offset;
+      const acrossRow = along === 'x' ? row + offset : row;
+      if (!isInsideGrid(acrossColumn, acrossRow)) return [];
+      const partner = indexAt(acrossColumn, acrossRow);
+      return this.hasGridRoad(partner) ? [partner] : [];
+    });
+  }
+
+  /** Whether a block carries a road on the grid (along x or z). */
+  private hasGridRoad(index: number): boolean {
+    const tile = this.map.tile(index);
+    return tile.isRoad && (!!tile.roadAxes.x || !!tile.roadAxes.z);
+  }
+
   /** Blocks in a boulevard's or freeway's middle lane carry the median: cars never drive there. */
   static isMedian(tile: Tile | null): boolean {
     if (!tile || tile.medianGap || tile.isJunction) return false;
@@ -174,8 +200,24 @@ export class RoadNetwork {
     if (RoadNetwork.isMedian(tile)) return [];
     const column = columnOf(index);
     const row = rowOf(index);
-    // Along roads off the grid (diagonals) through this block's centre.
+    // Along roads off the grid (diagonals) through this block's centre, and where a path's end joins
+    // a grid road: from the path's last block onto the road, and back.
     const found: number[] = this.map.paths.at(index).flatMap((path) => path.centreNeighbours(index));
+    for (const path of this.map.paths.at(index)) {
+      for (const join of path.endJoins) if (join.endBlock === index) found.push(...this.joinPartners(join.beyond));
+    }
+    if (this.hasGridRoad(index) && !RoadNetwork.isMedian(tile)) {
+      for (let rowOffset = -2; rowOffset <= 2; rowOffset++) {
+        for (let columnOffset = -2; columnOffset <= 2; columnOffset++) {
+          if (!isInsideGrid(column + columnOffset, row + rowOffset)) continue;
+          for (const path of this.map.paths.at(indexAt(column + columnOffset, row + rowOffset))) {
+            for (const join of path.endJoins) {
+              if (this.joinPartners(join.beyond).includes(index) && !found.includes(join.endBlock)) found.push(join.endBlock);
+            }
+          }
+        }
+      }
+    }
     // A block only a path covers has no grid road: cars follow the path, or don't drive there (verges).
     if (!tile.roadAxes.x && !tile.roadAxes.z) return found;
 
