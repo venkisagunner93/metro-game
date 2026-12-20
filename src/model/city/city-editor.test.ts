@@ -199,6 +199,20 @@ describe('laying roads stretch by stretch', () => {
     expect(straight?.end).toEqual([25.5, 60.5]);
   });
 
+  it('leaves a curve\'s start as it is when a straight road is drawn back over it', () => {
+    const first = city.editor.planStretch([10.5, 70.5], [20.5, 70.5], 'small');
+    if (!first) throw new Error('a stretch');
+    city.editor.buildRoad(first.plan);
+    const curve = city.editor.planStretch(first.end, [26.5, 76.5], 'small');
+    if (!curve) throw new Error('a curve');
+    city.editor.buildRoad(curve.plan);
+    const straight = city.editor.planStretch([12.5, 70.5], [28.5, 70.5], 'small');
+    if (!straight) throw new Error('a straight');
+    expect(city.editor.buildRoad(straight.plan)).toBeNull();
+    // The curve's straight start still belongs to the curve alone: no grid road under it.
+    for (const column of [19, 20]) expect(city.map.tile(indexAt(column, 70)).roadAxes).toEqual({});
+  });
+
   it.each(['small', 'medium', 'large'] as const)('curves a %s through every turn of a chain: straight, 45°, straight, 90°', (tier) => {
     let from = CityEditor.snapToCentreLine([20.5, 40.5], tier);
     for (const [columnStep, rowStep] of [[6, 0], [5, -5], [6, 0], [0, 6]] as const) {

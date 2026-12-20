@@ -302,6 +302,13 @@ export class CityEditor {
   roadCellStatus(cell: Omit<RoadCell, 'status'>): RoadCellStatus {
     const tile = this.map.tile(cell.index);
     if (tile.ramp) return 'blocked';
+    // A road off the grid already runs this way here: it stays as it is, rather than vanish under a
+    // grid road (which would lose its curbs).
+    if (tile.isRoad && !tile.roadAxes.x && !tile.roadAxes.z) {
+      const axis = (Object.keys(cell.axes) as Axis[])[0];
+      const paths = this.map.paths.at(cell.index);
+      if (axis && paths.length > 0 && paths.every((path) => !path.crossesGridRoadAt(cell.index, axis))) return 'same';
+    }
     if (tile.isRoad) {
       const unchanged = (Object.keys(cell.axes) as Axis[]).every((axis) => {
         const existing = tile.roadAxes[axis];

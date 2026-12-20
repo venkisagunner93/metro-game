@@ -17,6 +17,91 @@ export const ELEVATED_NODE_OFFSET = TILE_COUNT;
 const CUT_SEARCH = 3;
 const CUT_RUN_LIMIT = 64;
 
+/** How far back from a rounded corner each curb stops, in blocks; the curve runs between. */
+export const CORNER_TRIM = 0.45;
+
+/**
+ * A rounded corner between a road off the grid and a grid road: where their curbs' outer edges
+ * meet (in blocks), the unit directions of each curb away from it, and the path's sample it's at.
+ */
+export interface CurbCorner {
+  column: number;
+  row: number;
+  towardsPath: readonly [number, number];
+  towardsGrid: readonly [number, number];
+  sample: number;
+}
+
+/** Where the outer edges of a path's curbs run into a grid road (see RoadNetwork.curbCornersOf). */
+function findCurbCorners(path: RoadPath, roads: RoadNetwork): CurbCorner[] {
+  const corners: CurbCorner[] = [];
+  const halfWidth = path.width / 2;
+  for (const side of [1, -1]) {
+    const edge = (sample: number): [number, number] => {
+      const frame = path.frame(sample);
+      return [frame.column + frame.normalColumn * side * halfWidth, frame.row + frame.normalRow * side * halfWidth];
+    };
+    let before = edge(0);
+    let reachedBefore = roads.gridRoadReaches(before[0], before[1]);
+    for (let sample = 1; sample <= path.lastSample; sample++) {
+      const after = edge(sample);
+      const reachedAfter = roads.gridRoadReaches(after[0], after[1]);
+      if (reachedAfter !== reachedBefore) {
+        const corner = cornerBetween(path, roads, reachedBefore ? after : before, reachedBefore ? before : after, sample);
+        if (corner) corners.push(corner);
+      }
+      before = after;
+      reachedBefore = reachedAfter;
+    }
+  }
+  return corners;
+}
+
+/** The corner where a path's edge crosses from `outside` into a grid road at `inside`, if it's at a grid road's side. */
+function cornerBetween(path: RoadPath, roads: RoadNetwork, outside: readonly [number, number], inside: readonly [number, number], sample: number): CurbCorner | null {
+  // Home in on where the edge enters the grid road.
+  let low = 0;
+  let high = 1;
+  const pointAt = (part: number): [number, number] => [outside[0] + (inside[0] - outside[0]) * part, outside[1] + (inside[1] - outside[1]) * part];
+  for (let step = 0; step < 14; step++) {
+    const middle = (low + high) / 2;
+    const [column, row] = pointAt(middle);
+    if (roads.gridRoadReaches(column, row)) high = middle;
+    else low = middle;
+  }
+  const justOutside = pointAt(low);
+  const justInside = pointAt(high);
+  // It must cross a block edge (the grid road's side), not where the grid road is cut short.
+  let corner: [number, number];
+  let alongEdge: [number, number];
+  if (Math.floor(justOutside[0]) !== Math.floor(justInside[0])) {
+    corner = [Math.round((justOutside[0] + justInside[0]) / 2), (justOutside[1] + justInside[1]) / 2];
+    alongEdge = [0, 1];
+  } else if (Math.floor(justOutside[1]) !== Math.floor(justInside[1])) {
+    corner = [(justOutside[0] + justInside[0]) / 2, Math.round((justOutside[1] + justInside[1]) / 2)];
+    alongEdge = [1, 0];
+  } else return null;
+  // The grid road's curb runs along that edge, away from the path's band, with grid road on one side only.
+  const outward = [alongEdge, [-alongEdge[0], -alongEdge[1]] as [number, number]].filter(([columnStep, rowStep]) => {
+    const column = corner[0] + columnStep * 0.3;
+    const row = corner[1] + rowStep * 0.3;
+    if (path.covers(column, row)) return false;
+    const across: [number, number] = [rowStep, columnStep];
+    const oneSide = roads.gridRoadReaches(column + across[0] * 0.05, row + across[1] * 0.05);
+    const otherSide = roads.gridRoadReaches(column - across[0] * 0.05, row - across[1] * 0.05);
+    return oneSide !== otherSide;
+  });
+  const towardsGrid = outward[0];
+  if (outward.length !== 1 || !towardsGrid) return null;
+  // Nothing else may be built in the corner: another road there leaves it square.
+  if (roads.pathCovers(justOutside[0], justOutside[1], 0.05, { self: { path, sample } })) return null;
+  const pathColumn = outside[0] - corner[0];
+  const pathRow = outside[1] - corner[1];
+  const length = Math.hypot(pathColumn, pathRow);
+  if (length < 1e-6) return null;
+  return { column: corner[0], row: corner[1], towardsPath: [pathColumn / length, pathRow / length], towardsGrid, sample };
+}
+
 export function isElevatedNode(node: number): boolean {
   return node >= ELEVATED_NODE_OFFSET;
 }
@@ -28,6 +113,7 @@ export function tileIndexOfNode(node: number): number {
 export class RoadNetwork {
   /** Roads at a block, for shape analysis. */
   readonly roadLookup: RoadLookup;
+  private readonly cornerCache = new WeakMap<RoadPath, { stamp: number; corners: readonly CurbCorner[] }>();
 
   constructor(private readonly map: CityMap) {
     this.roadLookup = (column, row) => {
@@ -122,16 +208,64 @@ export class RoadNetwork {
     return along >= cut.from - 1e-6 && along <= cut.to + 1e-6;
   }
 
-  /** Whether a road off the grid covers this point (in blocks), allowing `margin` past its edges. */
-  pathCovers(column: number, row: number, margin = 0, except?: RoadPath): boolean {
-    const blockColumn = Math.floor(column);
-    const blockRow = Math.floor(row);
-    for (const [columnStep, rowStep] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      if (!isInsideGrid(blockColumn + columnStep, blockRow + rowStep)) continue;
-      const index = indexAt(blockColumn + columnStep, blockRow + rowStep);
-      if (this.map.paths.at(index).some((path) => path !== except && path.covers(column, row, margin))) return true;
+  /**
+   * Whether a road off the grid covers this point (in blocks), allowing `margin` past its edges.
+   * `self` leaves out the band of that path near that sample (the path itself, where a point on it
+   * is asked about), so only where it crosses itself counts; `only` picks which paths count.
+   */
+  pathCovers(column: number, row: number, margin = 0, options: { self?: { path: RoadPath; sample: number }; only?: (path: RoadPath) => boolean } = {}): boolean {
+    for (const path of this.pathsNear(column, row)) {
+      if (options.only && !options.only(path)) continue;
+      const covered = options.self?.path === path ? path.covers(column, row, margin, options.self.sample) : path.covers(column, row, margin);
+      if (covered) return true;
     }
     return false;
+  }
+
+  /** Paths whose blocks include the block under this point or one beside it. */
+  private pathsNear(column: number, row: number): Set<RoadPath> {
+    const blockColumn = Math.floor(column);
+    const blockRow = Math.floor(row);
+    const found = new Set<RoadPath>();
+    for (const [columnStep, rowStep] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      if (!isInsideGrid(blockColumn + columnStep, blockRow + rowStep)) continue;
+      for (const path of this.map.paths.at(indexAt(blockColumn + columnStep, blockRow + rowStep))) found.add(path);
+    }
+    return found;
+  }
+
+  /**
+   * Where this path's curbs meet a grid road's curbs (where its edge runs into the grid road): the
+   * corner point, and the directions of the two curbs away from it. Those corners are rounded.
+   */
+  curbCornersOf(path: RoadPath): readonly CurbCorner[] {
+    const stamp = this.stampOf(path);
+    const cached = this.cornerCache.get(path);
+    if (cached && cached.stamp === stamp) return cached.corners;
+    const corners = findCurbCorners(path, this);
+    this.cornerCache.set(path, { stamp, corners });
+    return corners;
+  }
+
+  /** A rounded curb corner within `reach` of this point (in blocks), if any. */
+  curbCornerNear(column: number, row: number, reach: number): CurbCorner | undefined {
+    for (const path of this.pathsNear(column, row)) {
+      const corner = this.curbCornersOf(path).find((found) => Math.hypot(found.column - column, found.row - row) < reach);
+      if (corner) return corner;
+    }
+    return undefined;
+  }
+
+  /** Changes whenever anything the path's corners depend on might have: its blocks, or the paths. */
+  private stampOf(path: RoadPath): number {
+    const chunkKeys = new Set(path.footprint.map((index) => this.map.chunkKeyOf(index)));
+    let total = this.map.paths.version;
+    for (const key of chunkKeys) {
+      const chunk = this.map.chunkAt(key % this.map.chunksPerSide, Math.floor(key / this.map.chunksPerSide));
+      if (chunk) total = total * 31 + this.map.saveVersionOf(chunk);
+      total %= 1_000_000_007;
+    }
+    return total;
   }
 
   /** A path running across the grid road at this block whose band reaches it (a crossing or T), if any. */

@@ -8,6 +8,7 @@ export class RoadPathStore {
   private readonly pathIdsByBlock = new Map<number, Set<number>>();
   private readonly pathIdsByChunk = new Map<number, Set<number>>();
   private nextId = 1;
+  private changes = 0;
 
   /** @param chunkKeyOf the chunk a block belongs to */
   constructor(private readonly chunkKeyOf: (index: number) => number) {}
@@ -17,7 +18,13 @@ export class RoadPathStore {
     return this.nextId++;
   }
 
+  /** Grows whenever a path is added or removed. */
+  get version(): number {
+    return this.changes;
+  }
+
   add(path: RoadPath): void {
+    this.changes++;
     this.pathsById.set(path.id, path);
     this.nextId = Math.max(this.nextId, path.id + 1);
     for (const index of path.footprint) {
@@ -27,6 +34,7 @@ export class RoadPathStore {
   }
 
   remove(path: RoadPath): void {
+    this.changes++;
     this.pathsById.delete(path.id);
     for (const index of path.footprint) {
       this.pathIdsByBlock.get(index)?.delete(path.id);
@@ -57,6 +65,7 @@ export class RoadPathStore {
   }
 
   clear(): void {
+    this.changes++;
     this.pathsById.clear();
     this.pathIdsByBlock.clear();
     this.pathIdsByChunk.clear();

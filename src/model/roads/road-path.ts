@@ -151,9 +151,15 @@ export class RoadPath {
     return { sample, distance };
   }
 
-  /** Whether this road's band covers a point (in blocks), allowing `margin` beyond its edges. */
-  covers(column: number, row: number, margin = 0): boolean {
-    return this.nearestSample(column, row).distance <= this.width / 2 + margin;
+  /**
+   * Whether this road's band covers a point (in blocks), allowing `margin` beyond its edges. With
+   * `awayFrom`, only by the band well along the road from that sample: where it crosses itself.
+   */
+  covers(column: number, row: number, margin = 0, awayFrom?: number): boolean {
+    if (awayFrom === undefined) return this.nearestSample(column, row).distance <= this.width / 2 + margin;
+    const gap = Math.ceil((this.width + 0.5) / PATH_SAMPLE_SPACING);
+    const reach = this.width / 2 + margin;
+    return this.samples.some(([sampleColumn, sampleRow], sample) => Math.abs(sample - awayFrom) > gap && Math.hypot(sampleColumn - column, sampleRow - row) <= reach);
   }
 
   /**

@@ -60,6 +60,35 @@ describe('a grid road running into a road off the grid', () => {
   });
 });
 
+describe('where roads off the grid meet others', () => {
+  it('knows where a road crosses itself, but not its own band nearby', () => {
+    // A loop whose last leg crosses its first at (4, 8).
+    const loop = new RoadPath(1, 'small', [[2.5, 6.5], [10.5, 14.5], [16.5, 8.5], [10.5, 2.5], [2.5, 10.5]], GRID_SIZE);
+    const nearCrossing = loop.nearestSample(4.5, 8.5).sample;
+    expect(loop.covers(4.5, 8.5, 0, nearCrossing)).toBe(true);
+    const alongFirstLeg = loop.nearestSample(7.5, 11.5).sample;
+    expect(loop.covers(7.5, 11.5, 0, alongFirstLeg)).toBe(false);
+  });
+
+  it('rounds the four corners where a diagonal crosses a grid road', () => {
+    const city = new CityModel(new SeededRandom(5));
+    expect(city.editor.buildRoad(city.editor.planRoad(indexAt(20, 90), indexAt(40, 90), 'small'))).toBeNull();
+    const diagonal = city.editor.planStretch([24.5, 84.5], [36.5, 96.5], 'small');
+    if (!diagonal) throw new Error('a diagonal');
+    expect(city.editor.buildRoad(diagonal.plan)).toBeNull();
+    const path = [...city.map.paths.all()][0];
+    if (!path) throw new Error('a path');
+    const corners = city.roads.curbCornersOf(path);
+    expect(corners).toHaveLength(4);
+    // Each on one of the grid road's sides, with its two curbs 45° or 135° apart.
+    for (const corner of corners) {
+      expect([90, 91]).toContain(corner.row);
+      const cosine = corner.towardsPath[0] * corner.towardsGrid[0] + corner.towardsPath[1] * corner.towardsGrid[1];
+      expect(Math.abs(Math.abs(cosine) - Math.SQRT1_2)).toBeLessThan(0.05);
+    }
+  });
+});
+
 describe('drawing diagonal roads', () => {
   let city: CityModel;
   beforeEach(() => {

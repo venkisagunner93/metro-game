@@ -6,7 +6,8 @@ import type { CityMap } from '../../model/map/city-map';
 import { columnOf, indexAt, rowOf, worldX, worldZ, type Axis } from '../../model/map/grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../../model/freeways/ramp-geometry';
 import { hasCrosswalkAcross, type JunctionControl } from '../../model/roads/junction-rules';
-import type { RoadNetwork } from '../../model/roads/road-network';
+import { CORNER_TRIM, type RoadNetwork } from '../../model/roads/road-network';
+import type { RoadPath } from '../../model/roads/road-path';
 import { isZone, type RoadLane, type Tile } from '../../model/map/tile';
 import { SeededRandom } from '../../model/shared/random';
 import { LampPoolMaker, PartBuilder, SurfaceBuilder, type Point3 } from './geometry-helpers';
@@ -191,7 +192,13 @@ export class RoadDecorator {
       const position = cut.axis === 'x' ? curbColumn(along) : curbRow(along);
       return position < cut.from - 1e-6 || position > cut.to + 1e-6;
     };
-    const coveredByPath = (along: number) => this.roads.pathCovers(curbColumn(along), curbRow(along), CURB_PATH_MARGIN);
+    // A road off the grid trims a curb where it covers it; along the road's sides, only one that
+    // crosses the road (one running along on top of it leaves the curbs be).
+    const roadAxis: Axis | undefined = tile.isJunction ? undefined : tile.roadAxes.x ? 'x' : tile.roadAxes.z ? 'z' : undefined;
+    const isSideCurb = roadAxis !== undefined && roadAxis !== axis;
+    const only = isSideCurb ? (path: RoadPath) => path.crossesGridRoadAt(index, roadAxis) : undefined;
+    const coveredByPath = (along: number) => this.roads.pathCovers(curbColumn(along), curbRow(along), CURB_PATH_MARGIN, { only })
+      || this.roads.curbCornerNear(curbColumn(along), curbRow(along), CORNER_TRIM - 0.03) !== undefined;
     const STEP = 0.04;
     const runs: CurbRun[] = [];
     for (const [segmentStart, segmentEnd] of segments) {

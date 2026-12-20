@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { HALF_GRID } from '../../config';
 import type { CityMap } from '../../model/map/city-map';
 import { indexAtPoint } from '../../model/map/grid';
-import type { RoadNetwork } from '../../model/roads/road-network';
+import { CORNER_TRIM, type CurbCorner, type RoadNetwork } from '../../model/roads/road-network';
 import { junctionControl, type JunctionControl } from '../../model/roads/junction-rules';
 import { PATH_SAMPLE_SPACING, type PathFrame, type RoadPath } from '../../model/roads/road-path';
 import { ROAD_TIERS } from '../../model/roads/road-tiers';
@@ -20,6 +20,8 @@ const PAINT_HEIGHT = 0.004;
 /** Asphalt height: bigger roads a hair higher, so where two overlap the bigger one shows, without flicker. */
 const ASPHALT_HEIGHT: Readonly<Record<RoadPath['tier'], number>> = { small: 0.001, medium: 0.002, large: 0.003 };
 const DASH_LENGTH = 0.25;
+/** The asphalt filling a rounded corner: just above the grass it cuts into. */
+const CORNER_FILL_HEIGHT = 0.012;
 
 /** A line painted along the road: its offset from the centre, width, and whether it's dashed. */
 interface PaintedLine {
@@ -83,7 +85,8 @@ export class RoadPathRenderer {
       // Where a grid road or another path meets this one, the junction is plain asphalt.
       const middleColumn = (near.column + far.column) / 2;
       const middleRow = (near.row + far.row) / 2;
-      const plain = crossing !== null || this.roads.pathCovers(middleColumn, middleRow, -0.02, path);
+      const self = { path, sample };
+      const plain = crossing !== null || this.roads.pathCovers(middleColumn, middleRow, -0.02, { self });
 
       for (const side of [1, -1]) {
         const outer = side * halfWidth;
@@ -92,7 +95,9 @@ export class RoadPathRenderer {
         const [edgeX, , edgeZ] = at({ ...near, column: middleColumn, row: middleRow }, side * (halfWidth - CURB_WIDTH / 2), 0);
         const edgeColumn = edgeX + HALF_GRID;
         const edgeRow = edgeZ + HALF_GRID;
-        if (this.roads.gridRoadReaches(edgeColumn, edgeRow) || this.roads.pathCovers(edgeColumn, edgeRow, -0.02, path)) continue;
+        if (this.roads.gridRoadReaches(edgeColumn, edgeRow) || this.roads.pathCovers(edgeColumn, edgeRow, -0.02, { self })) continue;
+        // Where it meets a grid road's curb, a rounded corner takes over.
+        if (this.roads.curbCornerNear(edgeColumn, edgeRow, CORNER_TRIM - PATH_SAMPLE_SPACING / 2)) continue;
         upQuad(curbs, at(near, inner, CURB_HEIGHT), at(near, outer, CURB_HEIGHT), at(far, outer, CURB_HEIGHT), at(far, inner, CURB_HEIGHT));
         curbs.quad(at(near, inner, 0), at(near, inner, CURB_HEIGHT), at(far, inner, CURB_HEIGHT), at(far, inner, 0));
       }
@@ -108,6 +113,13 @@ export class RoadPathRenderer {
       if (path.tier === 'large') {
         upQuad(median, at(near, -0.2, 0.06), at(near, 0.2, 0.06), at(far, 0.2, 0.06), at(far, -0.2, 0.06));
         upQuad(medianCurb, at(near, -0.23, 0.04), at(near, 0.23, 0.04), at(far, 0.23, 0.04), at(far, -0.23, 0.04));
+      }
+    }
+
+    // Rounded corners where its curbs meet a grid road's, each drawn with the piece holding it.
+    if (!simple) {
+      for (const corner of this.roads.curbCornersOf(path)) {
+        if (corner.sample >= from && corner.sample < to) addRoundedCorner(curbs, asphalt, corner);
       }
     }
 
@@ -217,6 +229,44 @@ const CYLINDER = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
 /** World point `offset` blocks to the left of the path at a frame, at a height. */
 function at(frame: PathFrame, offset: number, height: number): Point3 {
   return [frame.column + frame.normalColumn * offset - HALF_GRID, height, frame.row + frame.normalRow * offset - HALF_GRID];
+}
+
+/**
+ * A rounded curb where a path's curb meets a grid road's: an arc touching both curbs CORNER_TRIM
+ * back from where they meet, and asphalt filling the corner inside it. Its radius follows from the
+ * angle between them: tight for a sharp corner, wide for an open one.
+ */
+function addRoundedCorner(curbs: SurfaceBuilder, asphalt: SurfaceBuilder, corner: CurbCorner): void {
+  const [pathColumn, pathRow] = corner.towardsPath;
+  const [gridColumn, gridRow] = corner.towardsGrid;
+  const angle = Math.acos(Math.max(-1, Math.min(1, pathColumn * gridColumn + pathRow * gridRow)));
+  if (angle < 0.1 || angle > Math.PI - 0.1) return;
+  const radius = CORNER_TRIM * Math.tan(angle / 2);
+  const bisectorColumn = pathColumn + gridColumn;
+  const bisectorRow = pathRow + gridRow;
+  const bisectorLength = Math.hypot(bisectorColumn, bisectorRow);
+  const centreDistance = radius / Math.sin(angle / 2);
+  const centreColumn = corner.column + (bisectorColumn / bisectorLength) * centreDistance;
+  const centreRow = corner.row + (bisectorRow / bisectorLength) * centreDistance;
+  const startAngle = Math.atan2(corner.row + pathRow * CORNER_TRIM - centreRow, corner.column + pathColumn * CORNER_TRIM - centreColumn);
+  const endAngle = Math.atan2(corner.row + gridRow * CORNER_TRIM - centreRow, corner.column + gridColumn * CORNER_TRIM - centreColumn);
+  let sweep = endAngle - startAngle;
+  while (sweep > Math.PI) sweep -= 2 * Math.PI;
+  while (sweep < -Math.PI) sweep += 2 * Math.PI;
+  const point = (distance: number, part: number, height: number): Point3 => {
+    const turn = startAngle + sweep * part;
+    return [centreColumn + Math.cos(turn) * distance - HALF_GRID, height, centreRow + Math.sin(turn) * distance - HALF_GRID];
+  };
+  const cornerPoint: Point3 = [corner.column - HALF_GRID, CORNER_FILL_HEIGHT, corner.row - HALF_GRID];
+  const inner = radius + CURB_WIDTH;
+  const segments = 8;
+  for (let segment = 0; segment < segments; segment++) {
+    const from = segment / segments;
+    const to = (segment + 1) / segments;
+    upQuad(asphalt, cornerPoint, point(radius, from, CORNER_FILL_HEIGHT), point(radius, to, CORNER_FILL_HEIGHT), point(radius, to, CORNER_FILL_HEIGHT));
+    upQuad(curbs, point(radius, from, CURB_HEIGHT), point(inner, from, CURB_HEIGHT), point(inner, to, CURB_HEIGHT), point(radius, to, CURB_HEIGHT));
+    curbs.quad(point(inner, from, 0), point(inner, from, CURB_HEIGHT), point(inner, to, CURB_HEIGHT), point(inner, to, 0));
+  }
 }
 
 /** Add a flat quad wound so it faces up, whichever way its corners were listed. */
