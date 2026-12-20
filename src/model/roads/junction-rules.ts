@@ -5,7 +5,7 @@
 
    - road meets road: nothing; drivers give way. No crosswalks, no lights.
    - road meets avenue or boulevard: the road has a stop sign; the bigger road doesn't stop.
-     Crosswalks across every arm.
+     Crosswalks across the road only: with no lights, nobody crosses the avenue or boulevard here.
    - avenue or boulevard meets avenue or boulevard: traffic lights and crosswalks.
 
    Through every junction the avenue's centre line has a gap and the boulevard's median opens, with
@@ -39,7 +39,13 @@ export function junctionControlOf(tile: Tile): JunctionControl | null {
   return junctionControl(alongX.tier, alongZ.tier);
 }
 
-/** Whether a junction gets crosswalks: wherever an avenue or boulevard is involved. */
-export function hasCrosswalks(control: JunctionControl): boolean {
-  return control !== 'open';
+/**
+ * Whether a junction has a crosswalk across an arm of a road of this size. Where two roads meet,
+ * none. At a stop sign, people cross the road but not the avenue or boulevard (no lights stop its
+ * traffic). At traffic lights, every arm.
+ */
+export function hasCrosswalkAcross(control: JunctionControl, armTier: RoadTier): boolean {
+  if (control === 'open') return false;
+  if (control === 'stop') return armTier === 'small';
+  return true;
 }

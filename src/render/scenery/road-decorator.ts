@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { CityMap } from '../../model/map/city-map';
 import { columnOf, rowOf, worldX, worldZ, type Axis } from '../../model/map/grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../../model/freeways/ramp-geometry';
-import { hasCrosswalks, junctionControlOf, type JunctionControl } from '../../model/roads/junction-rules';
+import { hasCrosswalkAcross, junctionControlOf, type JunctionControl } from '../../model/roads/junction-rules';
 import type { RoadNetwork } from '../../model/roads/road-network';
 import type { RoadLane, Tile } from '../../model/map/tile';
 import { SeededRandom } from '../../model/shared/random';
@@ -440,12 +440,17 @@ export class RoadDecorator {
 
   private decorateJunction(parts: PartBuilder, tile: Tile, column: number, row: number, sides: { roadNorth: boolean; roadSouth: boolean; roadWest: boolean; roadEast: boolean }): void {
     const control = junctionControlOf(tile);
-    if (tile.mainRoadTier !== 'highway' && control && hasCrosswalks(control)) {
-      // Crosswalks where the junction meets an ordinary stretch of road.
-      if (sides.roadNorth && !this.map.isJunctionAt(column, row - 1)) this.addCrosswalk(parts, 'north');
-      if (sides.roadSouth && !this.map.isJunctionAt(column, row + 1)) this.addCrosswalk(parts, 'south');
-      if (sides.roadWest && !this.map.isJunctionAt(column - 1, row)) this.addCrosswalk(parts, 'west');
-      if (sides.roadEast && !this.map.isJunctionAt(column + 1, row)) this.addCrosswalk(parts, 'east');
+    if (tile.mainRoadTier !== 'highway' && control) {
+      // Crosswalks where the junction meets an ordinary stretch of road, across that arm's road
+      // when the rules allow it (at a stop sign, only across the road, never the avenue or boulevard).
+      const crossable = (axis: Axis) => {
+        const tier = tile.roadAxes[axis]?.tier;
+        return tier !== undefined && hasCrosswalkAcross(control, tier);
+      };
+      if (sides.roadNorth && !this.map.isJunctionAt(column, row - 1) && crossable('z')) this.addCrosswalk(parts, 'north');
+      if (sides.roadSouth && !this.map.isJunctionAt(column, row + 1) && crossable('z')) this.addCrosswalk(parts, 'south');
+      if (sides.roadWest && !this.map.isJunctionAt(column - 1, row) && crossable('x')) this.addCrosswalk(parts, 'west');
+      if (sides.roadEast && !this.map.isJunctionAt(column + 1, row) && crossable('x')) this.addCrosswalk(parts, 'east');
     }
     if (!tile.hasSignals) return;
 

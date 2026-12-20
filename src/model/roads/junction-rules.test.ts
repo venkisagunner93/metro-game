@@ -3,7 +3,7 @@ import { CITY_ORIGIN } from '../../config';
 import { CityModel } from '../city/city-model';
 import { indexAt } from '../map/grid';
 import { SeededRandom } from '../shared/random';
-import { hasCrosswalks, junctionControl } from './junction-rules';
+import { hasCrosswalkAcross, junctionControl } from './junction-rules';
 
 describe('junctionControl', () => {
   it.each([
@@ -18,10 +18,13 @@ describe('junctionControl', () => {
     expect(junctionControl(second, first)).toBe(control);
   });
 
-  it('puts crosswalks wherever an avenue or boulevard is involved, never where two roads meet', () => {
-    expect(hasCrosswalks('open')).toBe(false);
-    expect(hasCrosswalks('stop')).toBe(true);
-    expect(hasCrosswalks('signals')).toBe(true);
+  it('puts crosswalks across the road at a stop sign, across every arm at lights, and nowhere where roads meet', () => {
+    expect(hasCrosswalkAcross('open', 'small')).toBe(false);
+    expect(hasCrosswalkAcross('stop', 'small')).toBe(true);
+    expect(hasCrosswalkAcross('stop', 'medium')).toBe(false);
+    expect(hasCrosswalkAcross('stop', 'large')).toBe(false);
+    expect(hasCrosswalkAcross('signals', 'medium')).toBe(true);
+    expect(hasCrosswalkAcross('signals', 'large')).toBe(true);
   });
 });
 
