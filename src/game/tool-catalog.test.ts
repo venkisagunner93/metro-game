@@ -44,3 +44,20 @@ describe('toolChip', () => {
     expect(chip.dotColor).toBe('#8FB6F5');
   });
 });
+
+describe('toolChip while drawing', () => {
+  it('sums up a road drag', () => {
+    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 12, cost: 1.2, blockedCount: 2 }, 100).hint).toBe('12 blocks, $1.2M, 2 blocked');
+    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 1, cost: 0.1, blockedCount: 0 }, 100).hint).toBe('1 block, $0.1M');
+    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 0, cost: 0, blockedCount: 0 }, 100).hint).toBe('Nothing new to build');
+  });
+
+  it('warns when the treasury cannot pay', () => {
+    expect(toolChip('road', { road: 'large' }, { kind: 'road', buildCount: 30, cost: 6, blockedCount: 0 }, 5).hint).toBe('30 blocks, $6.0M, not enough money');
+  });
+
+  it('explains why an exit does not fit, or what it costs', () => {
+    expect(toolChip('road', { road: 'exit' }, { kind: 'exit', cost: 1.2, error: 'No room.' }).hint).toBe('No room.');
+    expect(toolChip('road', { road: 'exit' }, { kind: 'exit', cost: 1.2, error: '' }, 100).hint).toBe('Exit, 4 ramps, $1.2M');
+  });
+});

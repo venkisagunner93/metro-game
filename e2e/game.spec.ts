@@ -1,0 +1,142 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/* Blocks used below, in region coordinates. The starting city covers columns and rows 32–57;
+   east of it (column 58 and beyond) is open grass, close to the starting camera. */
+const OPEN_ROAD_START = { column: 62, row: 50 };
+const OPEN_ROAD_END = { column: 66, row: 50 };
+const OPEN_ZONE_BLOCK = { column: 64, row: 53 };
+
+/** Load the game and fail the test on any script error. */
+async function openGame(page: Page): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  await page.goto('/');
+  await expect(page.locator('#loading-message')).toBeHidden();
+  await page.waitForFunction(() => window.metroTest !== undefined);
+  return errors;
+}
+
+async function screenPositionOf(page: Page, block: { column: number; row: number }): Promise<{ x: number; y: number }> {
+  const position = await page.evaluate(({ column, row }) => window.metroTest?.screenPositionOf(column, row), block);
+  if (!position) throw new Error('test handle missing');
+  const viewport = page.viewportSize();
+  if (!viewport || position.x < 90 || position.y < 0 || position.x > viewport.width || position.y > viewport.height - 70) {
+    throw new Error(`Block ${String(block.column)}, ${String(block.row)} is off screen at ${JSON.stringify(position)}`);
+  }
+  return position;
+}
+
+async function blockAt(page: Page, block: { column: number; row: number }) {
+  return page.evaluate(({ column, row }) => window.metroTest?.block(column, row), block);
+}
+
+async function balance(page: Page): Promise<number> {
+  return page.evaluate(() => window.metroTest?.balance() ?? Number.NaN);
+}
+
+/** Open a tool's menu by hovering its rail button, then pick an option. */
+async function chooseToolOption(page: Page, toolName: string, optionLabel: string): Promise<void> {
+  await page.getByRole('button', { name: toolName, exact: true }).hover();
+  await page.getByRole('menuitemradio', { name: new RegExp(optionLabel) }).click();
+}
+
+test('loads Port Ashford without errors and shows live city numbers', async ({ page }) => {
+  const errors = await openGame(page);
+  await expect(page.locator('.city-name')).toHaveText('Port Ashford');
+  await expect(page.locator('#population-value')).not.toHaveText('—');
+  await expect(page.locator('#game-date')).toContainText('Mar 1, Year 1');
+  await expect(page.getByText('Time is paused')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('draws a medium road by dragging, and pays for it', async ({ page }) => {
+  const errors = await openGame(page);
+  await chooseToolOption(page, 'Roads', 'Medium road');
+  await expect(page.locator('#tool-chip-title')).toHaveText('Roads: Medium road');
+
+  const before = await balance(page);
+  const start = await screenPositionOf(page, OPEN_ROAD_START);
+  const end = await screenPositionOf(page, OPEN_ROAD_END);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  // While dragging, the chip sums up what would be built: 5 blocks × 2 lanes.
+  await expect(page.locator('#tool-chip-hint')).toHaveText('10 blocks, $1.5M');
+  await page.mouse.up();
+
+  expect(await blockAt(page, OPEN_ROAD_START)).toMatchObject({ kind: 'road', roadTier: 'medium' });
+  expect(await blockAt(page, OPEN_ROAD_END)).toMatchObject({ kind: 'road', roadTier: 'medium' });
+  expect(await balance(page)).toBeCloseTo(before - 1.5, 5);
+  expect(errors).toEqual([]);
+});
+
+test('zones open land with the default Homes zone', async ({ page }) => {
+  const errors = await openGame(page);
+  await expect(page.locator('#tool-chip-title')).toHaveText('Zones: Homes');
+  const target = await screenPositionOf(page, OPEN_ZONE_BLOCK);
+  await page.mouse.click(target.x, target.y);
+  expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'R' });
+  expect(errors).toEqual([]);
+});
+
+test('selects a building and renames it', async ({ page }) => {
+  const errors = await openGame(page);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  const building = await page.evaluate(() => window.metroTest?.firstBuildingBlock() ?? null);
+  if (!building) throw new Error('the starting city has buildings');
+  const target = await screenPositionOf(page, building);
+  await page.mouse.click(target.x, target.y);
+
+  const panel = page.getByRole('region', { name: 'Building properties' });
+  await expect(panel).toBeVisible();
+  const name = panel.getByLabel('Name');
+  await expect(name).not.toHaveValue('');
+  await name.fill('Test Tower');
+  await name.press('Enter');
+  // Only the Name field was changed, so only its label says so.
+  await expect(panel.locator('label[for="building-name"] .edited-tag')).toBeVisible();
+  await expect(panel.locator('label[for="building-use"] .edited-tag')).toBeHidden();
+  await expect(panel.getByRole('button', { name: 'Reset to the city’s choice' })).toBeVisible();
+
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('runs time at the fastest speed', async ({ page }) => {
+  const errors = await openGame(page);
+  await page.getByRole('button', { name: 'Fastest' }).click();
+  await expect(page.getByText('Time is paused')).toBeHidden();
+  await page.waitForFunction(() => (window.metroTest?.day() ?? 0) > 70);
+  await expect(page.locator('#game-date')).not.toContainText('Mar 1,');
+  expect(errors).toEqual([]);
+});
+
+test('sketches a freeway in the planner and asks the city to build it', async ({ page }) => {
+  const errors = await openGame(page);
+  await chooseToolOption(page, 'Roads', 'Freeway');
+  const planner = page.getByRole('region', { name: 'Freeway planner' });
+  await expect(planner).toBeVisible();
+
+  const map = planner.getByRole('img', { name: /Region map/ });
+  const bounds = await map.boundingBox();
+  if (!bounds) throw new Error('planner map not laid out');
+  const side = Math.min(bounds.width, bounds.height);
+  const left = bounds.x + (bounds.width - side) / 2;
+  const top = bounds.y + (bounds.height - side) / 2;
+  const at = (column: number, row: number) => ({ x: left + column / 96 * side, y: top + row / 96 * side });
+
+  for (const [column, row] of [[8, 12], [40, 12], [70, 20]] as const) {
+    const point = at(column, row);
+    await page.mouse.click(point.x, point.y);
+  }
+  await expect(planner.getByText('3 points. Keep clicking, or finish.')).toBeVisible();
+  await planner.getByRole('button', { name: 'Finish' }).click();
+  await expect(planner.getByText('Route 1')).toBeVisible();
+  await planner.getByRole('button', { name: 'Build route 1' }).click();
+  await expect(planner.getByText(/^Building: \d+ of \d+ blocks$/)).toBeVisible();
+  await planner.getByRole('button', { name: 'Done' }).click();
+  await expect(planner).toBeHidden();
+  expect(errors).toEqual([]);
+});

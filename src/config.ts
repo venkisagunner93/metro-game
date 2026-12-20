@@ -9,6 +9,9 @@ export const HALF_GRID = GRID_SIZE / 2;
 /** The starting city's top-left block in the region. */
 export const CITY_ORIGIN = 32;
 
+/** The starting city is CITY_SIZE × CITY_SIZE blocks. */
+export const CITY_SIZE = 26;
+
 /** Where the camera starts, and where "Reset view" puts it back. Looks at the origin. */
 export const CAMERA_START_POSITION = { x: 22, y: 26, z: 24 } as const;
 

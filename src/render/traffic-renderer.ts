@@ -1,0 +1,316 @@
+/* Cars: street traffic driving the road network block to block, and freeway traffic
+   running along planned routes, taking exits and joining from on-ramps. */
+
+import * as THREE from 'three';
+import { HALF_GRID } from '../config';
+import type { CityModel } from '../model/city-model';
+import type { FreewayExit, FreewayRoute } from '../model/freeway-network';
+import { columnOf, rowOf, worldX, worldZ, type Axis } from '../model/grid';
+import { pickOne, type RandomSource } from '../model/random';
+import { DECK_HEIGHT, RAMP_BLOCKS, RAMP_LANE_WIDTH, isOffRamp, rampPoint, rampWidth } from '../model/ramp-geometry';
+import { ELEVATED_NODE_OFFSET, RoadNetwork, isElevatedNode, tileIndexOfNode } from '../model/road-network';
+import { ROAD_TIERS } from '../model/road-tiers';
+import type { MaterialLibrary, SharedGeometries } from './world-scene';
+
+/** Cars stop here, part-way into a block, when its light is red. */
+const STOP_LINE_PROGRESS = 0.4;
+/** Street cars keep this far right of a block's centre line. */
+const KEEP_RIGHT = 0.17;
+
+interface StreetCar {
+  mesh: THREE.Mesh;
+  /** Graph node the car left. */
+  from: number;
+  /** Graph node it's heading to. */
+  to: number;
+  /** 0 → 1 between the two. */
+  progress: number;
+  speed: number;
+  /** On a two-lane ramp: which lane, -1 or +1. */
+  rampLane: number;
+}
+
+interface FreewayCar {
+  mesh: THREE.Mesh;
+  route: FreewayRoute;
+  mode: 'main' | 'ramp';
+  /** On the main deck: position in samples, direction ±1, lane 0–2 (2 is the exit lane). */
+  position: number;
+  direction: number;
+  lane: number;
+  speed: number;
+  /** On a ramp: which exit, its path, and progress 0 → 1. */
+  exit: FreewayExit | null;
+  path: readonly { x: number; y: number; z: number }[];
+  rampProgress: number;
+}
+
+/** How much faster everything moves at each game speed (paused cars stand still). */
+function speedMultiplier(gameSpeed: number): number {
+  return gameSpeed ? 1 + gameSpeed * 0.4 : 0;
+}
+
+export class TrafficRenderer {
+  private readonly streetCars: StreetCar[] = [];
+  private readonly freewayCars: FreewayCar[] = [];
+
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly model: CityModel,
+    private readonly materials: MaterialLibrary,
+    private readonly geometries: SharedGeometries,
+    private readonly random: RandomSource,
+  ) {}
+
+  private newCarMesh(material: THREE.Material): THREE.Mesh {
+    const mesh = new THREE.Mesh(this.geometries.box, material);
+    mesh.scale.set(0.2, 0.1, 0.11);
+    mesh.castShadow = true;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  /* ---------- street traffic ---------- */
+
+  /** Add or remove street cars to reach `target`, placing new ones on random drivable nodes. */
+  syncStreetCars(target: number): void {
+    while (this.streetCars.length > target) {
+      const car = this.streetCars.pop();
+      if (car) this.scene.remove(car.mesh);
+    }
+    if (this.streetCars.length >= target) return;
+    const roads = this.model.roads;
+    const startingNodes: number[] = [];
+    this.model.map.forEachTile((tile, index) => {
+      if (tile.isRoad && roads.neighbours(index).length) startingNodes.push(index);
+      if (tile.elevated && roads.neighbours(index + ELEVATED_NODE_OFFSET).length) startingNodes.push(index + ELEVATED_NODE_OFFSET);
+    });
+    if (!startingNodes.length) return;
+    while (this.streetCars.length < target) {
+      const node = pickOne(this.random, startingNodes);
+      const material = this.materials.carBodies[this.streetCars.length % this.materials.carBodies.length] ?? this.materials.pole;
+      this.streetCars.push({ mesh: this.newCarMesh(material), from: node, to: node, progress: 1, speed: 0.9 + this.random.next() * 0.8, rampLane: 0 });
+    }
+  }
+
+  /** Remove every car, e.g. before a new city. */
+  clear(): void {
+    for (const car of this.streetCars) this.scene.remove(car.mesh);
+    for (const car of this.freewayCars) this.scene.remove(car.mesh);
+    this.streetCars.length = 0;
+    this.freewayCars.length = 0;
+  }
+
+  /** Whether the light at `to` (or at a ramp's foot) holds traffic coming from `from`. */
+  private isRedLight(from: number, to: number): boolean {
+    const map = this.model.map;
+    const signals = this.model.signals;
+    if (isElevatedNode(from)) {
+      const ramp = map.tile(tileIndexOfNode(from)).ramp;
+      return !!ramp && isOffRamp(ramp) && ramp.step === RAMP_BLOCKS - 1 && to === ramp.footIndex && !signals.isGreen(ramp.axis);
+    }
+    if (isElevatedNode(to)) return false;
+    const fromTile = map.tile(from);
+    const toTile = map.tile(to);
+    if (!toTile.hasSignals || fromTile.hasSignals) return false;
+    const travelAxis: Axis = Math.abs(to - from) === 1 ? 'x' : 'z';
+    return !signals.isGreen(travelAxis);
+  }
+
+  private moveStreetCars(secondsElapsed: number, gameSpeed: number): void {
+    const map = this.model.map;
+    const roads = this.model.roads;
+    for (const car of this.streetCars) {
+      const progressBefore = car.progress;
+      const toTile = map.tile(tileIndexOfNode(car.to));
+      const roadSpeed = isElevatedNode(car.to) ? 2 : ROAD_TIERS[toTile.mainRoadTier ?? 'small'].speedFactor;
+      car.progress += secondsElapsed * car.speed * speedMultiplier(gameSpeed) * roadSpeed;
+      if (progressBefore <= STOP_LINE_PROGRESS && car.progress > STOP_LINE_PROGRESS && this.isRedLight(car.from, car.to)) car.progress = STOP_LINE_PROGRESS;
+
+      if (car.progress >= 1) {
+        if (!roads.isDrivable(car.to)) {
+          // The road went away under the car: put it back on any street.
+          const anyStreet = map.findIndices((tile) => tile.isRoad)[0];
+          if (anyStreet === undefined) continue;
+          car.from = car.to = anyStreet;
+        }
+        const options = roads.neighbours(car.to);
+        const forward = options.filter((node) => node !== car.from);
+        const choices = forward.length ? forward : options;
+        if (!choices.length) continue;
+        car.from = car.to;
+        car.to = pickOne(this.random, choices);
+        car.progress = 0;
+      }
+      this.placeStreetCar(car);
+    }
+  }
+
+  private placeStreetCar(car: StreetCar): void {
+    const map = this.model.map;
+    const fromIndex = tileIndexOfNode(car.from);
+    const toIndex = tileIndexOfNode(car.to);
+    const fromTile = map.tile(fromIndex);
+    const toTile = map.tile(toIndex);
+    const ramp = (isElevatedNode(car.from) ? fromTile.ramp : null) ?? (isElevatedNode(car.to) ? toTile.ramp : null);
+
+    if (ramp) {
+      // On a ramp the car follows the ramp's curve and slope, in one of its lanes.
+      const along = (index: number) => (ramp.axis === 'x' ? columnOf(index) : rowOf(index));
+      const position = along(fromIndex) + (along(toIndex) - along(fromIndex)) * car.progress;
+      const distance = (position - (ramp.startAlong - 0.5 * ramp.direction)) * ramp.direction;
+      const here = rampPoint(ramp, distance);
+      const travelSign = Math.sign(along(toIndex) - along(fromIndex)) || 1;
+      const ahead = rampPoint(ramp, distance + 0.05 * travelSign * ramp.direction);
+      const length = Math.hypot(ahead.x - here.x, ahead.z - here.z) || 1;
+      const headingX = (ahead.x - here.x) / length;
+      const headingZ = (ahead.z - here.z) / length;
+      if (car.rampLane === 0) car.rampLane = this.random.next() < 0.5 ? -1 : 1;
+      const laneShift = car.rampLane * (rampWidth(Math.max(0, Math.min(RAMP_BLOCKS, distance)), ramp) - RAMP_LANE_WIDTH) / 2;
+      car.mesh.position.set(here.x - headingZ * laneShift, here.y + 0.06, here.z + headingX * laneShift);
+      car.mesh.rotation.y = Math.atan2(-headingZ, headingX);
+      return;
+    }
+
+    const startX = worldX(fromIndex);
+    const startZ = worldZ(fromIndex);
+    const deltaX = worldX(toIndex) - startX;
+    const deltaZ = worldZ(toIndex) - startZ;
+    const startHeight = RoadNetwork.nodeHeight(car.from, fromTile);
+    const endHeight = RoadNetwork.nodeHeight(car.to, toTile);
+    // On a narrowed deck lane the car shifts in towards the barrier.
+    const deckShift = (node: number): [number, number] => {
+      if (!isElevatedNode(node)) return [0, 0];
+      const deck = map.tile(tileIndexOfNode(node)).deck;
+      if (!deck || deck.droppedForExit === null || deck.lane === 1) return [0, 0];
+      const shift = deck.lane === 0 ? 0.25 : -0.25;
+      return deck.axis === 'x' ? [0, shift] : [shift, 0];
+    };
+    const [fromShiftX, fromShiftZ] = deckShift(car.from);
+    const [toShiftX, toShiftZ] = deckShift(car.to);
+    const keepRight = fromShiftX || fromShiftZ || toShiftX || toShiftZ ? 0 : KEEP_RIGHT;
+    car.mesh.position.set(
+      startX + deltaX * car.progress - deltaZ * keepRight + fromShiftX + (toShiftX - fromShiftX) * car.progress,
+      0.06 + startHeight + (endHeight - startHeight) * car.progress,
+      startZ + deltaZ * car.progress + deltaX * keepRight + fromShiftZ + (toShiftZ - fromShiftZ) * car.progress,
+    );
+    car.mesh.rotation.y = Math.atan2(-deltaZ, deltaX);
+  }
+
+  /* ---------- freeway traffic ---------- */
+
+  /** One car per 8 built samples on each route (up to 24); new or out-of-range cars are re-seeded. */
+  syncFreewayCars(): void {
+    const wanted: FreewayRoute[] = [];
+    for (const route of this.model.freeways.allRoutes) {
+      const carCount = Math.min(24, Math.floor(route.builtSamples / 8));
+      for (let carNumber = 0; carNumber < carCount; carNumber++) wanted.push(route);
+    }
+    while (this.freewayCars.length > wanted.length) {
+      const car = this.freewayCars.pop();
+      if (car) this.scene.remove(car.mesh);
+    }
+    wanted.forEach((route, carNumber) => {
+      let car = this.freewayCars[carNumber];
+      if (!car) {
+        const material = this.materials.carBodies[carNumber % this.materials.carBodies.length] ?? this.materials.pole;
+        car = { mesh: this.newCarMesh(material), route, mode: 'main', position: 0, direction: 1, lane: 0, speed: 1, exit: null, path: [], rampProgress: 0 };
+        this.freewayCars[carNumber] = car;
+      }
+      if (car.route !== route || car.position > route.builtSamples) {
+        Object.assign(car, {
+          route, mode: 'main', exit: null, path: [],
+          position: this.random.next() * route.builtSamples,
+          direction: this.random.next() < 0.5 ? 1 : -1,
+          lane: Math.floor(this.random.next() * 3),
+          speed: 0.8 + this.random.next() * 0.6,
+        });
+      }
+    });
+  }
+
+  private moveFreewayCars(secondsElapsed: number, gameSpeed: number): void {
+    for (const car of this.freewayCars) {
+      const built = car.route.builtSamples;
+      car.mesh.visible = built >= 1;
+      if (built < 1) continue;
+      const distance = secondsElapsed * car.speed * speedMultiplier(gameSpeed) * 2;
+      if (car.mode === 'ramp') this.moveAlongRamp(car, distance);
+      else this.moveAlongDeck(car, distance);
+    }
+  }
+
+  private moveAlongRamp(car: FreewayCar, distance: number): void {
+    const exit = car.exit;
+    if (!exit) { car.mode = 'main'; return; }
+    const path = car.path;
+    const waitingAtRed = exit.kind === 'off' && path === exit.path && car.rampProgress >= 0.9 && !this.model.signals.isGreen(exit.signalAxis);
+    if (!waitingAtRed) car.rampProgress += distance / Math.max(1, path.length - 1) * 2;
+    if (exit.kind === 'off' && path === exit.path && car.rampProgress > 0.9 && !this.model.signals.isGreen(exit.signalAxis)) car.rampProgress = Math.min(car.rampProgress, 0.93);
+
+    const position = Math.min(path.length - 1.001, car.rampProgress * (path.length - 1));
+    const segment = Math.floor(position);
+    const blend = position - segment;
+    const from = path[segment];
+    const to = path[segment + 1];
+    if (from && to) {
+      car.mesh.position.set(from.x + (to.x - from.x) * blend, from.y + (to.y - from.y) * blend, from.z + (to.z - from.z) * blend);
+      car.mesh.rotation.y = Math.atan2(-(to.z - from.z), to.x - from.x);
+    }
+    if (car.rampProgress < 1) return;
+
+    if (exit.kind === 'off') {
+      // Down at the street: this car carries on in the city's traffic, and another joins the freeway from an on-ramp.
+      if (exit.footIndex >= 0 && this.model.map.tile(exit.footIndex).isRoad) {
+        this.streetCars.push({ mesh: this.newCarMesh(car.mesh.material as THREE.Material), from: exit.footIndex, to: exit.footIndex, progress: 1, speed: car.speed, rampLane: 0 });
+      }
+      const onRamps = car.route.exits.filter((candidate) => candidate.kind === 'on' && candidate.path.length > 1);
+      if (onRamps.length) {
+        const onRamp = pickOne(this.random, onRamps);
+        Object.assign(car, { exit: onRamp, path: onRamp.path.slice().reverse(), rampProgress: 0 });
+      } else {
+        Object.assign(car, { mode: 'main', exit: null, position: this.random.next() * car.route.builtSamples, lane: 1 });
+      }
+    } else {
+      Object.assign(car, { mode: 'main', position: exit.farSample, lane: 2, direction: exit.side, exit: null });
+    }
+  }
+
+  private moveAlongDeck(car: FreewayCar, distance: number): void {
+    const route = car.route;
+    const built = route.builtSamples;
+    const positionBefore = car.position;
+    car.position += distance * 2 * car.direction;
+    if (car.position >= built) { car.position = built; car.direction = -1; }
+    if (car.position <= 0) { car.position = 0; car.direction = 1; }
+
+    for (const exit of route.exits) {
+      if (exit.side !== car.direction || exit.path.length < 2) continue;
+      const passedTheRamp = (positionBefore - exit.farSample) * (car.position - exit.farSample) <= 0 && positionBefore !== car.position;
+      if (exit.kind === 'off' && car.lane === 2 && passedTheRamp && this.random.next() < 0.6) {
+        Object.assign(car, { mode: 'ramp', exit, path: exit.path, rampProgress: 0 });
+        return;
+      }
+      // The exit lane ends where its ramp leaves: cars still in it merge left.
+      const inDroppedStretch = car.position >= exit.dropFrom && car.position <= exit.dropTo;
+      if (car.lane === 2 && car.position * car.direction > Math.min(exit.dropFrom, exit.dropTo) * car.direction - 1 && inDroppedStretch) car.lane = 1;
+    }
+
+    const sampleNumber = Math.min(built - 1, Math.floor(car.position));
+    const blend = car.position - sampleNumber;
+    const here = route.frame(sampleNumber);
+    const next = route.frame(sampleNumber + 1);
+    const column = here.column + (next.column - here.column) * blend;
+    const row = here.row + (next.row - here.row) * blend;
+    const normalColumn = here.normalColumn + (next.normalColumn - here.normalColumn) * blend;
+    const normalRow = here.normalRow + (next.normalRow - here.normalRow) * blend;
+    const offset = car.direction * (0.25 + 0.5 * car.lane);
+    car.mesh.position.set(column + normalColumn * offset - HALF_GRID, DECK_HEIGHT + 0.06, row + normalRow * offset - HALF_GRID);
+    car.mesh.rotation.y = Math.atan2(-here.tangentRow * car.direction, here.tangentColumn * car.direction);
+  }
+
+  update(secondsElapsed: number, gameSpeed: number): void {
+    this.moveStreetCars(secondsElapsed, gameSpeed);
+    this.moveFreewayCars(secondsElapsed, gameSpeed);
+  }
+}

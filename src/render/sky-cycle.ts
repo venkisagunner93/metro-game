@@ -56,5 +56,8 @@ export class SkyCycle {
 
     materials.litWindow.emissiveIntensity = sky.windowGlow;
     materials.lampHead.emissiveIntensity = sky.lampGlow;
+    materials.lampPool.opacity = sky.lampPoolOpacity;
+    materials.lampPool.visible = sky.lampPoolsVisible;
+    for (const carBody of materials.carBodies) carBody.emissiveIntensity = sky.headlightGlow;
   }
 }

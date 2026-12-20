@@ -1,28 +1,42 @@
-/* Entry point for the main game screen: builds the 3D scene, wires the panels to it,
-   and runs the frame loop. */
+/* Entry point for the main game screen: builds the model, the 3D scene and every panel,
+   wires them together, and runs the frame loop. */
 
-import { CameraRig } from './engine/camera-rig';
-import { isCameraKey } from './engine/camera-model';
-import { SkyCycle } from './engine/sky-cycle';
-import { createWorldScene, type WorldScene } from './engine/world-scene';
+import { FreewayPlanBook } from './game/freeway-plan-book';
+import { GameSession } from './game/game-session';
+import { SimulationClock, streetCarsFor } from './game/simulation-clock';
+import { installTestHandle } from './game/test-handle';
+import { ToolController } from './game/tool-controller';
+import { CityModel } from './model/city-model';
+import { SystemRandom } from './model/random';
+import { CameraRig } from './render/camera-rig';
+import { isCameraKey } from './render/camera-model';
+import { CityRenderer } from './render/city-renderer';
+import { MapPointer } from './render/map-pointer';
+import { SkyCycle } from './render/sky-cycle';
+import { createWorldScene, type WorldScene } from './render/world-scene';
+import { AlertsPanel } from './ui/alerts-panel';
 import { CameraPanel, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR } from './ui/camera-panel';
 import { isTypingTarget, requireElement } from './ui/dom';
-import { SPEED_OPTIONS, STARTING_SPEED, type GameSpeed } from './ui/game-speed';
-import { PillButtonGroup } from './ui/pill-buttons';
-import { STARTING_OPTIONS, STARTING_TOOL } from './ui/tool-catalog';
+import { FreewayPlannerPanel } from './ui/freeway-planner-panel';
+import { SelectionPanel } from './ui/selection-panel';
+import { StatusBar } from './ui/status-bar';
 import { ToolRail } from './ui/tool-rail';
 
 /** Frames longer than this (a background tab, a breakpoint) are capped so nothing jumps. */
 const LONGEST_FRAME_SECONDS = 0.05;
-
-/** The calendar arrives with the simulation; until then the date stays on the design's first day. */
-const STARTING_DATE = 'Mar 1, Year 1';
+/** While idle, frames are this far apart, so the cap is looser. */
+const LONGEST_IDLE_FRAME_SECONDS = 0.15;
+/** With nothing happening, redraw this often instead of every display frame. */
+const IDLE_FRAME_INTERVAL_MS = 100;
+/** Input keeps the game at full frame rate for this long afterwards. */
+const ACTIVE_AFTER_INPUT_MS = 1000;
+/** Street cars on screen before the simulation has run. */
+const STARTING_STREET_CARS = 14;
 
 function startGame(): void {
   const stage = requireElement('map-stage', HTMLElement);
   const canvas = requireElement('map-canvas', HTMLCanvasElement);
   const loadingMessage = requireElement('loading-message', HTMLElement);
-  const gameDate = requireElement('game-date', HTMLElement);
 
   let world: WorldScene;
   try {
@@ -32,59 +46,103 @@ function startGame(): void {
     loadingMessage.textContent = 'The 3D engine could not start on this device.';
     return;
   }
-  loadingMessage.hidden = true;
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const random = new SystemRandom();
+
+  // Model: the simulated city.
+  const model = new CityModel(random);
+  model.newCity();
+
+  // Rendering: draws the model.
+  const renderer = new CityRenderer(world, model, random, reducedMotion);
+  renderer.sync();
+  renderer.syncTraffic(STARTING_STREET_CARS);
   const skyCycle = new SkyCycle(world, stage, reducedMotion);
   const cameraRig = new CameraRig(world);
+  loadingMessage.hidden = true;
+
+  // Game: the player's tools and the clock.
+  const session = new GameSession();
+  const toolController = new ToolController(model, session, renderer.overlays);
+  const mapPointer = new MapPointer(canvas, world.camera, toolController);
+  const planBook = new FreewayPlanBook(model, renderer, session);
+  const clock = new SimulationClock(model, session, () => {
+    renderer.syncTraffic(streetCarsFor(model.simulation.statistics().population));
+    planBook.refreshOverlay();
+  });
+
+  // Panels.
   const cameraPanel = new CameraPanel(cameraRig, skyCycle);
-
-  let gameSpeed: GameSpeed = STARTING_SPEED;
-  new PillButtonGroup<GameSpeed>(requireElement('speed-buttons', HTMLElement), SPEED_OPTIONS, gameSpeed, (speed) => { gameSpeed = speed; });
-
-  new ToolRail(
+  const planner = new FreewayPlannerPanel(stage, model, planBook, session, () => { toolController.cancelDrawing(); });
+  const toolRail = new ToolRail(
     requireElement('tool-rail-buttons', HTMLElement),
-    {
-      dot: requireElement('tool-chip-dot', HTMLElement),
-      title: requireElement('tool-chip-title', HTMLElement),
-      hint: requireElement('tool-chip-hint', HTMLElement),
-    },
-    STARTING_TOOL,
-    STARTING_OPTIONS,
-    () => { /* tools act on the map once the city exists */ },
+    { dot: requireElement('tool-chip-dot', HTMLElement), title: requireElement('tool-chip-title', HTMLElement), hint: requireElement('tool-chip-hint', HTMLElement) },
+    session,
+    model.treasury,
+    () => { planner.open(); },
   );
+  new StatusBar(model, session, () => skyCycle.clockTime);
+  new AlertsPanel(requireElement('alerts', HTMLElement), model, session);
+  new SelectionPanel(requireElement('selection-panels', HTMLElement), model, session);
 
-  // Nothing to regenerate until the city generator exists.
-  requireElement('new-city-button', HTMLButtonElement).disabled = true;
+  requireElement('new-city-button', HTMLButtonElement).addEventListener('click', () => {
+    toolController.cancelDrawing();
+    model.newCity();
+    session.clearSelection();
+    renderer.sync();
+    renderer.syncTraffic(STARTING_STREET_CARS);
+    planBook.refreshOverlay();
+  });
 
   const fitToStage = () => { world.resizeToFit(stage.clientWidth, stage.clientHeight); };
   new ResizeObserver(fitToStage).observe(stage);
   fitToStage();
 
-  wireKeyboard(stage, cameraRig);
+  // End-to-end tests read the game through this handle; it exists in development builds only.
+  if (import.meta.env.DEV) installTestHandle(model, session, world.camera, canvas);
 
+  wireKeyboard(stage, cameraRig, () => {
+    toolRail.closeMenus();
+    toolController.cancelDrawing();
+  });
+
+  // Track input so an idle game can drop to a low frame rate.
+  let lastInputTime = performance.now();
+  const markInput = () => { lastInputTime = performance.now(); };
+  for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const) stage.addEventListener(type, markInput, { passive: true });
+  world.controls.addEventListener('change', markInput);
+  session.subscribe(markInput);
+
+  clock.start();
   let previousFrameTime = performance.now();
-  let shownClock = '';
   const drawFrame = (frameTime: number) => {
-    const secondsElapsed = Math.min(LONGEST_FRAME_SECONDS, (frameTime - previousFrameTime) / 1000);
+    requestAnimationFrame(drawFrame);
+    // The planner covers the whole map: nothing behind it needs drawing.
+    if (planner.isOpen) { previousFrameTime = frameTime; return; }
+    const isActive = session.speed > 0 || renderer.isAnimating || frameTime - lastInputTime < ACTIVE_AFTER_INPUT_MS;
+    if (!isActive && frameTime - previousFrameTime < IDLE_FRAME_INTERVAL_MS) return;
+    const longestFrame = isActive ? LONGEST_FRAME_SECONDS : LONGEST_IDLE_FRAME_SECONDS;
+    const secondsElapsed = Math.min(longestFrame, (frameTime - previousFrameTime) / 1000);
     previousFrameTime = frameTime;
-
-    skyCycle.update(secondsElapsed, gameSpeed > 0);
+    skyCycle.update(secondsElapsed, session.speed > 0);
     cameraRig.update(secondsElapsed);
+    renderer.sync();
+    renderer.update(secondsElapsed, session.speed);
     world.render();
     cameraPanel.showCompass(cameraRig.compassDegrees);
-
-    if (skyCycle.clockTime !== shownClock) {
-      shownClock = skyCycle.clockTime;
-      gameDate.textContent = `${STARTING_DATE}, ${shownClock}`;
-    }
-    requestAnimationFrame(drawFrame);
   };
   requestAnimationFrame(drawFrame);
+
+  window.addEventListener('pagehide', () => {
+    clock.stop();
+    mapPointer.dispose();
+    world.dispose();
+  });
 }
 
-/** Keys work while the map has focus: WASD/arrows move, Q/E turn, +/- zoom. */
-function wireKeyboard(stage: HTMLElement, cameraRig: CameraRig): void {
+/** Keys work while the map has focus: WASD/arrows move, Q/E turn, +/- zoom, Escape cancels. */
+function wireKeyboard(stage: HTMLElement, cameraRig: CameraRig, onEscape: () => void): void {
   const handleKey = (event: KeyboardEvent, isDown: boolean) => {
     if (isTypingTarget(event.target)) return;
     const key = event.key.toLowerCase();
@@ -95,6 +153,8 @@ function wireKeyboard(stage: HTMLElement, cameraRig: CameraRig): void {
       cameraRig.zoom(ZOOM_IN_FACTOR);
     } else if (isDown && (key === '-' || key === '_')) {
       cameraRig.zoom(ZOOM_OUT_FACTOR);
+    } else if (isDown && key === 'escape') {
+      onEscape();
     }
   };
   stage.addEventListener('keydown', (event) => { handleKey(event, true); });
@@ -102,7 +162,9 @@ function wireKeyboard(stage: HTMLElement, cameraRig: CameraRig): void {
   // Key-ups are missed while focus is elsewhere, so let go of everything on blur.
   stage.addEventListener('blur', () => { cameraRig.releaseAllKeys(); });
   // Clicking the map gives it focus, so the keys work straight away.
-  stage.addEventListener('pointerdown', () => { stage.focus({ preventScroll: true }); });
+  stage.addEventListener('pointerdown', (event) => {
+    if (event.target instanceof HTMLCanvasElement) stage.focus({ preventScroll: true });
+  });
 }
 
 startGame();

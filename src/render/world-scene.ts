@@ -14,6 +14,9 @@ import { CAMERA_START_POSITION, GRID_SIZE, HALF_GRID, SKY_DAY_COLOR } from '../c
 export const LEGACY_LIGHT_SCALE = Math.PI;
 THREE.ColorManagement.enabled = false;
 
+/** Rendering resolution never exceeds 1.5 device pixels per CSS pixel, to spare weaker graphics. */
+export const MAXIMUM_PIXEL_RATIO = 1.5;
+
 export interface MaterialLibrary {
   /** A matte material in this colour; the same colour and options always return the same material. */
   solid(colorHex: number, options?: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial;
@@ -21,7 +24,14 @@ export interface MaterialLibrary {
   litWindow: THREE.MeshStandardMaterial;
   /** Street-lamp heads; they glow after dusk. */
   lampHead: THREE.MeshStandardMaterial;
+  /** Pools of lamplight on the ground: additive, faded in after dusk. */
+  lampPool: THREE.MeshBasicMaterial;
   pole: THREE.MeshStandardMaterial;
+  /** Signal lenses facing traffic along x and along z; recoloured as the signals cycle. */
+  signalAlongX: THREE.MeshStandardMaterial;
+  signalAlongZ: THREE.MeshStandardMaterial;
+  /** Car paints; their faint glow stands in for headlights at night. */
+  carBodies: readonly THREE.MeshStandardMaterial[];
 }
 
 /** Unit-sized shapes that every mesh scales into place. */
@@ -54,7 +64,8 @@ export interface WorldScene {
 
 export function createWorldScene(canvas: HTMLCanvasElement): WorldScene {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  // 1.5× is sharp on high-density screens at about half the pixels of 2×.
+  renderer.setPixelRatio(Math.min(MAXIMUM_PIXEL_RATIO, window.devicePixelRatio || 1));
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.shadowMap.enabled = true;
   // Soft-edged shadows. (r186 folded the old PCFSoftShadowMap into PCFShadowMap.)
@@ -131,7 +142,11 @@ function createMaterialLibrary(): MaterialLibrary {
     solid,
     litWindow: new THREE.MeshStandardMaterial({ color: 0x2e3b4d, emissive: 0xffd27a, emissiveIntensity: 0, roughness: 0.3, metalness: 0.4 }),
     lampHead: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff1c4, emissiveIntensity: 0 }),
+    lampPool: new THREE.MeshBasicMaterial({ color: 0xffd9a0, vertexColors: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
     pole: solid(0x3a3f47),
+    signalAlongX: new THREE.MeshStandardMaterial({ color: 0x5cd68a, emissive: 0x5cd68a, emissiveIntensity: 0.9 }),
+    signalAlongZ: new THREE.MeshStandardMaterial({ color: 0xf2545b, emissive: 0xf2545b, emissiveIntensity: 0.9 }),
+    carBodies: [0xd8453b, 0xf2f2f2, 0x2f6fd0, 0x2b2f36, 0xf2c14e].map((color) => new THREE.MeshStandardMaterial({ color, emissive: 0xfff2c8, emissiveIntensity: 0, roughness: 0.4 })),
   };
 }
 

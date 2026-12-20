@@ -37,21 +37,59 @@ Everything below runs in the container's terminal.
 | `npm run check` | All three of the above; must pass before every commit |
 | `npm run build` | Production build into `dist/` |
 
+## End-to-end tests
+
+Browser tests drive the real game (drawing roads, zoning, selecting, the freeway planner) in
+Chromium, using the official Playwright image. From the project folder on the host:
+
+```sh
+docker run --rm --ipc=host -v "$PWD":/workspaces/metro-game \
+  -v metro-game-node-modules:/workspaces/metro-game/node_modules \
+  -w /workspaces/metro-game mcr.microsoft.com/playwright:v1.66.1-noble npx playwright test
+```
+
+The image tag must match the `@playwright/test` version in `package.json`.
+
 ## Code layout
 
 ```
 src/
-  config.ts          numbers the whole game shares (grid size, camera start)
-  main.ts            entry point: builds the scene, wires the panels, runs the frame loop
-  engine/            the 3D world
-    *-model.ts       pure logic with no Three.js or DOM, unit tested beside it (*.test.ts)
-    *.ts             thin classes that apply the models to Three.js objects
-  ui/                DOM panels: tool rail, camera panel, toggle buttons
+  config.ts          numbers the whole game shares (grid size, city origin, camera start)
+  main.ts            composition root: builds model, renderer, game and panels, runs the frame loop
+  model/             the simulated city: plain TypeScript, no Three.js or DOM, unit tested
+    city-model.ts      wires the model together; "new city"
+    city-map.ts        owns every block and records what changed
+    tile.ts, lot.ts    a block, and a building's plot
+    city-generator.ts  lays out the starting city
+    city-editor.ts     what the tools do: zoning, parks, services, bulldozing, road drawing
+    lot-planner.ts     forms, grows and clears lots
+    city-simulation.ts daily demand, growth, occupancy, calendar, monthly taxes
+    road-network.ts    signals, median gaps and the graph cars drive on
+    exit-planner.ts    exits from the straight freeway
+    freeway-network.ts planned freeways: construction, claimed ground, automatic exits
+    freeway-draft.ts   the planner's sketching rules
+  render/            Three.js: draws the model, never changes it
+    city-renderer.ts   front door: applies model changes, runs per-frame animation
+    chunk-batcher.ts   merges static scenery per 8 x 8-block area (about 760 draw calls in all)
+    *-decorator.ts, building-factory.ts, freeway-renderer.ts   one kind of visual each
+    traffic-renderer.ts, smoke-renderer.ts, map-overlays.ts    moving things and feedback
+  game/              the player's side: session state, tool controller, clock, freeway plans
+  ui/                DOM panels: tool rail, status bar, alerts, selection, planner, camera
+e2e/                 Playwright browser tests
 styles/game.css      the design's colours and layout
 ```
 
-Rule of thumb: anything that can be computed without a renderer or a DOM lives in a `*-model.ts`
-or catalogue module and gets tests. Rendering and DOM code stays thin.
+Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing.
+Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
+
+## Performance
+
+The game is built to run on ordinary laptops with built-in graphics:
+
+- Static scenery is merged per map area, so the starting city draws in about 760 calls instead of 6,700.
+- When the game is paused and nothing moves, it redraws 10 times a second instead of 60.
+- While the freeway planner covers the map, the 3D view isn't drawn at all.
+- Rendering resolution is capped at 1.5x on high-density screens.
 
 ### Three.js version note
 

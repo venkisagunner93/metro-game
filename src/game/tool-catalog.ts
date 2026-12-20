@@ -1,6 +1,8 @@
 /* The build tools on the left rail: names, icons, options and hints, from the design.
    Pure data plus the chip text derived from it, so it can be tested without a DOM. */
 
+import type { DrawSummary } from './game-session';
+
 export type ToolId = 'look' | 'select' | 'road' | 'zone' | 'service' | 'park' | 'bulldoze' | 'laws';
 
 export interface ToolOption {
@@ -96,13 +98,31 @@ export function chosenOption(toolId: ToolId, chosenOptions: ChosenOptions): Tool
   return toolById(toolId).options.find((option) => option.id === chosenId);
 }
 
-/** What the chip in the map's top-left corner says about the active tool. */
-export function toolChip(toolId: ToolId, chosenOptions: ChosenOptions): { title: string; dotColor: string; hint: string } {
+/**
+ * What the chip in the map's top-left corner says about the active tool. While a road or exit is
+ * being drawn, the hint becomes a running summary of what would be built.
+ */
+export function toolChip(
+  toolId: ToolId,
+  chosenOptions: ChosenOptions,
+  draw: DrawSummary | null = null,
+  balance = Infinity,
+): { title: string; dotColor: string; hint: string } {
   const tool = toolById(toolId);
   const option = chosenOption(toolId, chosenOptions);
   return {
     title: option ? `${tool.name}: ${option.label}` : tool.name,
     dotColor: option ? option.dotColor : PLAIN_TOOL_DOT,
-    hint: tool.hint,
+    hint: draw ? drawHint(draw, balance) : tool.hint,
   };
+}
+
+function drawHint(draw: DrawSummary, balance: number): string {
+  const shortOfMoney = draw.cost > balance ? ', not enough money' : '';
+  if (draw.kind === 'exit') return draw.error || `Exit, 4 ramps, $1.2M${shortOfMoney}`;
+  const built = draw.buildCount
+    ? `${String(draw.buildCount)} ${draw.buildCount === 1 ? 'block' : 'blocks'}, $${draw.cost.toFixed(1)}M`
+    : 'Nothing new to build';
+  const blocked = draw.blockedCount ? `, ${String(draw.blockedCount)} blocked` : '';
+  return built + blocked + shortOfMoney;
 }
