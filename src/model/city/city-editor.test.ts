@@ -189,6 +189,16 @@ describe('laying roads stretch by stretch', () => {
     expect([...city.map.paths.all()][0]?.points.length).toBe(4);
   });
 
+  it('ends a stretch that stops short of another road on that road\'s centre line', () => {
+    expect(city.editor.buildRoad(city.editor.planRoad(indexAt(10, 60), indexAt(30, 60), 'small'))).toBeNull();
+    // A diagonal heading for the road, a block short of it: it joins the road's centre line.
+    const short = city.editor.planStretch([14.5, 54.5], [19.4, 59.2], 'small');
+    expect(short?.end).toEqual([20.5, 60.5]);
+    // Straight towards it from the side, a block short: the stretch reaches it.
+    const straight = city.editor.planStretch([25.5, 55.5], [25.5, 59.6], 'small');
+    expect(straight?.end).toEqual([25.5, 60.5]);
+  });
+
   it.each(['small', 'medium', 'large'] as const)('curves a %s through every turn of a chain: straight, 45°, straight, 90°', (tier) => {
     let from = CityEditor.snapToCentreLine([20.5, 40.5], tier);
     for (const [columnStep, rowStep] of [[6, 0], [5, -5], [6, 0], [0, 6]] as const) {

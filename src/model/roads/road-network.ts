@@ -13,6 +13,10 @@ import { junctionShapeAt, type JunctionShape, type RoadLookup } from './road-sha
 
 export const ELEVATED_NODE_OFFSET = TILE_COUNT;
 
+/** How many blocks either way gridCutAt looks for roads off the grid, and follows the grid road. */
+const CUT_SEARCH = 3;
+const CUT_RUN_LIMIT = 64;
+
 export function isElevatedNode(node: number): boolean {
   return node >= ELEVATED_NODE_OFFSET;
 }
@@ -56,6 +60,86 @@ export class RoadNetwork {
     if (!tile.roadAxes.x && !tile.roadAxes.z) return undefined;
     const axis = tile.roadAxes.x ? 'x' : 'z';
     return this.map.paths.at(index).find((path) => path.centreBlocks.includes(index) && path.crossesGridRoadAt(index, axis));
+  }
+
+  /**
+   * Where a grid road runs into a road off the grid at an angle and ends there (a T), it stops at
+   * that road's centre line, so no square end pokes out past it: the part of this block the grid
+   * road keeps, from and to, in blocks along its axis. Null for a block that isn't cut.
+   */
+  gridCutAt(index: number): { axis: Axis; from: number; to: number } | null {
+    const tile = this.map.tile(index);
+    if (!tile.isRoad || tile.isJunction) return null;
+    const axis: Axis | null = tile.roadAxes.x ? 'x' : tile.roadAxes.z ? 'z' : null;
+    const road = axis ? tile.roadAxes[axis] : undefined;
+    if (!axis || !road || road.tier === 'highway') return null;
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const along = axis === 'x' ? column : row;
+    const across = (axis === 'x' ? row : column) + 0.5;
+    const tileAlong = (position: number) => (axis === 'x' ? this.map.tileAt(position, row) : this.map.tileAt(column, position));
+    const sameRoad = (position: number) => {
+      const lane = tileAlong(position)?.roadAxes[axis];
+      return lane !== undefined && lane.tier === road.tier && lane.lane === road.lane;
+    };
+    // The paths near this block, and the run of this road's blocks along its axis.
+    const paths = new Map<number, RoadPath>();
+    for (let step = -CUT_SEARCH; step <= CUT_SEARCH; step++) {
+      const position = along + step;
+      const nearIndex = axis === 'x' ? indexAt(position, row) : indexAt(column, position);
+      if (tileAlong(position)) for (const path of this.map.paths.at(nearIndex)) paths.set(path.id, path);
+    }
+    if (paths.size === 0) return null;
+    let first = along;
+    while (along - first < CUT_RUN_LIMIT && sameRoad(first - 1)) first--;
+    let last = along + 1;
+    while (last - along < CUT_RUN_LIMIT && sameRoad(last)) last++;
+    for (const path of paths.values()) {
+      if (!path.crossesGridRoadAt(index, axis)) continue;
+      // How far along the road the band reaches either side of the centre line, at 45°, plus a block.
+      const reach = (path.width / 2) * Math.SQRT2 + 1;
+      for (const meet of path.crossingsOfLine(axis, across)) {
+        // A block wholly on the road's side of the meeting isn't cut.
+        if (meet > first && meet <= last && last - meet <= reach && meet < along + 1) return { axis, from: along, to: Math.max(along, meet) };
+        if (meet >= first && meet < last && meet - first <= reach && meet > along) return { axis, from: Math.min(along + 1, meet), to: along + 1 };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Whether the grid road covers this point (in blocks): a grid road block, up to where it's cut
+   * (see gridCutAt). Freeways don't count.
+   */
+  gridRoadReaches(column: number, row: number): boolean {
+    const blockColumn = Math.floor(column);
+    const blockRow = Math.floor(row);
+    const tile = this.map.tileAt(blockColumn, blockRow);
+    if (!tile?.isRoad || (!tile.roadAxes.x && !tile.roadAxes.z) || tile.mainRoadTier === 'highway') return false;
+    const cut = this.gridCutAt(indexAt(blockColumn, blockRow));
+    if (!cut) return true;
+    const along = cut.axis === 'x' ? column : row;
+    return along >= cut.from - 1e-6 && along <= cut.to + 1e-6;
+  }
+
+  /** Whether a road off the grid covers this point (in blocks), allowing `margin` past its edges. */
+  pathCovers(column: number, row: number, margin = 0, except?: RoadPath): boolean {
+    const blockColumn = Math.floor(column);
+    const blockRow = Math.floor(row);
+    for (const [columnStep, rowStep] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      if (!isInsideGrid(blockColumn + columnStep, blockRow + rowStep)) continue;
+      const index = indexAt(blockColumn + columnStep, blockRow + rowStep);
+      if (this.map.paths.at(index).some((path) => path !== except && path.covers(column, row, margin))) return true;
+    }
+    return false;
+  }
+
+  /** A path running across the grid road at this block whose band reaches it (a crossing or T), if any. */
+  pathAcross(index: number): RoadPath | undefined {
+    const tile = this.map.tile(index);
+    const axis = tile.roadAxes.x ? 'x' : tile.roadAxes.z ? 'z' : null;
+    if (!axis) return undefined;
+    return this.map.paths.at(index).find((path) => path.crossesGridRoadAt(index, axis));
   }
 
   /** Ramps whose foot lands on this block or right beside it, in line with the ramp. */

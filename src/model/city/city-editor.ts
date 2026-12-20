@@ -24,6 +24,10 @@ export const BULLDOZE_COST = 0.2;
 /** A drag never touches more blocks than this. */
 export const MAXIMUM_DRAWN_BLOCKS = 320;
 /** Blocks of a grid road's end a 45° curve takes over, by road size (room for the curve's radius). */
+/** A stretch ending inside another road's band, or within this many steps of it, joins it at its centre line. */
+const JOIN_REACH = 1;
+/** Meetings closer than this to a stretch's start are the road it leaves, not one it joins. */
+const JOIN_MINIMUM = 0.75;
 const TAKEN_FOR_CURVE: Readonly<Record<DrawableRoadTier, number>> = { small: 2, medium: 3, large: 4 };
 
 /**
@@ -329,9 +333,13 @@ export class CityEditor {
   planStretch(from: readonly [number, number], toward: readonly [number, number], tier: DrawableRoadTier): { plan: RoadDrawPlan; end: [number, number] } | null {
     const continued = this.stretchFromRoadEnd(from, toward, tier);
     if (continued !== undefined) return continued;
-    const stroke = snappedStroke(from, toward);
-    if (!stroke) return null;
-    const [columnStep, rowStep] = stroke.direction;
+    const pointed = snappedStroke(from, toward);
+    if (!pointed) return null;
+    // Ending close to another road, the stretch joins it: its end moves onto that road's centre line.
+    const joinAt = this.joinOntoRoad(from, pointed.direction, pointed.steps);
+    const [columnStep, rowStep] = pointed.direction;
+    const diagonalStroke = columnStep !== 0 && rowStep !== 0;
+    const stroke = { direction: pointed.direction, steps: joinAt === null ? pointed.steps : diagonalStroke ? joinAt : this.stepsReaching(from, pointed.direction, joinAt, tier) };
     const end: [number, number] = [from[0] + columnStep * stroke.steps, from[1] + rowStep * stroke.steps];
     const blockAt = (column: number, row: number) => indexAt(Math.max(0, Math.min(this.map.size - 1, Math.floor(column))), Math.max(0, Math.min(this.map.size - 1, Math.floor(row))));
     if (columnStep !== 0 && rowStep !== 0) {
@@ -360,6 +368,69 @@ export class CityEditor {
     const startIndex = alongX ? blockAt(firstAlong, acrossBlock) : blockAt(acrossBlock, firstAlong);
     const endIndex = alongX ? blockAt(lastAlong, acrossBlock) : blockAt(acrossBlock, lastAlong);
     return RoadEditorLines.withActualEnd(this.planRoad(startIndex, endIndex, tier, ROAD_TIERS[tier].widthInBlocks === 2 ? -1 : 1, undefined, false), end);
+  }
+
+  /**
+   * Where a stroke from `from` along `direction`, meant to run `steps`, would meet another road's
+   * centre line, when it ends inside that road's band or within JOIN_REACH steps of it, measured in steps along the stroke (the nearest
+   * such meeting to the end), or null when it doesn't end near another road. Roads it runs along
+   * don't count, nor anything right at its start (where it leaves the road it came from).
+   */
+  private joinOntoRoad(from: readonly [number, number], direction: readonly [number, number], steps: number): number | null {
+    let best: number | null = null;
+    // `halfBand`: how far the other road's band reaches either side of its centre line, in steps along the stroke.
+    const consider = (meet: number, halfBand: number) => {
+      if (meet < JOIN_MINIMUM || Math.abs(meet - steps) > JOIN_REACH + halfBand) return;
+      if (best === null || Math.abs(meet - steps) < Math.abs(best - steps)) best = meet;
+    };
+    const seenPaths = new Set<number>();
+    for (let along = JOIN_MINIMUM; along <= steps + JOIN_REACH + 2; along += 0.1) {
+      const column = Math.floor(from[0] + direction[0] * along);
+      const row = Math.floor(from[1] + direction[1] * along);
+      const tile = this.map.tileAt(column, row);
+      if (!tile?.isRoad) continue;
+      // Grid roads: their centre line across the stroke.
+      for (const axis of ['x', 'z'] as const) {
+        const road = tile.roadAxes[axis];
+        const acrossStep = axis === 'x' ? direction[1] : direction[0];
+        if (!road || road.tier === 'highway' || acrossStep === 0) continue;
+        const laneOrigin = (axis === 'x' ? row : column) - road.lane;
+        const centre = laneOrigin + road.width / 2;
+        consider((centre - (axis === 'x' ? from[1] : from[0])) / acrossStep, road.width / 2);
+      }
+      // Roads off the grid: where the stroke's line crosses their centre line.
+      for (const path of this.map.paths.at(indexAt(column, row))) {
+        if (seenPaths.has(path.id)) continue;
+        seenPaths.add(path.id);
+        for (let sample = 0; sample < path.lastSample; sample++) {
+          const [startColumn, startRow] = path.samples[sample] ?? [0, 0];
+          const [endColumn, endRow] = path.samples[sample + 1] ?? [0, 0];
+          const segmentColumn = endColumn - startColumn;
+          const segmentRow = endRow - startRow;
+          const denominator = direction[0] * segmentRow - direction[1] * segmentColumn;
+          if (Math.abs(denominator) < 1e-9) continue;
+          const offsetColumn = startColumn - from[0];
+          const offsetRow = startRow - from[1];
+          const meet = (offsetColumn * segmentRow - offsetRow * segmentColumn) / denominator;
+          const onSegment = (offsetColumn * direction[1] - offsetRow * direction[0]) / denominator;
+          if (onSegment >= 0 && onSegment <= 1) consider(meet, (path.width / 2) * Math.SQRT2);
+        }
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Whole blocks for a straight grid stroke to reach a point `meet` steps along it: so its last
+   * block holds that point (for a road or boulevard, centred in blocks), or runs up to it (an avenue,
+   * between block corners).
+   */
+  private stepsReaching(from: readonly [number, number], direction: readonly [number, number], meet: number, tier: DrawableRoadTier): number {
+    if (ROAD_TIERS[tier].widthInBlocks % 2 === 0) return Math.max(1, Math.ceil(meet - 1e-6));
+    const alongX = direction[0] !== 0;
+    const start = alongX ? from[0] : from[1];
+    const step = alongX ? direction[0] : direction[1];
+    return Math.max(1, Math.abs(Math.floor(start + step * meet) - Math.floor(start)));
   }
 
   /**

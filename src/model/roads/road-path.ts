@@ -157,6 +157,25 @@ export class RoadPath {
   }
 
   /**
+   * Where the centre line crosses a line along `axis` (a grid road lane's centre line, at `across`
+   * on the other axis): the positions along `axis`, in blocks.
+   */
+  crossingsOfLine(axis: 'x' | 'z', across: number): number[] {
+    const found: number[] = [];
+    for (let sample = 0; sample < this.lastSample; sample++) {
+      const [fromColumn, fromRow] = this.samples[sample] ?? [0, 0];
+      const [toColumn, toRow] = this.samples[sample + 1] ?? [0, 0];
+      const [fromAcross, toAcross, fromAlong, toAlong] = axis === 'x'
+        ? [fromRow, toRow, fromColumn, toColumn]
+        : [fromColumn, toColumn, fromRow, toRow];
+      if (fromAcross === toAcross || (fromAcross - across) * (toAcross - across) > 0) continue;
+      const along = fromAlong + (toAlong - fromAlong) * (across - fromAcross) / (toAcross - fromAcross);
+      if (found.every((other) => Math.abs(other - along) > 1e-6)) found.push(along);
+    }
+    return found;
+  }
+
+  /**
    * Whether the path runs across a grid road along `axis` at block `index`, rather than along it:
    * only then is it a crossing (a path carrying on in a grid road's direction just continues it).
    */

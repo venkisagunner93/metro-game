@@ -59,7 +59,8 @@ export class CityRenderer {
       freeways: this.freeways,
       addTree,
       isRoadBend: (index) => model.map.tile(index).isJunction && model.roads.junctionShapeAt(index)?.bend != null,
-      roadPaths: new RoadPathRenderer(model.map, materials),
+      isRoadCut: (index) => model.map.tile(index).isRoad && model.roads.gridCutAt(index) !== null,
+      roadPaths: new RoadPathRenderer(model.map, model.roads, materials),
     }, reducedMotion);
     this.traffic = new TrafficRenderer(scene, model, materials, geometries, random);
     this.smoke = new SmokeRenderer(scene, random);

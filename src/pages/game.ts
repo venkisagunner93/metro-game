@@ -148,9 +148,11 @@ async function startGame(): Promise<void> {
     if (window.metroTest) applyCameraViewFromAddress(window.metroTest, new URLSearchParams(window.location.search));
   }
 
+  // Escape first finishes whatever is being drawn; pressed again, it puts the tool down.
   wireKeyboard(stage, cameraRig, () => {
     toolRail.closeMenus();
-    toolController.cancelDrawing();
+    if (toolController.isDrawing) toolController.cancelDrawing();
+    else if (session.tool !== 'select' && session.tool !== 'look') session.selectTool('select');
   });
 
   // Track input so an idle game can drop to a low frame rate.
@@ -211,7 +213,7 @@ function saveBeforeFollowingLinks(saveGame: SaveGame): void {
   });
 }
 
-/** Keys work while the map has focus: WASD/arrows move, Q/E turn, +/- zoom, Escape cancels. */
+/** Keys work while the map has focus: WASD/arrows move, Q/E turn, +/- zoom. Escape works anywhere. */
 function wireKeyboard(stage: HTMLElement, cameraRig: CameraRig, onEscape: () => void): void {
   const handleKey = (event: KeyboardEvent, isDown: boolean) => {
     if (isTypingTarget(event.target)) return;
@@ -223,11 +225,13 @@ function wireKeyboard(stage: HTMLElement, cameraRig: CameraRig, onEscape: () => 
       cameraRig.zoom(ZOOM_IN_FACTOR);
     } else if (isDown && (key === '-' || key === '_')) {
       cameraRig.zoom(ZOOM_OUT_FACTOR);
-    } else if (isDown && key === 'escape') {
-      onEscape();
     }
   };
   stage.addEventListener('keydown', (event) => { handleKey(event, true); });
+  // Escape works wherever focus is (a tool button, say), unless something open used it already.
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !isTypingTarget(event.target)) onEscape();
+  });
   stage.addEventListener('keyup', (event) => { handleKey(event, false); });
   // Key-ups are missed while focus is elsewhere, so let go of everything on blur.
   stage.addEventListener('blur', () => { cameraRig.releaseAllKeys(); });

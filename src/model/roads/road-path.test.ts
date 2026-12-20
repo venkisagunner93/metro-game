@@ -37,6 +37,29 @@ describe('RoadPath', () => {
   });
 });
 
+describe('a grid road running into a road off the grid', () => {
+  it('stops at its centre line, so no square end pokes out past it', () => {
+    const city = new CityModel(new SeededRandom(3));
+    // A diagonal avenue, then an avenue along x ending into it from the east.
+    const diagonal = city.editor.planStretch([3, 63], [15, 75], 'medium');
+    if (!diagonal) throw new Error('a diagonal');
+    expect(city.editor.buildRoad(diagonal.plan)).toBeNull();
+    expect(city.editor.buildRoad(city.editor.planRoad(indexAt(20, 68), indexAt(8, 68), 'medium'))).toBeNull();
+    // Lanes at rows 68 and 69 (centre line at row 69); the diagonal's centre crosses row 68.5 at
+    // column 8.5 and row 69.5 at 9.5: each lane keeps the part up to there.
+    const cutOf = (column: number, row: number) => city.roads.gridCutAt(indexAt(column, row));
+    for (const [column, row, from] of [[8, 68, 8.5], [9, 69, 9.5]] as const) {
+      const cut = cutOf(column, row);
+      expect(cut?.axis).toBe('x');
+      expect(cut?.from).toBeCloseTo(from, 6);
+      expect(cut?.to).toBe(column + 1);
+    }
+    expect(cutOf(12, 68)).toBeNull();
+    expect(city.roads.gridRoadReaches(8.2, 68.5)).toBe(false);
+    expect(city.roads.gridRoadReaches(8.7, 68.5)).toBe(true);
+  });
+});
+
 describe('drawing diagonal roads', () => {
   let city: CityModel;
   beforeEach(() => {

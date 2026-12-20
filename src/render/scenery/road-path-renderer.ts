@@ -1,12 +1,13 @@
 /* Draws roads off the grid (diagonals and their curves): a band of asphalt along the path's centre
    line with curbs on both edges, and the same lane markings, at the same distances from the centre,
-   as the grid road of that size. Over a block that already carries a grid road, nothing is drawn:
-   the grid road's own surface and markings show there. */
+   as the grid road of that size. Where it meets a grid road, its band still covers the junction,
+   but its curbs and markings stop where the grid road reaches: the junction is plain asphalt. */
 
 import * as THREE from 'three';
 import { HALF_GRID } from '../../config';
 import type { CityMap } from '../../model/map/city-map';
 import { indexAtPoint } from '../../model/map/grid';
+import type { RoadNetwork } from '../../model/roads/road-network';
 import { junctionControl, type JunctionControl } from '../../model/roads/junction-rules';
 import { PATH_SAMPLE_SPACING, type PathFrame, type RoadPath } from '../../model/roads/road-path';
 import { ROAD_TIERS } from '../../model/roads/road-tiers';
@@ -48,6 +49,7 @@ const LINES: Readonly<Record<RoadPath['tier'], readonly PaintedLine[]>> = {
 export class RoadPathRenderer {
   constructor(
     private readonly map: CityMap,
+    private readonly roads: RoadNetwork,
     private readonly materials: MaterialLibrary,
   ) {}
 
@@ -69,36 +71,32 @@ export class RoadPathRenderer {
     for (let sample = Math.max(0, from); sample < Math.min(path.lastSample, to); sample++) {
       const near = path.frame(sample);
       const far = path.frame(sample + 1);
-      // Over a grid road, the grid road draws itself (it's a junction there).
-      const crossing = this.gridRoadUnder(path, sample);
-      if (crossing) continue;
       // Arriving at a junction just ahead, or (driving the other way) just behind: stop markings.
-      const ahead = simple ? null : this.gridRoadUnder(path, sample + 1);
+      const crossing = this.gridRoadUnder(path, sample);
+      const ahead = simple || crossing ? null : this.gridRoadUnder(path, sample + 1);
       if (ahead?.control) this.addApproach(group, paint, path, far, 1, { control: ahead.control, gridAxis: ahead.gridAxis });
-      const behind = simple || sample === 0 ? null : this.gridRoadUnder(path, sample - 1);
+      const behind = simple || crossing || sample === 0 ? null : this.gridRoadUnder(path, sample - 1);
       if (behind?.control) this.addApproach(group, paint, path, near, -1, { control: behind.control, gridAxis: behind.gridAxis });
       const surface = ASPHALT_HEIGHT[path.tier];
       upQuad(asphalt, at(near, -halfWidth, surface), at(near, halfWidth, surface), at(far, halfWidth, surface), at(far, -halfWidth, surface));
       if (simple) continue;
-      // Where another path crosses, the crossing is plain asphalt.
+      // Where a grid road or another path meets this one, the junction is plain asphalt.
       const middleColumn = (near.column + far.column) / 2;
       const middleRow = (near.row + far.row) / 2;
-      if (this.insideOtherPath(path, middleColumn, middleRow)) continue;
+      const plain = crossing !== null || this.roads.pathCovers(middleColumn, middleRow, -0.02, path);
 
       for (const side of [1, -1]) {
         const outer = side * halfWidth;
         const inner = side * (halfWidth - CURB_WIDTH);
         // No curb where this edge runs over another road (a crossing or a join).
-        const [edgeX, , edgeZ] = at({ ...near, column: (near.column + far.column) / 2, row: (near.row + far.row) / 2 }, outer, 0);
-        const underEdge = indexAtPoint(edgeX + HALF_GRID, edgeZ + HALF_GRID);
-        if (underEdge >= 0) {
-          const edgeTile = this.map.tile(underEdge);
-          if (edgeTile.roadAxes.x || edgeTile.roadAxes.z) continue;
-          if (this.insideOtherPath(path, edgeX + HALF_GRID, edgeZ + HALF_GRID)) continue;
-        }
+        const [edgeX, , edgeZ] = at({ ...near, column: middleColumn, row: middleRow }, side * (halfWidth - CURB_WIDTH / 2), 0);
+        const edgeColumn = edgeX + HALF_GRID;
+        const edgeRow = edgeZ + HALF_GRID;
+        if (this.roads.gridRoadReaches(edgeColumn, edgeRow) || this.roads.pathCovers(edgeColumn, edgeRow, -0.02, path)) continue;
         upQuad(curbs, at(near, inner, CURB_HEIGHT), at(near, outer, CURB_HEIGHT), at(far, outer, CURB_HEIGHT), at(far, inner, CURB_HEIGHT));
         curbs.quad(at(near, inner, 0), at(near, inner, CURB_HEIGHT), at(far, inner, CURB_HEIGHT), at(far, inner, 0));
       }
+      if (plain) continue;
       const distance = sample * PATH_SAMPLE_SPACING;
       const dashOn = Math.floor(distance / DASH_LENGTH) % 2 === 0;
       for (const line of LINES[path.tier]) {
@@ -154,8 +152,10 @@ export class RoadPathRenderer {
     if (sample < 0 || sample >= path.lastSample) return null;
     const [fromColumn, fromRow] = path.samples[sample] ?? [0, 0];
     const [toColumn, toRow] = path.samples[sample + 1] ?? [0, 0];
-    const under = indexAtPoint((fromColumn + toColumn) / 2, (fromRow + toRow) / 2);
-    if (under < 0) return null;
+    const middleColumn = (fromColumn + toColumn) / 2;
+    const middleRow = (fromRow + toRow) / 2;
+    if (!this.roads.gridRoadReaches(middleColumn, middleRow)) return null;
+    const under = indexAtPoint(middleColumn, middleRow);
     const tile = this.map.tile(under);
     const gridTier = tile.mainRoadTier;
     if (!gridTier || gridTier === 'highway') return null;
@@ -163,13 +163,6 @@ export class RoadPathRenderer {
     // Running along the grid road continues it: no junction, no stop markings.
     const control = path.crossesGridRoadAt(under, gridAxis) ? junctionControl(path.tier, gridTier) : null;
     return { control, gridAxis };
-  }
-
-  /** Whether another path's band covers a point (in blocks): their crossing, drawn without curbs or markings. */
-  private insideOtherPath(path: RoadPath, column: number, row: number): boolean {
-    const under = indexAtPoint(column, row);
-    if (under < 0) return false;
-    return this.map.paths.at(under).some((other) => other.id !== path.id && other.covers(column, row, -0.02));
   }
 
   /**

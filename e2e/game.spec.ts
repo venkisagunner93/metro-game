@@ -131,6 +131,24 @@ test('draws an avenue by dragging, and pays for it', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('Escape finishes the road being laid, and again puts the tool down', async ({ page }) => {
+  const errors = await openGame(page);
+  await chooseToolOption(page, 'Roads', 'Road');
+  const start = await screenPositionOf(page, OPEN_ROAD_START);
+  const end = await screenPositionOf(page, OPEN_ROAD_END);
+  await page.mouse.click(start.x, start.y);
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  // Focus elsewhere (on the page, not the map): Escape still works.
+  await page.locator('body').focus();
+  await page.keyboard.press('Escape');
+  await page.mouse.click(end.x, end.y);
+  expect(await blockAt(page, OPEN_ROAD_END)).toMatchObject({ kind: 'grass' });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
 test('zones open land with the default Homes zone', async ({ page }) => {
   const errors = await openGame(page);
   await expect(page.locator('#tool-chip-title')).toHaveText('Zones: Homes');

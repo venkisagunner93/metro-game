@@ -87,6 +87,8 @@ export interface ChunkContentSources {
   routePartsIn(chunkKey: number): readonly ChunkRoutePart[];
   /** Whether a block is part of a road bend, which draws its own curved surface. */
   isRoadBend(index: number): boolean;
+  /** A grid road block cut short where it runs into a road off the grid: it draws its own surface. */
+  isRoadCut(index: number): boolean;
   /** Draws roads off the grid (diagonals). */
   roadPaths: RoadPathRenderer;
   /** Buildings rising into place are drawn on their own until they finish: skip them here. */
@@ -226,7 +228,7 @@ export function* buildNearChunk(sources: ChunkContentSources, chunkColumn: numbe
   };
 
   if (map.chunkAt(chunkColumn, chunkRow)) {
-    addGround(soup, map, chunkColumn, chunkRow, (index) => sources.isRoadBend(index) || isPathOnly(map, index));
+    addGround(soup, map, chunkColumn, chunkRow, (index) => sources.isRoadBend(index) || sources.isRoadCut(index) || isPathOnly(map, index));
     yield;
     const indices = map.indicesInChunk(chunkColumn, chunkRow);
     for (let position = 0; position < indices.length; position++) {

@@ -27,7 +27,8 @@ function testRenderer(city: CityModel): ChunkRingRenderer {
     freeways: new FreewayRenderer(scene, city.map, library, geometries),
     addTree,
     isRoadBend: () => false,
-    roadPaths: new RoadPathRenderer(city.map, library),
+    isRoadCut: () => false,
+    roadPaths: new RoadPathRenderer(city.map, city.roads, library),
   }, true);
 }
 

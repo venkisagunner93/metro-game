@@ -7,7 +7,7 @@ import { columnOf, indexAt, rowOf, worldX, worldZ, type Axis } from '../../model
 import { DECK_HEIGHT, RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../../model/freeways/ramp-geometry';
 import { hasCrosswalkAcross, type JunctionControl } from '../../model/roads/junction-rules';
 import type { RoadNetwork } from '../../model/roads/road-network';
-import type { RoadLane, Tile } from '../../model/map/tile';
+import { isZone, type RoadLane, type Tile } from '../../model/map/tile';
 import { SeededRandom } from '../../model/shared/random';
 import { LampPoolMaker, PartBuilder, SurfaceBuilder, type Point3 } from './geometry-helpers';
 import { directionOffset, type Direction } from '../../model/roads/road-shapes';
@@ -32,6 +32,10 @@ interface StreetPalette {
 }
 
 const CROSSWALK_STRIPE_SPACING = 0.16;
+/** The radius of the rounded curb on a junction's outside corners, in blocks. */
+const CORNER_RADIUS = 0.45;
+/** A curb stops this far short of a road off the grid's band, so it doesn't poke into it. */
+const CURB_PATH_MARGIN = 0.08;
 /** Where a stop line sits in the block before a junction, measured from the block's centre. */
 const STOP_LINE_ALONG = 0.42;
 const STOP_SIGN_RED = 0xc8102e;
@@ -98,10 +102,31 @@ export class RoadDecorator {
       return group;
     }
 
-    if (!roadNorth) this.addCurb(parts, index, tile, 'z', -1);
-    if (!roadSouth) this.addCurb(parts, index, tile, 'z', 1);
-    if (!roadWest) this.addCurb(parts, index, tile, 'x', -1);
-    if (!roadEast) this.addCurb(parts, index, tile, 'x', 1);
+    // Curbs on every side without a grid road beside it (where a road off the grid meets this
+    // side, its band trims the curb back instead).
+    const gridRoadAt = (atColumn: number, atRow: number) => {
+      const beside = this.map.tileAt(atColumn, atRow);
+      return beside?.isRoad === true && (beside.roadAxes.x !== undefined || beside.roadAxes.z !== undefined);
+    };
+    const cut = this.roads.gridCutAt(index);
+    if (tile.isJunction) {
+      for (const [cornerColumn, cornerRow] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        const vertexColumn = column + (cornerColumn > 0 ? 1 : 0);
+        const vertexRow = row + (cornerRow > 0 ? 1 : 0);
+        const open = this.roundedCornerAt(vertexColumn, vertexRow);
+        if (open && open[0] === cornerColumn && open[1] === cornerRow) this.addRoundedCorner(parts, tile, cornerColumn, cornerRow);
+      }
+    }
+    if (!gridRoadAt(column, row - 1)) this.addCurb(parts, index, tile, 'z', -1, cut);
+    if (!gridRoadAt(column, row + 1)) this.addCurb(parts, index, tile, 'z', 1, cut);
+    if (!gridRoadAt(column - 1, row)) this.addCurb(parts, index, tile, 'x', -1, cut);
+    if (!gridRoadAt(column + 1, row)) this.addCurb(parts, index, tile, 'x', 1, cut);
+    if (cut) {
+      // Cut where it runs into a road off the grid: only the part it keeps, plain; that road's band covers the rest.
+      this.addCutSurface(parts, tile, column, row, cut);
+      group.position.set(worldX(index), 0, worldZ(index));
+      return group;
+    }
 
     if (tile.isJunction) this.decorateJunction(parts, tile, column, row, { roadNorth, roadSouth, roadWest, roadEast });
     else this.decorateStraight(parts, index, tile, { roadNorth, roadSouth, roadWest, roadEast });
@@ -127,7 +152,12 @@ export class RoadDecorator {
       }));
   }
 
-  private addCurb(parts: PartBuilder, index: number, tile: Tile, axis: Axis, sign: number): void {
+  /**
+   * A curb along one side of a block (`axis` 'x' puts it on the west or east side, by `sign`). It
+   * leaves gaps for ramps and freeway feet, stops where a road off the grid covers it, and keeps
+   * to the part of a cut block (see RoadNetwork.gridCutAt) that the grid road keeps.
+   */
+  private addCurb(parts: PartBuilder, index: number, tile: Tile, axis: Axis, sign: number, cut: { axis: Axis; from: number; to: number } | null = null): void {
     const isFreeway = tile.mainRoadTier === 'highway';
     const material = isFreeway ? this.palette.rail : this.palette.curb;
     const thickness = isFreeway ? 0.04 : 0.13;
@@ -153,12 +183,21 @@ export class RoadDecorator {
         ? Math.abs(pointX - foot.x) < 0.65 && Math.abs(pointZ - foot.z) < foot.width / 2 + 0.04
         : Math.abs(pointZ - foot.z) < 0.65 && Math.abs(pointX - foot.x) < foot.width / 2 + 0.04);
     };
+    // Points along the curb's middle, in blocks.
+    const curbColumn = (along: number) => columnOf(index) + 0.5 + (axis === 'x' ? offset : along);
+    const curbRow = (along: number) => rowOf(index) + 0.5 + (axis === 'x' ? along : offset);
+    const outsideCut = (along: number) => {
+      if (!cut) return false;
+      const position = cut.axis === 'x' ? curbColumn(along) : curbRow(along);
+      return position < cut.from - 1e-6 || position > cut.to + 1e-6;
+    };
+    const coveredByPath = (along: number) => this.roads.pathCovers(curbColumn(along), curbRow(along), CURB_PATH_MARGIN);
     const STEP = 0.04;
     const runs: CurbRun[] = [];
     for (const [segmentStart, segmentEnd] of segments) {
       let runStart: number | null = null;
       for (let along = segmentStart; along <= segmentEnd + 1e-6; along += STEP) {
-        const blocked = touchesFreewayFoot(along);
+        const blocked = touchesFreewayFoot(along) || outsideCut(along) || coveredByPath(along) || this.nearRoundedCorner(curbColumn(along), curbRow(along));
         if (!blocked && runStart === null) runStart = along;
         if ((blocked || along + STEP > segmentEnd + 1e-6) && runStart !== null) {
           runs.push([runStart, blocked ? along - STEP : segmentEnd]);
@@ -174,6 +213,81 @@ export class RoadDecorator {
       if (axis === 'x') parts.box(material, thickness, height, length, offset, middle);
       else parts.box(material, length, height, thickness, middle, offset);
     }
+  }
+
+  /**
+   * Whether the outside corner of a junction at this grid vertex (block corner) is rounded: of the
+   * four blocks around it, the junction block, a grid road either side of it, and open ground
+   * opposite the junction (which the rounded corner cuts into). The direction of the open block
+   * from the vertex, or null.
+   */
+  private roundedCornerAt(vertexColumn: number, vertexRow: number): readonly [number, number] | null {
+    const around = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
+    const tileTowards = (columnSign: number, rowSign: number) => this.map.tileAt(vertexColumn + (columnSign > 0 ? 0 : -1), vertexRow + (rowSign > 0 ? 0 : -1));
+    const isGridRoad = (tile: Tile | null | undefined) => tile?.isRoad === true && (tile.roadAxes.x !== undefined || tile.roadAxes.z !== undefined) && tile.mainRoadTier !== 'highway';
+    for (const [columnSign, rowSign] of around) {
+      const open = tileTowards(columnSign, rowSign);
+      if (!open || open.isRoad || open.lot !== null || open.elevated !== null || !(open.kind === 'grass' || isZone(open.kind))) continue;
+      const opposite = tileTowards(-columnSign, -rowSign);
+      if (!opposite?.isJunction || !isGridRoad(opposite)) continue;
+      if (!isGridRoad(tileTowards(columnSign, -rowSign)) || !isGridRoad(tileTowards(-columnSign, rowSign))) continue;
+      const oppositeIndex = indexAt(vertexColumn + (columnSign > 0 ? -1 : 0), vertexRow + (rowSign > 0 ? -1 : 0));
+      if (this.roads.junctionShapeAt(oppositeIndex)?.bend) continue;
+      return [columnSign, rowSign];
+    }
+    return null;
+  }
+
+  /** Whether a point on a curb (in blocks) is where a rounded junction corner replaces it. */
+  private nearRoundedCorner(column: number, row: number): boolean {
+    const vertexColumn = Math.round(column);
+    const vertexRow = Math.round(row);
+    if (Math.hypot(column - vertexColumn, row - vertexRow) >= CORNER_RADIUS) return false;
+    return this.roundedCornerAt(vertexColumn, vertexRow) !== null;
+  }
+
+  /**
+   * A junction block's rounded outside corner, towards (cornerColumn, cornerRow): a quarter-circle
+   * curb, and asphalt filling the corner of the open block inside it.
+   */
+  private addRoundedCorner(parts: PartBuilder, tile: Tile, cornerColumn: number, cornerRow: number): void {
+    const vertexX = cornerColumn * 0.5;
+    const vertexZ = cornerRow * 0.5;
+    const centreX = vertexX + cornerColumn * CORNER_RADIUS;
+    const centreZ = vertexZ + cornerRow * CORNER_RADIUS;
+    const point = (radius: number, angle: number, height: number): Point3 =>
+      [centreX - cornerColumn * radius * Math.sin(angle), height, centreZ - cornerRow * radius * Math.cos(angle)];
+    const up = (builder: SurfaceBuilder, first: Point3, second: Point3, third: Point3, fourth: Point3) => {
+      const facesUp = (second[2] - first[2]) * (third[0] - first[0]) - (second[0] - first[0]) * (third[2] - first[2]) > 0;
+      if (facesUp) builder.quad(first, second, third, fourth);
+      else builder.quad(first, fourth, third, second);
+    };
+    const segments = 8;
+    const asphalt = new SurfaceBuilder();
+    const curb = new SurfaceBuilder();
+    const curbInner = CORNER_RADIUS + 0.13;
+    for (let segment = 0; segment < segments; segment++) {
+      const from = (segment / segments) * Math.PI / 2;
+      const to = ((segment + 1) / segments) * Math.PI / 2;
+      // Asphalt from the corner out to the curve, just above the open block's ground.
+      const corner: Point3 = [vertexX, 0.012, vertexZ];
+      up(asphalt, corner, point(CORNER_RADIUS, from, 0.012), point(CORNER_RADIUS, to, 0.012), point(CORNER_RADIUS, to, 0.012));
+      up(curb, point(CORNER_RADIUS, from, 0.03), point(curbInner, from, 0.03), point(curbInner, to, 0.03), point(CORNER_RADIUS, to, 0.03));
+      curb.quad(point(curbInner, from, 0), point(curbInner, from, 0.03), point(curbInner, to, 0.03), point(curbInner, to, 0));
+    }
+    asphalt.addTo(parts.group, this.materials.solid(ROAD_TIERS[tile.mainRoadTier ?? 'small'].colorHex), false);
+    curb.addTo(parts.group, this.palette.curb, false);
+  }
+
+  /** The asphalt a cut block keeps (its ground isn't drawn, so the part past the cut shows grass). */
+  private addCutSurface(parts: PartBuilder, tile: Tile, column: number, row: number, cut: { axis: Axis; from: number; to: number }): void {
+    const length = cut.to - cut.from;
+    if (length <= 0.001) return;
+    const tier = tile.mainRoadTier ?? 'small';
+    const middle = (cut.from + cut.to) / 2 - (cut.axis === 'x' ? column : row) - 0.5;
+    const asphalt = this.materials.solid(ROAD_TIERS[tier].colorHex);
+    if (cut.axis === 'x') parts.box(asphalt, length, 0.0005, 1, middle, 0);
+    else parts.box(asphalt, 1, 0.0005, length, 0, middle);
   }
 
   /* ---------- a straight stretch ---------- */
@@ -211,7 +325,7 @@ export class RoadDecorator {
       ? [1, -1].find((side) => junctionAhead(side) !== null) ?? 0
       : 0;
     // Where a road off the grid crosses, this block is the junction: plain asphalt, no markings.
-    const crossedByPath = this.roads.crossingPathAt(index) !== undefined;
+    const crossedByPath = this.roads.pathAcross(index) !== undefined;
 
     if (road.tier === 'large' && road.lane === 1 && positionAlong % 2 === 1 && !hasDeckAbove && !tile.medianGap && !pocketSide && !crossedByPath) {
       this.addMedianLampPost(parts, runsAlongZ);
