@@ -1,7 +1,9 @@
 # metro-game
 
 A city-building game for the browser, built with TypeScript and Three.js.
-The UI follows the design canvas *City builder: main game screen* (main 3D screen, District layer, City layer).
+The UI follows the design canvas *City builder: main game screen*: the 3D map (`/`), the District
+layer (`/district.html`) and the City layer (`/city.html`). The two layer screens show the design's
+sample data for four districts.
 
 ## Run the game
 
@@ -75,6 +77,7 @@ src/
     traffic-renderer.ts, smoke-renderer.ts, map-overlays.ts    moving things and feedback
   game/              the player's side: session state, tool controller, clock, freeway plans
   ui/                DOM panels: tool rail, status bar, alerts, selection, planner, camera
+  layers/            the District and City layer screens (district.html, city.html)
 e2e/                 Playwright browser tests
 styles/game.css      the design's colours and layout
 ```
@@ -94,7 +97,7 @@ The game is built to run on ordinary laptops with built-in graphics:
 ### Three.js version note
 
 The design was drawn with Three.js r128. We use the current release, with colour management off and
-light intensities scaled by π (`LEGACY_LIGHT_SCALE` in `src/engine/world-scene.ts`), so the design's
+light intensities scaled by π (`LEGACY_LIGHT_SCALE` in `src/render/world-scene.ts`), so the design's
 colours and brightness carry over. Measured on the same lit scene, r187 renders about 3 % darker than
 r128 (ground 177,237,150 against 182,245,154): newer Three.js splits light between diffuse and specular
 differently, which no setting reverses.

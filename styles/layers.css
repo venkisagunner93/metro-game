@@ -1,0 +1,100 @@
+/* District and City layer screens. Colours and sizes from the design canvas (District.dc.html, City.dc.html). */
+
+html, body { margin: 0; background: #12161C; }
+button { font-family: inherit; cursor: pointer; }
+a:focus-visible, button:focus-visible { outline: 2px solid #8FB6F5; outline-offset: 3px; }
+.number-font { font-variant-numeric: tabular-nums; }
+
+.layer-screen {
+  box-sizing: border-box; max-width: 1600px; height: 100vh; min-height: 960px; margin: 0 auto; padding: 40px 56px;
+  display: flex; flex-direction: column; gap: 24px;
+  font-family: 'Public Sans', system-ui, sans-serif; color: #E8EBF0;
+}
+
+/* header */
+.layer-header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+.layer-title { margin: 0; font-size: 26px; font-weight: 800; flex: 1; }
+.layer-link {
+  display: flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; border-radius: 22px;
+  text-decoration: none; font-size: 14px; font-weight: 600; border: 1px solid #3A424D; color: #E8EBF0;
+}
+.layer-link-primary { border: 0; background: #3D7BE0; color: #fff; }
+.layer-tabs { display: flex; gap: 6px; background: #1B2027; padding: 4px; border-radius: 26px; }
+.layer-tab { height: 40px; padding: 0 16px; border-radius: 20px; border: 0; background: transparent; color: #C9D0DA; font-size: 13px; font-weight: 600; }
+.layer-tab[aria-selected="true"] { background: #3D7BE0; color: #fff; }
+
+/* body: left column, arrows, graph, arrows, right column */
+.layer-body { flex: 1; min-height: 0; display: flex; }
+.layer-column { flex: none; display: flex; flex-direction: column; gap: 20px; }
+.layer-column-left { width: 340px; }
+.layer-column-right { width: 320px; }
+.layer-card {
+  flex: 1; min-height: 0; box-sizing: border-box; border: 1px solid #2C333D; background: #171C23; border-radius: 22px;
+  padding: 22px 24px; display: flex; flex-direction: column; gap: 20px;
+}
+.layer-card-title { font-size: 16px; }
+.layer-group { display: flex; flex-direction: column; gap: 14px; }
+.layer-group-bottom { margin-top: auto; }
+.layer-subheading { font-size: 13px; color: #9AA3B0; font-weight: 600; }
+.layer-people { font-size: 14px; color: #C9D0DA; }
+.layer-people b { font-size: 22px; color: #E8EBF0; }
+
+.layer-row { display: flex; align-items: center; gap: 14px; font-size: 14px; }
+.layer-row-label { width: 84px; flex: none; }
+.layer-row-label-wide { width: 104px; }
+.split-bar { flex: 1; display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; }
+.split-bar i { display: block; }
+.balance-track { flex: 1; position: relative; height: 6px; border-radius: 3px; background: #262C35; }
+.balance-centre { position: absolute; left: 50%; top: -4px; width: 2px; height: 14px; background: #6E7888; }
+.balance-dot { position: absolute; top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; }
+.strength-bar { display: flex; flex-direction: column; gap: 6px; }
+.strength-labels { display: flex; justify-content: space-between; font-size: 14px; }
+.strength-tag { font-weight: 600; }
+.thin-track { flex: 1; height: 6px; border-radius: 3px; background: #262C35; }
+.thin-track i { display: block; height: 6px; border-radius: 3px; }
+.action-row { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.action-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.action-name { flex: 1; }
+.action-share { color: #C9D0DA; }
+.chip-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.law-chip { height: 32px; padding: 0 14px; border-radius: 16px; background: #262C35; display: flex; align-items: center; font-size: 13px; }
+
+/* push table */
+.push-table { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.push-header { display: flex; font-size: 13px; color: #9AA3B0; padding-bottom: 8px; }
+.push-row { display: flex; align-items: center; flex: 1; }
+.push-name { width: 116px; flex: none; font-size: 14px; }
+.push-cell { flex: 1; text-align: center; line-height: 1; }
+.push-header .push-cell { font-size: 13px; }
+
+/* flow arrows and graph */
+.flow-arrows { flex: none; width: 44px; display: flex; flex-direction: column; align-items: center; }
+.flow-arrows span { flex: 1; display: flex; align-items: center; font-size: 18px; }
+.flow-up { color: #4DA3FF; }
+.flow-down { color: #F5B83D; }
+.graph-panel {
+  flex: 1; min-width: 0; min-height: 0; box-sizing: border-box; border: 2px dashed #4A5568; background: #151B24; border-radius: 22px;
+  padding: 22px 24px; display: flex; flex-direction: column; gap: 10px;
+}
+.graph-header { display: flex; justify-content: space-between; align-items: baseline; }
+.graph-credit { font-size: 13px; color: #9AA3B0; }
+.graph-legend { display: flex; gap: 20px; font-size: 13px; color: #C9D0DA; }
+/* The drawing fills the space left; it must not take its height from its tall aspect ratio. */
+.graph-drawing { flex: 1 1 0; min-height: 0; height: 0; width: 100%; }
+
+/* city outcomes */
+.approval-summary { display: flex; align-items: center; gap: 16px; }
+.approval-word { font-size: 16px; display: block; }
+.approval-trend { font-size: 14px; }
+.outcome-list { display: flex; flex-direction: column; flex: 1; justify-content: space-between; }
+.outcome-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; }
+.outcome-value { font-size: 16px; }
+
+/* narrow screens: columns stack, the graph keeps a usable height */
+@media (max-width: 1100px) {
+  .layer-screen { padding: 20px; height: auto; }
+  .layer-body { flex-direction: column; gap: 20px; min-height: 0; }
+  .layer-column-left, .layer-column-right { width: auto; }
+  .flow-arrows { display: none; }
+  .graph-panel { min-height: 600px; }
+}
