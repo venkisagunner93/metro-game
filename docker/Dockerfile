@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 #
-# Builds the game and serves it with nginx on port 8080.
-#   docker compose up --build        (or: docker build -t metro-game . && docker run -p 8080:8080 metro-game)
+# Builds the game and serves it with nginx on port 8080. The build context is the project folder:
+#   docker compose -f docker/compose.yaml up --build
+#   (or: docker build -f docker/Dockerfile -t metro-game . && docker run -p 8080:8080 metro-game)
+# What's left out of the context is in Dockerfile.dockerignore, next to this file.
 #
 # Base images are pinned by digest so every build uses exactly the image that was tested.
 # To update: docker pull <image:tag>, then copy the new digest from `docker image inspect`.
@@ -23,8 +25,8 @@ RUN npm run check && npm run build
 
 # ---------- serve: static files only, served by unprivileged nginx ----------
 FROM ${NGINX_IMAGE} AS production
-COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
-COPY deploy/security-headers.inc /etc/nginx/conf.d/security-headers.inc
+COPY docker/nginx/nginx.conf /etc/nginx/conf.d/default.conf
+COPY docker/nginx/security-headers.inc /etc/nginx/conf.d/security-headers.inc
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

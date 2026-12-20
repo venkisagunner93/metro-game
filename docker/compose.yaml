@@ -1,6 +1,7 @@
-# Start the game:   docker compose up --build
+# From the project folder:
+# Start the game:   docker compose -f docker/compose.yaml up --build -d
 # Then open:        http://localhost:8080
-# Stop it:          docker compose down
+# Stop it:          docker compose -f docker/compose.yaml down
 #
 # The image builds only if typecheck, lint and tests pass.
 
@@ -9,7 +10,9 @@ name: metro-game
 services:
   game:
     image: metro-game:latest
-    build: .
+    build:
+      context: ..                     # the project folder
+      dockerfile: docker/Dockerfile
     ports:
       - "${GAME_PORT:-8080}:8080"
     restart: unless-stopped

@@ -1,6 +1,7 @@
 /* Entry point for the main game screen: builds the model, the 3D scene and every panel,
    wires them together, and runs the frame loop. */
 
+import '../styles/game.css';
 import { GRID_SIZE, HALF_GRID } from '../config';
 import { FreewayPlanBook } from '../game/freeway-planning/freeway-plan-book';
 import { GameSession } from '../game/game-session';

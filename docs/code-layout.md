@@ -1,0 +1,57 @@
+# Code layout
+
+Where everything lives, and which way dependencies point.
+
+Folders are named after what they're about. Each test sits next to the file it tests.
+
+```
+src/
+  config.ts            numbers the whole game shares: map size, city origin, camera start
+  pages/               the four pages, each an HTML file and the script that starts it;
+                       Vite serves this folder as the site root (src/pages/city.html is /city.html)
+    index.html + game.ts         the map editor: wires model, renderer, game and panels
+    district.html + district.ts  the District layer screen
+    city.html + city.ts          the City layer screen
+    benchmark.html + benchmark.ts  the large-world fly-through
+  styles/              each page's stylesheet, imported by its script
+
+  model/               the simulated city: plain TypeScript, no Three.js or DOM, unit tested
+    city/                the whole city: CityModel (wires it all), the starting-city generator,
+                         the editor (what each tool does), the inspector, alerts
+    map/                 the map itself: grid coordinates, Tile, CityMap (blocks + what changed)
+      storage/             how the map is stored: chunks of typed arrays, lot and structure
+                           stores, running totals
+    buildings/           lots, how they form and grow, building names
+    roads/               the road graph, road tiers, traffic signals, traffic flow
+    freeways/            planned freeways, the planner's sketching rules, exits and ramps,
+                         and which piece of a route lies in which chunk
+    simulation/          the daily simulation, where in the region it runs, the treasury
+    save/                saved-city snapshots: capture and restore
+    shared/              seeded random numbers
+
+  game/                the player's side: session, game speed, clock, saving, test handle
+    tools/               the tool catalogue and the controller that applies tools to the map
+    freeway-planning/    the planner's routes and its zoomable view
+
+  render/              Three.js: draws the model, never changes it
+    city-renderer.ts     front door: applies model changes, fog, per-frame work
+    scene/               renderer, camera, lights, sky, map picking and overlays
+    chunks/              the rings around the camera: which chunks at what detail, the
+                         frame-budget scheduler, mesh merging, near/mid builders, far layer
+    scenery/             what static things look like: buildings, road details, decks and
+                         ramps, freeways
+    animation/           things that move: cars and chimney smoke
+
+  ui/                  DOM panels: tool rail, status bar, alerts, selection, planner, camera
+  layer-screens/       the District and City screens' content and widgets
+  benchmark/           the benchmark's world (towns, freeways) and frame statistics
+e2e/                   Playwright browser tests
+docs/                  this documentation
+docker/                everything Docker: compose file, production and dev images, nginx settings
+.devcontainer/         VS Code's pointer to the dev image (it only looks here)
+```
+
+Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing.
+Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
+
+[← Documentation index](README.md)

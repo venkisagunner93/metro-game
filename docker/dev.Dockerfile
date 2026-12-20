@@ -1,4 +1,5 @@
-# The whole toolchain lives here, so the host machine only needs Docker.
+# The development container (used by .devcontainer/devcontainer.json): the whole toolchain lives
+# here, so the host machine only needs Docker.
 # Node 24 is the current LTS line; the image already ships git and npm.
 FROM node:24-bookworm
 

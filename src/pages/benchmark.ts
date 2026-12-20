@@ -4,6 +4,7 @@
 
    Address options: ?seconds=N shortens or lengthens the flight (default 32). */
 
+import '../styles/benchmark.css';
 import * as THREE from 'three';
 import { GRID_SIZE } from '../config';
 import { CityModel } from '../model/city/city-model';

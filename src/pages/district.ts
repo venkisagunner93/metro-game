@@ -1,5 +1,6 @@
 /* Entry point for district.html. */
 
+import '../styles/layers.css';
 import { DistrictLayerScreen } from '../layer-screens/district-screen';
 
 const root = document.getElementById('layer-root');

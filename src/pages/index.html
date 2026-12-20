@@ -6,13 +6,12 @@
 <title>Port Ashford: map editor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/styles/game.css">
 </head>
 <body>
 <div class="game-screen">
 
   <div class="game-body">
-    <!-- Left rail: one button per build tool. Filled in by src/ui/tool-rail.ts -->
+    <!-- Left rail: one button per build tool. Filled in by ui/tool-rail.ts -->
     <nav class="tool-rail" aria-label="Build tools">
       <div id="tool-rail-buttons" class="tool-rail-buttons"></div>
       <a class="tool-rail-link" href="district.html">
@@ -117,6 +116,6 @@
   </footer>
 </div>
 
-<script type="module" src="/src/pages/game.ts"></script>
+<script type="module" src="./game.ts"></script>
 </body>
 </html>

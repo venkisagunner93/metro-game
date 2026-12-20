@@ -1,4 +1,4 @@
-# Security headers for every response from the production image.
+# Security headers for every response from the production image (included by nginx.conf).
 #
 # Content-Security-Policy: scripts only from this site; fonts and their CSS from Google Fonts;
 # inline style="" attributes allowed (the page uses them), inline <style>/<script> blocks not.

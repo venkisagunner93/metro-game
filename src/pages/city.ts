@@ -1,5 +1,6 @@
 /* Entry point for city.html. */
 
+import '../styles/layers.css';
 import { CityLayerScreen } from '../layer-screens/city-screen';
 
 const root = document.getElementById('layer-root');

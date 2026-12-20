@@ -8,6 +8,9 @@ coverage
 .vscode
 .DS_Store
 *.log
-compose.yaml
-Dockerfile
-.dockerignore
+docker/Dockerfile
+docker/Dockerfile.dockerignore
+docker/dev.Dockerfile
+docker/compose.yaml
+docs
+test-results

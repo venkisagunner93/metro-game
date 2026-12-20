@@ -1,6 +1,7 @@
 {
   "name": "metro-game",
-  "build": { "dockerfile": "Dockerfile" },
+  // The image is defined with the other Docker files; VS Code only looks for this file here.
+  "build": { "dockerfile": "../docker/dev.Dockerfile", "context": "../docker" },
   "remoteUser": "node",
   "workspaceFolder": "/workspaces/metro-game",
 

@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /* End-to-end tests drive the real game in Chromium. They run in the official Playwright image:
-   see "End-to-end tests" in the README. WebGL runs on the CPU there (SwiftShader). */
+   see docs/development.md. WebGL runs on the CPU there (SwiftShader). */
 
 const PORT = 5180;
 
@@ -30,6 +30,7 @@ export default defineConfig({
     command: `npx vite --port ${String(PORT)} --strictPort`,
     url: `http://localhost:${String(PORT)}`,
     reuseExistingServer: false,
+    env: { VITE_CACHE_NAME: '.vite-e2e' },
     timeout: 60_000,
   },
 });
