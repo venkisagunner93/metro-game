@@ -37,7 +37,7 @@ describe('FreewayDraft', () => {
     const draft = new FreewayDraft(largeRoads);
     draft.addPointNear([20, 20]);
     expect(draft.problemWith([40, 20])).toBe('');           // across the road at 90°
-    expect(draft.problemWith([40, 40])).toBe('Cross large roads straight on, at 90°.');
+    expect(draft.problemWith([40, 40])).toBe('Cross boulevards straight on, at 90°.');
   });
 
   it('rounds corners with the fixed radius, keeping both ends', () => {

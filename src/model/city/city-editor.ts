@@ -4,7 +4,8 @@
 import type { CityMap } from '../map/city-map';
 import { EXIT_COST, type ExitPlan, type ExitPlanner, type RampCell } from '../freeways/exit-planner';
 import type { FreewayNetwork } from '../freeways/freeway-network';
-import { columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
+import { EDGE_NEIGHBOR_OFFSETS, columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
+import { junctionControl, type JunctionControl } from '../roads/junction-rules';
 import type { LotPlanner } from '../buildings/lot-planner';
 import type { RandomSource } from '../shared/random';
 import { laneOffsets, ROAD_TIERS, type RoadTier } from '../roads/road-tiers';
@@ -37,6 +38,8 @@ export interface RoadDrawPlan {
   /** Blocks that would be built or upgraded. */
   buildCount: number;
   blockedCount: number;
+  /** Junctions the road makes or passes through, by control. */
+  junctions: Record<JunctionControl, number>;
 }
 
 export interface PaintOptions {
@@ -116,44 +119,54 @@ export class CityEditor {
   /* ---------- road drawing ---------- */
 
   /**
-   * The blocks a drag from `startIndex` to `endIndex` covers: an L, first along the longer
-   * direction, then the shorter. Wide roads cover parallel lanes on both sides of the line.
+   * The blocks a drag from `startIndex` towards `endIndex` covers: one straight road, along
+   * whichever direction the drag went further. (A corner is two strokes.) Wide roads centre on the
+   * line drawn: a boulevard on its middle block, an avenue on the edge between its two blocks, on
+   * the side of the start block's centre given by `avenueSide` (-1: the side with smaller
+   * coordinates, +1: the other). A stroke that ends (or starts) on an avenue or boulevard it crosses
+   * carries on across its full width, so the junction joins every lane.
    */
-  roadCells(startIndex: number, endIndex: number, tier: DrawableRoadTier): Omit<RoadCell, 'status'>[] {
+  roadCells(startIndex: number, endIndex: number, tier: DrawableRoadTier, avenueSide: -1 | 1 = 1): Omit<RoadCell, 'status'>[] {
     const startColumn = columnOf(startIndex);
     const startRow = rowOf(startIndex);
-    const endColumn = columnOf(endIndex);
-    const endRow = rowOf(endIndex);
+    const columnSteps = columnOf(endIndex) - startColumn;
+    const rowSteps = rowOf(endIndex) - startRow;
+    const axis: Axis = Math.abs(columnSteps) >= Math.abs(rowSteps) ? 'x' : 'z';
+    const steps = axis === 'x' ? columnSteps : rowSteps;
     const width = ROAD_TIERS[tier].widthInBlocks;
-    const offsets = laneOffsets(tier);
-    const cells = new Map<number, { index: number; axes: RoadAxes }>();
+    const offsets = width === 2 && avenueSide < 0 ? [-1, 0] : laneOffsets(tier);
 
-    const goesAlongColumnsFirst = Math.abs(endColumn - startColumn) >= Math.abs(endRow - startRow);
-    const cornerColumn = goesAlongColumnsFirst ? endColumn : startColumn;
-    const cornerRow = goesAlongColumnsFirst ? startRow : endRow;
-
-    const layStraight = (fromColumn: number, fromRow: number, toColumn: number, toRow: number, axis: Axis) => {
-      const steps = Math.max(Math.abs(toColumn - fromColumn), Math.abs(toRow - fromRow));
-      for (let step = 0; step <= steps; step++) {
-        const column = fromColumn + Math.sign(toColumn - fromColumn) * step;
-        const row = fromRow + Math.sign(toRow - fromRow) * step;
-        offsets.forEach((offset, lane) => {
-          const laneColumn = axis === 'x' ? column : column + offset;
-          const laneRow = axis === 'x' ? row + offset : row;
-          if (!isInsideGrid(laneColumn, laneRow)) return;
-          const index = indexAt(laneColumn, laneRow);
-          const cell = cells.get(index) ?? { index, axes: {} };
-          cell.axes[axis] = { tier, lane, width };
-          cells.set(index, cell);
-        });
-      }
+    // Run from `first` to `last` along the axis, measured from the start block.
+    const direction = steps < 0 ? -1 : 1;
+    let first = 0;
+    let last = steps;
+    const across: Axis = axis === 'x' ? 'z' : 'x';
+    const crossingRoadAt = (along: number) => {
+      const tile = this.map.tileAt(axis === 'x' ? startColumn + along : startColumn, axis === 'x' ? startRow : startRow + along);
+      const crossing = tile?.isRoad ? tile.roadAxes[across] : undefined;
+      return crossing && crossing.width > 1 ? crossing : undefined;
     };
+    for (const [end, outward] of [['last', direction], ['first', -direction]] as const) {
+      for (let extra = 0; extra < 2; extra++) {
+        const here = end === 'last' ? last : first;
+        const crossing = crossingRoadAt(here);
+        const beyond = crossingRoadAt(here + outward);
+        if (!crossing || !beyond || beyond.tier !== crossing.tier) break;
+        if (end === 'last') last += outward;
+        else first += outward;
+      }
+    }
 
-    const firstAxis: Axis = cornerColumn !== startColumn ? 'x' : cornerRow !== startRow ? 'z' : 'x';
-    const secondAxis: Axis = endColumn !== cornerColumn ? 'x' : 'z';
-    layStraight(startColumn, startRow, cornerColumn, cornerRow, firstAxis);
-    if (cornerColumn !== endColumn || cornerRow !== endRow) layStraight(cornerColumn, cornerRow, endColumn, endRow, secondAxis);
-    return [...cells.values()].slice(0, MAXIMUM_DRAWN_BLOCKS);
+    const cells: Omit<RoadCell, 'status'>[] = [];
+    for (let along = first; direction > 0 ? along <= last : along >= last; along += direction) {
+      offsets.forEach((offset, lane) => {
+        const column = axis === 'x' ? startColumn + along : startColumn + offset;
+        const row = axis === 'x' ? startRow + offset : startRow + along;
+        if (!isInsideGrid(column, row)) return;
+        cells.push({ index: indexAt(column, row), axes: { [axis]: { tier, lane, width } } });
+      });
+    }
+    return cells.slice(0, MAXIMUM_DRAWN_BLOCKS);
   }
 
   roadCellStatus(cell: Omit<RoadCell, 'status'>): RoadCellStatus {
@@ -171,15 +184,51 @@ export class CityEditor {
     return 'blocked';
   }
 
-  planRoad(startIndex: number, endIndex: number, tier: DrawableRoadTier): RoadDrawPlan {
-    const cells = this.roadCells(startIndex, endIndex, tier).map((cell) => ({ ...cell, status: this.roadCellStatus(cell) }));
+  planRoad(startIndex: number, endIndex: number, tier: DrawableRoadTier, avenueSide: -1 | 1 = 1): RoadDrawPlan {
+    const cells = this.roadCells(startIndex, endIndex, tier, avenueSide).map((cell) => ({ ...cell, status: this.roadCellStatus(cell) }));
     let buildCount = 0;
     let blockedCount = 0;
     for (const cell of cells) {
       if (cell.status === 'blocked') blockedCount++;
       else if (cell.status !== 'same') buildCount++;
     }
-    return { tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount };
+    return { tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount, junctions: this.junctionsOf(cells) };
+  }
+
+  /**
+   * The junctions the road would make or pass through, by how they'd be controlled. Junction
+   * blocks that touch count as one junction (an avenue crossing a boulevard covers 2 × 3 blocks).
+   */
+  private junctionsOf(cells: readonly RoadCell[]): Record<JunctionControl, number> {
+    const counts: Record<JunctionControl, number> = { open: 0, stop: 0, signals: 0 };
+    const controlAt = new Map<number, JunctionControl>();
+    for (const cell of cells) {
+      if (cell.status === 'blocked') continue;
+      const existing = this.map.tile(cell.index).isRoad ? this.map.tile(cell.index).roadAxes : {};
+      const alongX = cell.axes.x ?? existing.x;
+      const alongZ = cell.axes.z ?? existing.z;
+      if (alongX && alongZ) controlAt.set(cell.index, junctionControl(alongX.tier, alongZ.tier));
+    }
+    const counted = new Set<number>();
+    for (const [index, control] of controlAt) {
+      if (counted.has(index)) continue;
+      counts[control]++;
+      // Mark every junction block joined to this one.
+      const waiting = [index];
+      while (waiting.length) {
+        const current = waiting.pop() ?? -1;
+        if (counted.has(current)) continue;
+        counted.add(current);
+        for (const [columnOffset, rowOffset] of EDGE_NEIGHBOR_OFFSETS) {
+          const column = columnOf(current) + columnOffset;
+          const row = rowOf(current) + rowOffset;
+          if (!isInsideGrid(column, row)) continue;
+          const neighbour = indexAt(column, row);
+          if (controlAt.has(neighbour) && !counted.has(neighbour)) waiting.push(neighbour);
+        }
+      }
+    }
+    return counts;
   }
 
   buildRoad(plan: RoadDrawPlan): EditResult {

@@ -139,7 +139,7 @@ export class FreewayPlannerPanel {
       this.button('Zoom in', 'secondary-pill', () => { this.viewport.zoom(1 / ZOOM_STEP); this.applyViewport(); }),
       this.button('Zoom out', 'secondary-pill', () => { this.viewport.zoom(ZOOM_STEP); this.applyViewport(); }),
     );
-    aside.append(header, zoomRow, htmlElement('span', 'planner-instructions', 'Click to place points. Each stretch runs straight or at 45°, and corners are rounded. Cross large roads straight on to get an exit there.'));
+    aside.append(header, zoomRow, htmlElement('span', 'planner-instructions', 'Click to place points. Each stretch runs straight or at 45°, and corners are rounded. Cross boulevards straight on to get an exit there.'));
     const legend = htmlElement('div', 'planner-legend');
     legend.append(this.legendRow('#5CD68A', 'Exit fits at this crossing'), this.legendRow('#8A93A3', 'Passes over, needs 8 straight blocks each side for an exit'));
     aside.append(legend);

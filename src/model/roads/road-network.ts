@@ -7,6 +7,7 @@ import type { CityMap } from '../map/city-map';
 import { EDGE_NEIGHBOR_OFFSETS, TILE_COUNT, columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampHeight } from '../freeways/ramp-geometry';
 import type { RampPlacement, Tile } from '../map/tile';
+import { junctionControlOf } from './junction-rules';
 
 export const ELEVATED_NODE_OFFSET = TILE_COUNT;
 
@@ -64,7 +65,8 @@ export class RoadNetwork {
 
   /**
    * Work out a road block's signals and median gap from its surroundings.
-   * Signals stand at junctions involving a road bigger than small, and where an off-ramp lands.
+   * Signals stand where avenues and boulevards meet each other (see junction-rules), and where an
+   * off-ramp lands.
    * A boulevard's median opens beside a ramp foot so traffic can turn across it.
    */
   updateRoadFeatures(index: number): void {
@@ -78,8 +80,7 @@ export class RoadNetwork {
     const isBoulevardMiddle = [alongX, alongZ].some((road) => road?.tier === 'large' && road.lane === 1);
     tile.medianGap = this.hasRampFootWithinOneBlock(index) && isBoulevardMiddle && !tile.isJunction;
 
-    const bigJunction = !!alongX && !!alongZ && (alongX.tier !== 'small' || alongZ.tier !== 'small');
-    tile.hasSignals = bigJunction || this.isAtExitJunction(index);
+    tile.hasSignals = junctionControlOf(tile) === 'signals' || this.isAtExitJunction(index);
   }
 
   /**
@@ -109,6 +110,17 @@ export class RoadNetwork {
   private isOffRampFoot(index: number): boolean {
     if (this.map.freewayFeet.some((foot) => foot.isOffRamp && foot.tileIndex === index)) return true;
     return this.lastRampBlocksNear(index).some((ramp) => isOffRamp(ramp) && ramp.footIndex === index);
+  }
+
+  /**
+   * Whether a car going from block `from` into block `to` must stop first: it is on a road (the
+   * smallest size) arriving at a junction with an avenue or boulevard.
+   */
+  stopsBefore(from: number, to: number): boolean {
+    if (isElevatedNode(from) || isElevatedNode(to)) return false;
+    const fromTile = this.map.tile(from);
+    if (fromTile.isJunction || fromTile.mainRoadTier !== 'small') return false;
+    return junctionControlOf(this.map.tile(to)) === 'stop';
   }
 
   /** Blocks in a boulevard's or freeway's middle lane carry the median: cars never drive there. */

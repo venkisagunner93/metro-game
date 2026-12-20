@@ -20,6 +20,8 @@ import type { MaterialLibrary, SharedGeometries } from '../scene/world-scene';
 
 /** Cars stop here, part-way into a block, when its light is red. */
 const STOP_LINE_PROGRESS = 0.4;
+/** How long a car stands at a stop sign before going on. */
+const STOP_SIGN_WAIT_SECONDS = 0.7;
 /** Street cars keep this far right of a block's centre line. */
 const KEEP_RIGHT = 0.17;
 
@@ -33,6 +35,10 @@ interface StreetCar extends FleetCar {
   speed: number;
   /** On a two-lane ramp: which lane, -1 or +1. */
   rampLane: number;
+  /** Seconds (at normal speed) still to wait at a stop sign; 0 when moving. */
+  stopWait: number;
+  /** Already stopped at this block's stop sign: go on once the wait is over. */
+  stoppedHere: boolean;
 }
 
 interface FreewayCar extends FleetCar {
@@ -78,7 +84,7 @@ export class TrafficRenderer {
   }
 
   private newStreetCar(node: number, paint: number, speed: number): StreetCar {
-    return { body: CarFleet.newBody(), paint, visible: true, from: node, to: node, progress: 1, speed, rampLane: 0 };
+    return { body: CarFleet.newBody(), paint, visible: true, from: node, to: node, progress: 1, speed, rampLane: 0, stopWait: 0, stoppedHere: false };
   }
 
   /** The near ring moved: cars outside it go, and its share of the city's cars is recomputed. */
@@ -170,11 +176,25 @@ export class TrafficRenderer {
     const map = this.model.map;
     const roads = this.model.roads;
     for (const car of this.streetCars) {
+      if (car.stopWait > 0) {
+        // Standing at a stop sign.
+        car.stopWait -= secondsElapsed * speedMultiplier(gameSpeed);
+        this.placeStreetCar(car);
+        continue;
+      }
       const progressBefore = car.progress;
       const toTile = map.tile(tileIndexOfNode(car.to));
       const roadSpeed = isElevatedNode(car.to) ? 2 : ROAD_TIERS[toTile.mainRoadTier ?? 'small'].speedFactor;
       car.progress += secondsElapsed * car.speed * speedMultiplier(gameSpeed) * roadSpeed;
-      if (progressBefore <= STOP_LINE_PROGRESS && car.progress > STOP_LINE_PROGRESS && this.isRedLight(car.from, car.to)) car.progress = STOP_LINE_PROGRESS;
+      if (progressBefore <= STOP_LINE_PROGRESS && car.progress > STOP_LINE_PROGRESS) {
+        if (this.isRedLight(car.from, car.to)) {
+          car.progress = STOP_LINE_PROGRESS;
+        } else if (!car.stoppedHere && roads.stopsBefore(car.from, car.to)) {
+          car.progress = STOP_LINE_PROGRESS;
+          car.stopWait = STOP_SIGN_WAIT_SECONDS;
+          car.stoppedHere = true;
+        }
+      }
 
       if (car.progress >= 1) {
         if (!roads.isDrivable(car.to) || !this.isNearNode(car.to)) {
@@ -190,6 +210,7 @@ export class TrafficRenderer {
         car.from = car.to;
         car.to = pickOne(this.random, choices);
         car.progress = 0;
+        car.stoppedHere = false;
       }
       this.placeStreetCar(car);
     }

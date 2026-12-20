@@ -5,9 +5,16 @@ import * as THREE from 'three';
 import { indexAtPoint } from '../../model/map/grid';
 import { HALF_GRID } from '../../config';
 
+/** A point on the ground in blocks: block (c, r) spans c…c+1 and r…r+1. */
+export interface GroundPoint {
+  column: number;
+  row: number;
+}
+
 /** What MapPointer reports to; the game's ToolController implements it. */
 export interface BlockPointerHandler {
-  pointerDown(index: number, button: number): void;
+  /** `point` is exactly where the press landed, for tools that care where inside the block. */
+  pointerDown(index: number, button: number, point: GroundPoint | null): void;
   pointerMove(index: number): void;
   pointerUp(): void;
   hideHover(): void;
@@ -29,7 +36,8 @@ export class MapPointer {
       if (event.button === 0) {
         try { canvas.setPointerCapture(event.pointerId); } catch { /* capture is best-effort */ }
       }
-      handler.pointerDown(this.blockAt(event), event.button);
+      const point = this.groundPointAt(event);
+      handler.pointerDown(point ? indexAtPoint(point.column, point.row) : -1, event.button, point);
     };
     const move = (event: PointerEvent) => { handler.pointerMove(this.blockAt(event)); };
     const up = () => { handler.pointerUp(); };
@@ -50,11 +58,17 @@ export class MapPointer {
 
   /** The block index under a pointer event, or -1 off the map. */
   blockAt(event: { clientX: number; clientY: number }): number {
+    const point = this.groundPointAt(event);
+    return point ? indexAtPoint(point.column, point.row) : -1;
+  }
+
+  /** The ground point under a pointer event, in blocks, or null where the ray misses the ground. */
+  groundPointAt(event: { clientX: number; clientY: number }): GroundPoint | null {
     const bounds = this.canvas.getBoundingClientRect();
     this.pointer.set(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1);
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    if (!this.raycaster.ray.intersectPlane(this.ground, this.hit)) return -1;
-    return indexAtPoint(this.hit.x + HALF_GRID, this.hit.z + HALF_GRID);
+    if (!this.raycaster.ray.intersectPlane(this.ground, this.hit)) return null;
+    return { column: this.hit.x + HALF_GRID, row: this.hit.z + HALF_GRID };
   }
 
   dispose(): void {

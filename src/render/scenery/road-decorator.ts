@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { CityMap } from '../../model/map/city-map';
 import { columnOf, rowOf, worldX, worldZ, type Axis } from '../../model/map/grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../../model/freeways/ramp-geometry';
+import { hasCrosswalks, junctionControlOf, type JunctionControl } from '../../model/roads/junction-rules';
 import type { RoadNetwork } from '../../model/roads/road-network';
 import type { RoadLane, Tile } from '../../model/map/tile';
 import { SeededRandom } from '../../model/shared/random';
@@ -25,9 +26,13 @@ interface StreetPalette {
   median: THREE.Material;
   barrier: THREE.Material;
   signalHousing: THREE.Material;
+  stopSign: THREE.Material;
 }
 
 const CROSSWALK_STRIPE_SPACING = 0.16;
+/** Where a stop line sits in the block before a junction, measured from the block's centre. */
+const STOP_LINE_ALONG = 0.42;
+const STOP_SIGN_RED = 0xc8102e;
 const MAST_ARM_HEIGHT = 0.94;
 /** Signals under a deck hang at least this far in from its edge. */
 const DECK_EDGE_CLEARANCE = 0.08;
@@ -61,6 +66,7 @@ export class RoadDecorator {
       median: materials.solid(0x6fa75a),
       barrier: materials.solid(0xc9ccd1),
       signalHousing: materials.solid(0x23262b),
+      stopSign: materials.solid(STOP_SIGN_RED),
     };
     this.lampPools = new LampPoolMaker(materials);
   }
@@ -179,7 +185,16 @@ export class RoadDecorator {
       else parts.box(material, 1, height, width, 0, 0);
     };
 
-    if (road.tier === 'large' && road.lane === 1 && positionAlong % 2 === 1 && !hasDeckAbove && !tile.medianGap) {
+    // Junctions just ahead, on either side along the road, and how they're controlled.
+    const junctionAhead = (side: number): JunctionControl | null => {
+      const ahead = this.map.tileAt(columnOf(index) + (runsAlongZ ? 0 : side), rowOf(index) + (runsAlongZ ? side : 0));
+      return ahead ? junctionControlOf(ahead) : null;
+    };
+    const pocketSide = road.tier === 'large' && road.lane === 1 && !tile.medianGap
+      ? [1, -1].find((side) => junctionAhead(side) !== null) ?? 0
+      : 0;
+
+    if (road.tier === 'large' && road.lane === 1 && positionAlong % 2 === 1 && !hasDeckAbove && !tile.medianGap && !pocketSide) {
       this.addMedianLampPost(parts, runsAlongZ);
     }
 
@@ -195,6 +210,8 @@ export class RoadDecorator {
         if (road.lane === 1 && tile.medianGap) {
           line(paint.yellowPaint, -0.05);
           line(paint.yellowPaint, 0.05);
+        } else if (road.lane === 1 && pocketSide) {
+          this.addTurnPocket(parts, axis, pocketSide);
         } else if (road.lane === 1) {
           strip(paint.median, 0.4, 0.06);
           strip(paint.curb, 0.46, 0.04);
@@ -214,6 +231,11 @@ export class RoadDecorator {
           line(paint.whitePaint, 0.17, true);
         }
         break;
+    }
+
+    for (const side of [1, -1]) {
+      const control = junctionAhead(side);
+      if (control) this.addJunctionApproach(parts, axis, road, side, control);
     }
 
     if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, index, axis, road);
@@ -289,6 +311,95 @@ export class RoadDecorator {
     }
   }
 
+  /**
+   * The way traffic in a block of this road travels along it: +1, -1, or 0 for both ways (a road's
+   * single block). Traffic keeps right, so on avenues and boulevards the block with the lowest
+   * coordinate across carries traffic towards −x (roads along x) or +z (roads along z).
+   */
+  private static travelDirection(axis: Axis, road: RoadLane): number {
+    if (road.width === 1) return 0;
+    const firstLaneDirection = axis === 'x' ? -1 : 1;
+    if (road.lane === 0) return firstLaneDirection;
+    if (road.lane === road.width - 1) return -firstLaneDirection;
+    return 0;
+  }
+
+  /** Across the road, the side on a driver's right when travelling `direction` along `axis`. */
+  private static rightSide(axis: Axis, direction: number): number {
+    return axis === 'x' ? direction : -direction;
+  }
+
+  /**
+   * Markings in the block before a junction at `side`: on a road meeting an avenue or boulevard, a
+   * stop line across the lane arriving and a stop sign on the corner; before traffic lights, a stop
+   * line across every lane arriving. Open junctions (road meets road) get nothing.
+   */
+  private addJunctionApproach(parts: PartBuilder, axis: Axis, road: RoadLane, side: number, control: JunctionControl): void {
+    const stops = control === 'signals' || (control === 'stop' && road.tier === 'small');
+    if (!stops || road.tier === 'highway') return;
+    const travel = RoadDecorator.travelDirection(axis, road);
+    if (road.width > 1 && travel !== side) return; // this block's traffic is leaving the junction
+    if (road.tier === 'large' && road.lane === 1) return; // the median: its pocket has an arrow instead
+
+    const alongZ = axis === 'z';
+    const place = (along: number, across: number): [number, number] => (alongZ ? [across, along] : [along, across]);
+    const right = RoadDecorator.rightSide(axis, side);
+    // A road's one block carries both ways: the line spans the arriving half, curb to centre line.
+    const [acrossFrom, acrossTo] = road.width === 1 ? [0.03 * right, 0.43 * right] : [-0.43, 0.43];
+    const lineLength = Math.abs(acrossTo - acrossFrom);
+    const [lineX, lineZ] = place(side * STOP_LINE_ALONG, (acrossFrom + acrossTo) / 2);
+    if (alongZ) parts.box(this.palette.whitePaint, lineLength, 0.004, 0.06, lineX, lineZ, 0.002);
+    else parts.box(this.palette.whitePaint, 0.06, 0.004, lineLength, lineX, lineZ, 0.002);
+    if (control === 'stop') this.addStopSign(parts, axis, side, right);
+  }
+
+  /** A stop sign on the right-hand corner before a junction, facing traffic arriving. */
+  private addStopSign(parts: PartBuilder, axis: Axis, side: number, right: number): void {
+    const alongZ = axis === 'z';
+    const [postX, postZ] = alongZ ? [right * 0.45, side * 0.36] : [side * 0.36, right * 0.45];
+    parts.centredBox(this.materials.pole, 0.025, 0.42, 0.025, postX, 0.21, postZ);
+    // A red eight-sided plate on top, its face turned towards the oncoming drivers.
+    const plate = new THREE.Mesh(this.geometries.cylinder, this.palette.stopSign);
+    plate.scale.set(0.16, 0.014, 0.16);
+    plate.position.set(postX - (alongZ ? 0 : side * 0.02), 0.44, postZ - (alongZ ? side * 0.02 : 0));
+    if (alongZ) plate.rotation.x = Math.PI / 2;
+    else plate.rotation.z = Math.PI / 2;
+    parts.group.add(plate);
+  }
+
+  /**
+   * A boulevard's median in the block before a junction at `side`: the planted strip ends halfway,
+   * and the near half is a left-turn pocket for traffic arriving on the carriageway beside it.
+   */
+  private addTurnPocket(parts: PartBuilder, axis: Axis, side: number): void {
+    const alongZ = axis === 'z';
+    const place = (along: number, across: number): [number, number] => (alongZ ? [across, along] : [along, across]);
+    const [stripX, stripZ] = place(-side * 0.25, 0);
+    if (alongZ) {
+      parts.box(this.palette.median, 0.4, 0.06, 0.5, stripX, stripZ);
+      parts.box(this.palette.curb, 0.46, 0.04, 0.52, stripX, stripZ);
+    } else {
+      parts.box(this.palette.median, 0.5, 0.06, 0.4, stripX, stripZ);
+      parts.box(this.palette.curb, 0.52, 0.04, 0.46, stripX, stripZ);
+    }
+    // Arriving traffic travels towards `side`; its carriageway is the outer block on its right, and
+    // it turns left from the pocket's half next to that carriageway.
+    const right = RoadDecorator.rightSide(axis, side);
+    const pocketAcross = right * 0.2;
+    const paint = this.palette.whitePaint;
+    // Arrow: a stem along the pocket, then a short bar bending left at its tip.
+    const [stemX, stemZ] = place(side * 0.2, pocketAcross);
+    if (alongZ) parts.box(paint, 0.035, 0.004, 0.24, stemX, stemZ, 0.002);
+    else parts.box(paint, 0.24, 0.004, 0.035, stemX, stemZ, 0.002);
+    const [barX, barZ] = place(side * 0.31, pocketAcross - right * 0.06);
+    if (alongZ) parts.box(paint, 0.12, 0.004, 0.035, barX, barZ, 0.002);
+    else parts.box(paint, 0.035, 0.004, 0.12, barX, barZ, 0.002);
+    // A solid line between the pocket and the median strip's end.
+    const [edgeX, edgeZ] = place(0, 0);
+    if (alongZ) parts.box(this.palette.yellowPaint, 0.4, 0.004, 0.03, edgeX, edgeZ, 0.002);
+    else parts.box(this.palette.yellowPaint, 0.03, 0.004, 0.4, edgeX, edgeZ, 0.002);
+  }
+
   /** A double lamp on a boulevard's median, every other block. */
   private addMedianLampPost(parts: PartBuilder, runsAlongZ: boolean): void {
     const pole = this.materials.pole;
@@ -328,7 +439,8 @@ export class RoadDecorator {
   /* ---------- a junction ---------- */
 
   private decorateJunction(parts: PartBuilder, tile: Tile, column: number, row: number, sides: { roadNorth: boolean; roadSouth: boolean; roadWest: boolean; roadEast: boolean }): void {
-    if (tile.mainRoadTier !== 'highway') {
+    const control = junctionControlOf(tile);
+    if (tile.mainRoadTier !== 'highway' && control && hasCrosswalks(control)) {
       // Crosswalks where the junction meets an ordinary stretch of road.
       if (sides.roadNorth && !this.map.isJunctionAt(column, row - 1)) this.addCrosswalk(parts, 'north');
       if (sides.roadSouth && !this.map.isJunctionAt(column, row + 1)) this.addCrosswalk(parts, 'south');

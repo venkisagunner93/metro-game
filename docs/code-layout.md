@@ -22,7 +22,8 @@ src/
       storage/             how the map is stored: chunks of typed arrays, lot and structure
                            stores, running totals
     buildings/           lots, how they form and grow, building names
-    roads/               the road graph, road tiers, traffic signals, traffic flow
+    roads/               road sizes (road, avenue, boulevard), junction rules (open, stop sign,
+                         lights), the road graph, traffic signals, traffic flow
     freeways/            planned freeways, the planner's sketching rules, exits and ramps,
                          and which piece of a route lies in which chunk
     simulation/          the daily simulation, where in the region it runs, the treasury

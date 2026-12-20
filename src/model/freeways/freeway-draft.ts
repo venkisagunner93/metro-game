@@ -96,8 +96,8 @@ export class FreewayDraft {
       const row = Math.floor(from[1] + (to[1] - from[1]) * distance / length);
       if (column < 0 || row < 0 || column >= GRID_SIZE || row >= GRID_SIZE) continue;
       const kind = this.largeRoads(column, row);
-      if (kind === 'junction') return 'Cross large roads between junctions, not through one.';
-      if ((kind === 'alongX' && directionColumn !== 0) || (kind === 'alongZ' && directionRow !== 0)) return 'Cross large roads straight on, at 90°.';
+      if (kind === 'junction') return 'Cross boulevards between junctions, not through one.';
+      if ((kind === 'alongX' && directionColumn !== 0) || (kind === 'alongZ' && directionRow !== 0)) return 'Cross boulevards straight on, at 90°.';
     }
     return '';
   }

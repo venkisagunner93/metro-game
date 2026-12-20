@@ -119,11 +119,11 @@ export class ExitPlanner {
     if (tile.freewayRouteId !== null && !tile.elevated) return { error: this.plannedFreewayMessage(tile, index, plannedExits), cells: [] };
 
     const deck = tile.deck;
-    if (!deck || !tile.isRoad) return { error: 'Click a large road that passes under a freeway.', cells: [] };
+    if (!deck || !tile.isRoad) return { error: 'Click a boulevard that passes under a freeway.', cells: [] };
 
     const { axis } = deck;
     const crossAxis: Axis = axis === 'x' ? 'z' : 'x';
-    if (!tile.hasLargeRoadAlong(crossAxis)) return { error: 'Exits connect only to large roads. Smaller roads pass under.', cells: [] };
+    if (!tile.hasLargeRoadAlong(crossAxis)) return { error: 'Exits connect only to boulevards. Roads and avenues pass under.', cells: [] };
 
     const along = axis === 'x' ? columnOf(index) : rowOf(index);
     const centreLine = (axis === 'x' ? rowOf(index) : columnOf(index)) - (deck.lane - 1);
@@ -162,7 +162,7 @@ export class ExitPlanner {
     const routeId = tile.freewayRouteId;
     if (routeId !== null && plannedExits?.hasExitNear(routeId, index, 3)) return 'This crossing already has its exits. Freeway exits build themselves.';
     const crossesLargeRoad = tile.hasLargeRoadAlong('x') || tile.hasLargeRoadAlong('z');
-    if (!crossesLargeRoad) return 'Exits connect only to large roads. Draw a large road under the freeway and its exits build themselves.';
+    if (!crossesLargeRoad) return 'Exits connect only to boulevards. Draw a boulevard under the freeway and its exits build themselves.';
     return 'No room for an exit here. The freeway needs 8 straight blocks on each side, crossing at 90°.';
   }
 

@@ -38,13 +38,13 @@ export const TOOLS: readonly ToolDefinition[] = [
   {
     id: 'road', name: 'Roads', iconPath: 'M4 20L9 4M20 20L15 4M12 6v2M12 11v2M12 16v2',
     options: [
-      { id: 'small', label: 'Small road', price: '$0.1M', dotColor: '#9AA1AB' },
-      { id: 'medium', label: 'Medium road', price: '$0.3M', dotColor: '#6E7888' },
-      { id: 'large', label: 'Large road', price: '$0.6M', dotColor: '#5CD68A' },
+      { id: 'small', label: 'Road', price: '$0.1M', dotColor: '#9AA1AB' },
+      { id: 'medium', label: 'Avenue', price: '$0.3M', dotColor: '#6E7888' },
+      { id: 'large', label: 'Boulevard', price: '$0.6M', dotColor: '#5CD68A' },
       { id: 'highway', label: 'Freeway', price: 'Plan', dotColor: '#F5B83D' },
       { id: 'exit', label: 'Exit', price: '$1.2M', dotColor: '#B48CF2' },
     ],
-    hint: 'Drag along the centre line. Freeway opens the planner, where you sketch routes for the city to build. For an exit, click a large road that passes under a freeway.',
+    hint: 'Drag a straight line; draw a second stroke to turn a corner. Junctions sort themselves out: roads stop at avenues and boulevards, which get traffic lights where they meet. Freeway opens the planner. For an exit, click a boulevard that passes under a freeway.',
   },
   {
     id: 'zone', name: 'Zones', iconPath: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
@@ -124,5 +124,16 @@ function drawHint(draw: DrawSummary, balance: number): string {
     ? `${String(draw.buildCount)} ${draw.buildCount === 1 ? 'block' : 'blocks'}, $${draw.cost.toFixed(1)}M`
     : 'Nothing new to build';
   const blocked = draw.blockedCount ? `, ${String(draw.blockedCount)} blocked` : '';
-  return built + blocked + shortOfMoney;
+  return built + blocked + shortOfMoney + junctionSummary(draw.junctions);
+}
+
+/** " · 1 junction with lights, 2 with stop signs" — what the drawn road's junctions will be. */
+function junctionSummary(junctions: { open: number; stop: number; signals: number }): string {
+  const parts: string[] = [];
+  if (junctions.signals) parts.push(`${String(junctions.signals)} with lights`);
+  if (junctions.stop) parts.push(`${String(junctions.stop)} with stop signs`);
+  if (junctions.open) parts.push(`${String(junctions.open)} open`);
+  if (!parts.length) return '';
+  const total = junctions.signals + junctions.stop + junctions.open;
+  return ` · ${String(total)} ${total === 1 ? 'junction' : 'junctions'}: ${parts.join(', ')}`;
 }

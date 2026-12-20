@@ -9,7 +9,7 @@ export const NOTE_DURATION_MS = 3500;
 
 /** What a road or exit drag would build, for the chip in the corner. */
 export type DrawSummary =
-  | { kind: 'road'; buildCount: number; cost: number; blockedCount: number }
+  | { kind: 'road'; buildCount: number; cost: number; blockedCount: number; junctions: { open: number; stop: number; signals: number } }
   | { kind: 'exit'; cost: number; error: string };
 
 export class GameSession {

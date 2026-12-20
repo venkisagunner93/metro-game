@@ -35,7 +35,7 @@ describe('toolChip', () => {
   });
 
   it('follows a change of option', () => {
-    expect(toolChip('road', { road: 'large' }).title).toBe('Roads: Large road');
+    expect(toolChip('road', { road: 'large' }).title).toBe('Roads: Boulevard');
   });
 
   it('shows just the name, with the plain dot, for tools without options', () => {
@@ -45,15 +45,23 @@ describe('toolChip', () => {
   });
 });
 
+const NO_JUNCTIONS = { open: 0, stop: 0, signals: 0 };
+
 describe('toolChip while drawing', () => {
   it('sums up a road drag', () => {
-    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 12, cost: 1.2, blockedCount: 2 }, 100).hint).toBe('12 blocks, $1.2M, 2 blocked');
-    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 1, cost: 0.1, blockedCount: 0 }, 100).hint).toBe('1 block, $0.1M');
-    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 0, cost: 0, blockedCount: 0 }, 100).hint).toBe('Nothing new to build');
+    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 12, cost: 1.2, blockedCount: 2, junctions: NO_JUNCTIONS }, 100).hint).toBe('12 blocks, $1.2M, 2 blocked');
+    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 1, cost: 0.1, blockedCount: 0, junctions: NO_JUNCTIONS }, 100).hint).toBe('1 block, $0.1M');
+    expect(toolChip('road', { road: 'small' }, { kind: 'road', buildCount: 0, cost: 0, blockedCount: 0, junctions: NO_JUNCTIONS }, 100).hint).toBe('Nothing new to build');
+  });
+
+  it('says what the junctions on the drawn road will be', () => {
+    const junctions = { open: 1, stop: 2, signals: 1 };
+    expect(toolChip('road', { road: 'medium' }, { kind: 'road', buildCount: 8, cost: 1.2, blockedCount: 0, junctions }, 100).hint)
+      .toBe('8 blocks, $1.2M · 4 junctions: 1 with lights, 2 with stop signs, 1 open');
   });
 
   it('warns when the treasury cannot pay', () => {
-    expect(toolChip('road', { road: 'large' }, { kind: 'road', buildCount: 30, cost: 6, blockedCount: 0 }, 5).hint).toBe('30 blocks, $6.0M, not enough money');
+    expect(toolChip('road', { road: 'large' }, { kind: 'road', buildCount: 30, cost: 6, blockedCount: 0, junctions: NO_JUNCTIONS }, 5).hint).toBe('30 blocks, $6.0M, not enough money');
   });
 
   it('explains why an exit does not fit, or what it costs', () => {

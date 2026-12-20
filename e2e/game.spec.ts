@@ -110,10 +110,10 @@ test('keeps the city when going to the District layer and back', async ({ page }
   expect(errors).toEqual([]);
 });
 
-test('draws a medium road by dragging, and pays for it', async ({ page }) => {
+test('draws an avenue by dragging, and pays for it', async ({ page }) => {
   const errors = await openGame(page);
-  await chooseToolOption(page, 'Roads', 'Medium road');
-  await expect(page.locator('#tool-chip-title')).toHaveText('Roads: Medium road');
+  await chooseToolOption(page, 'Roads', 'Avenue');
+  await expect(page.locator('#tool-chip-title')).toHaveText('Roads: Avenue');
 
   const before = await balance(page);
   const start = await screenPositionOf(page, OPEN_ROAD_START);

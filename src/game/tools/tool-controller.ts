@@ -5,6 +5,7 @@ import type { CityModel } from '../../model/city/city-model';
 import type { ExitPlan, RampCell } from '../../model/freeways/exit-planner';
 import type { Lot } from '../../model/buildings/lot';
 import type { RoadDrawPlan } from '../../model/city/city-editor';
+import { columnOf, rowOf } from '../../model/map/grid';
 import { isZone, type ServiceKind, type ZoneKind } from '../../model/map/tile';
 import type { GameSession } from '../game-session';
 
@@ -24,6 +25,8 @@ type ExitPlanResult = ExitPlan | { error: string; cells: RampCell[] };
 
 interface RoadDrag {
   start: number;
+  /** Where in the start block the press landed (0…1 across each way), for placing avenues. */
+  startWithin: { column: number; row: number };
   current: number;
   plan: { kind: 'road'; plan: RoadDrawPlan } | { kind: 'exit'; plan: ExitPlanResult };
 }
@@ -47,13 +50,15 @@ export class ToolController {
     return this.drag !== null;
   }
 
-  /** A press on a block (index -1 when off the map). Only the left button builds. */
-  pointerDown(index: number, button: number): void {
+  /** A press on a block (index -1 when off the map), at a point in blocks. Only the left button builds. */
+  pointerDown(index: number, button: number, point: { column: number; row: number } | null = null): void {
     if (this.drag && button !== 0) { this.cancelDrawing(); return; }
     const tool = this.session.tool;
     if (button !== 0 || tool === 'look' || index < 0) return;
     if (tool === 'road') {
-      this.drag = { start: index, current: index, plan: this.planDrag(index, index) };
+      const startWithin = point ? { column: point.column - Math.floor(point.column), row: point.row - Math.floor(point.row) } : { column: 0.5, row: 0.5 };
+      this.drag = { start: index, startWithin, current: index, plan: { kind: 'road', plan: this.model.editor.planRoad(index, index, 'small') } };
+      this.drag.plan = this.planDrag(this.drag);
       return;
     }
     this.painting = tool !== 'select';
@@ -64,7 +69,7 @@ export class ToolController {
   pointerMove(index: number): void {
     if (this.drag && index >= 0 && index !== this.drag.current) {
       this.drag.current = index;
-      this.drag.plan = this.planDrag(this.drag.start, index);
+      this.drag.plan = this.planDrag(this.drag);
     }
     this.showHoverFor(index);
     if (this.painting && index >= 0 && index !== this.lastPainted) {
@@ -135,7 +140,8 @@ export class ToolController {
     return road === 'medium' || road === 'large' || road === 'exit' ? road : 'small';
   }
 
-  private planDrag(start: number, end: number): RoadDrag['plan'] {
+  private planDrag(drag: RoadDrag): RoadDrag['plan'] {
+    const { start, current: end } = drag;
     const road = this.chosenRoad();
     if (road === 'exit') {
       const plan = this.model.editor.planExit(end);
@@ -143,9 +149,13 @@ export class ToolController {
       this.session.setDrawSummary({ kind: 'exit', cost: 1.2, error: plan.error });
       return { kind: 'exit', plan };
     }
-    const plan = this.model.editor.planRoad(start, end, road);
+    // An avenue's two blocks straddle the line drawn: the second block goes on whichever side of
+    // the start block's centre the press landed.
+    const runsAlongX = Math.abs(columnOf(end) - columnOf(start)) >= Math.abs(rowOf(end) - rowOf(start));
+    const across = runsAlongX ? drag.startWithin.row : drag.startWithin.column;
+    const plan = this.model.editor.planRoad(start, end, road, across < 0.5 ? -1 : 1);
     this.feedback.showGhost(plan.cells);
-    this.session.setDrawSummary({ kind: 'road', buildCount: plan.buildCount, cost: plan.cost, blockedCount: plan.blockedCount });
+    this.session.setDrawSummary({ kind: 'road', buildCount: plan.buildCount, cost: plan.cost, blockedCount: plan.blockedCount, junctions: plan.junctions });
     return { kind: 'road', plan };
   }
 

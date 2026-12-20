@@ -48,11 +48,36 @@ describe('CityEditor', () => {
     for (const index of lot?.tiles ?? []) expect(city.map.tile(index).lot).toBeNull();
   });
 
-  it('draws an L: along the longer direction first, then the shorter', () => {
+  it('draws one straight road, along the direction dragged furthest', () => {
     const cells = city.editor.roadCells(open(), open(4, 2), 'small');
-    expect(cells).toHaveLength(7);
-    expect(cells.filter((cell) => cell.axes.x)).toHaveLength(5);
-    expect(cells.filter((cell) => cell.axes.z)).toHaveLength(3); // the corner block carries both
+    expect(cells).toHaveLength(5);
+    expect(cells.every((cell) => cell.axes.x && !cell.axes.z)).toBe(true);
+    expect(cells.map((cell) => cell.index)).toEqual([0, 1, 2, 3, 4].map((step) => open(step)));
+  });
+
+  it('puts an avenue’s second block on the side of the line the drag started on', () => {
+    const below = city.editor.roadCells(open(0, 3), open(4, 3), 'medium', 1);
+    const above = city.editor.roadCells(open(0, 3), open(4, 3), 'medium', -1);
+    expect(new Set(below.map((cell) => cell.index))).toContain(open(0, 4));
+    expect(new Set(above.map((cell) => cell.index))).toContain(open(0, 2));
+    // Lane 0 is always the block with the smaller coordinate.
+    expect(above.find((cell) => cell.index === open(0, 2))?.axes.x?.lane).toBe(0);
+  });
+
+  it('carries a road on across an avenue it ends on, so the junction joins both blocks', () => {
+    city.editor.buildRoad(city.editor.planRoad(open(0, 4), open(8, 4), 'medium', 1));
+    // A road drawn from the north, stopping on the avenue's first block.
+    const cells = city.editor.roadCells(open(3, 0), open(3, 4), 'small');
+    expect(cells.map((cell) => cell.index)).toContain(open(3, 5));
+    const plan = city.editor.planRoad(open(3, 0), open(3, 4), 'small');
+    expect(plan.junctions).toEqual({ open: 0, stop: 1, signals: 0 });
+  });
+
+  it('counts the junctions a new road makes, by how they will be controlled', () => {
+    city.editor.buildRoad(city.editor.planRoad(open(0, 2), open(10, 2), 'small'));
+    city.editor.buildRoad(city.editor.planRoad(open(0, 6), open(10, 6), 'large'));
+    const plan = city.editor.planRoad(open(5, 0), open(5, 9), 'medium', 1);
+    expect(plan.junctions).toEqual({ open: 0, stop: 1, signals: 1 });
   });
 
   it('spreads a large road over three parallel lanes', () => {
@@ -80,7 +105,7 @@ describe('CityEditor', () => {
 
   it('only builds exits on large roads under a freeway', () => {
     const plainStreet = indexAt(CITY_ORIGIN + 2, CITY_ORIGIN + 3);
-    expect(city.editor.planExit(plainStreet).error).toBe('Click a large road that passes under a freeway.');
+    expect(city.editor.planExit(plainStreet).error).toBe('Click a boulevard that passes under a freeway.');
   });
 
   it('removes a whole exit when one ramp is bulldozed, reopening the freeway lanes', () => {
