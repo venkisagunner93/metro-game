@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CITY_ORIGIN } from '../../config';
-import { PARK_COST } from './city-editor';
+import { CityEditor, PARK_COST } from './city-editor';
 import { CityModel } from './city-model';
 import { indexAt } from '../map/grid';
 import { SeededRandom } from '../shared/random';
@@ -144,5 +144,48 @@ describe('turning corners', () => {
     const corner = city.map.findIndices((tile) => tile.isJunction)[0] ?? -1;
     expect(city.roads.junctionShapeAt(corner)?.bend).toBeNull();
     expect(city.roads.junctionControlAt(corner)).toBe('signals');
+  });
+});
+
+describe('laying roads stretch by stretch', () => {
+  let city: CityModel;
+  beforeEach(() => {
+    city = new CityModel(new SeededRandom(10));
+    city.newCity();
+  });
+
+  it('snaps the start to where the road’s centre line can run', () => {
+    expect(CityEditor.snapToCentreLine([10.3, 20.8], 'small')).toEqual([10.5, 20.5]);
+    expect(CityEditor.snapToCentreLine([10.3, 20.8], 'large')).toEqual([10.5, 20.5]);
+    expect(CityEditor.snapToCentreLine([10.3, 20.8], 'medium')).toEqual([10, 21]);
+  });
+
+  it('lays a stretch whose centre line runs from the start point to where it ends', () => {
+    const stretch = city.editor.planStretch([5.5, 5.5], [10.2, 5.9], 'small');
+    expect(stretch?.end).toEqual([10.5, 5.5]);
+    expect(stretch?.plan.cells.map((cell) => cell.index)).toEqual([5, 6, 7, 8, 9, 10].map((column) => indexAt(column, 5)));
+    // An avenue from a corner covers the blocks either side of its centre line.
+    const avenue = city.editor.planStretch([5, 8], [5, 13], 'medium');
+    expect(avenue?.end).toEqual([5, 13]);
+    expect(new Set(avenue?.plan.cells.map((cell) => cell.index))).toEqual(new Set([8, 9, 10, 11, 12].flatMap((row) => [indexAt(4, row), indexAt(5, row)])));
+    // Close to 45°, a diagonal from the exact start point.
+    expect(city.editor.planStretch([5.5, 5.5], [9.9, 10.3], 'small')?.plan.path?.points).toEqual([[5.5, 5.5], [10.5, 10.5]]);
+    expect(city.editor.planStretch([5.5, 5.5], [5.6, 5.4], 'small')).toBeNull();
+  });
+
+  it('turns a corner with a curve when the next stretch starts where the last ended', () => {
+    const first = city.editor.planStretch([5.5, 20.5], [12.5, 20.5], 'small');
+    if (!first) throw new Error('a stretch');
+    city.editor.buildRoad(first.plan);
+    const second = city.editor.planStretch(first.end, [first.end[0] + 5, first.end[1] + 5], 'small');
+    expect(second?.plan.path?.clearsGridBlocks?.length).toBeGreaterThan(0);
+    if (!second) throw new Error('a curve');
+    city.editor.buildRoad(second.plan);
+    // A third stretch from where the curve ended extends the same road, with another curve.
+    const third = city.editor.planStretch(second.end, [second.end[0], second.end[1] + 6], 'small');
+    expect(third?.plan.path?.replaces).toBeDefined();
+    if (third) city.editor.buildRoad(third.plan);
+    expect(city.map.paths.count).toBe(1);
+    expect([...city.map.paths.all()][0]?.points.length).toBe(4);
   });
 });

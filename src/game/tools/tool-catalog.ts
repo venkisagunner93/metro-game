@@ -44,7 +44,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       { id: 'highway', label: 'Freeway', price: 'Plan', dotColor: '#F5B83D' },
       { id: 'exit', label: 'Exit', price: '$1.2M', dotColor: '#B48CF2' },
     ],
-    hint: 'Drag a straight line; draw a second stroke to turn a corner. Junctions sort themselves out: roads stop at avenues and boulevards, which get traffic lights where they meet. Freeway opens the planner. For an exit, click a boulevard that passes under a freeway.',
+    hint: 'Click to start, then click to lay each stretch: straight or at 45°, with curves at the corners. Click the same spot twice, or press Esc, to finish. Junctions sort themselves out. Freeway opens the planner; for an exit, click a boulevard under a freeway.',
   },
   {
     id: 'zone', name: 'Zones', iconPath: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',

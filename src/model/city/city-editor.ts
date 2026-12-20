@@ -43,6 +43,14 @@ function snappedStroke(from: readonly [number, number], to: readonly [number, nu
 
 /** Centre lines of planned roads, for previews. */
 const RoadEditorLines = {
+  /**
+   * A stretch's plan and where it really ends: a curve continuing a road ends where its path ends
+   * (it starts from the road's end edge, not the point clicked), so the next stretch joins it.
+   */
+  withActualEnd(plan: RoadDrawPlan, planned: [number, number]): { plan: RoadDrawPlan; end: [number, number] } {
+    const pathEnd = plan.path?.points[plan.path.points.length - 1];
+    return { plan, end: pathEnd ? [pathEnd[0], pathEnd[1]] : planned };
+  },
   /** A straight stroke's centre line: along its blocks from first edge to last, through the middle of its lanes. */
   gridCentreLine(cells: readonly { index: number; axes: RoadAxes }[]): [number, number][] {
     const first = cells[0];
@@ -302,13 +310,67 @@ export class CityEditor {
     return 'blocked';
   }
 
-  planRoad(startIndex: number, endIndex: number, tier: DrawableRoadTier, avenueSide: -1 | 1 = 1): RoadDrawPlan {
+  /**
+   * The nearest point to `point` (in blocks) where a road of `tier` can have its centre line: a
+   * block's centre for roads and boulevards (an odd number of blocks wide), a block's corner for
+   * avenues (two blocks wide, the centre line between them).
+   */
+  static snapToCentreLine(point: readonly [number, number], tier: DrawableRoadTier): [number, number] {
+    if (ROAD_TIERS[tier].widthInBlocks % 2 === 0) return [Math.round(point[0]), Math.round(point[1])];
+    return [Math.floor(point[0]) + 0.5, Math.floor(point[1]) + 0.5];
+  }
+
+  /**
+   * One stretch of road whose centre line starts at `from` (already on the centre-line grid) and
+   * heads towards `toward`, along the nearest of the eight directions, for as many whole blocks as
+   * the pointer went: the plan, and where the stretch ends (the next stretch starts there). Null
+   * when `toward` is too close to `from` to go anywhere.
+   */
+  planStretch(from: readonly [number, number], toward: readonly [number, number], tier: DrawableRoadTier): { plan: RoadDrawPlan; end: [number, number] } | null {
+    const stroke = snappedStroke(from, toward);
+    if (!stroke) return null;
+    const [columnStep, rowStep] = stroke.direction;
+    const end: [number, number] = [from[0] + columnStep * stroke.steps, from[1] + rowStep * stroke.steps];
+    const blockAt = (column: number, row: number) => indexAt(Math.max(0, Math.min(this.map.size - 1, Math.floor(column))), Math.max(0, Math.min(this.map.size - 1, Math.floor(row))));
+    if (columnStep !== 0 && rowStep !== 0) {
+      // A diagonal: its blocks are the ones just inside each end, and its centre line is exact.
+      const startIndex = blockAt(from[0] + columnStep * 0.01, from[1] + rowStep * 0.01);
+      const endIndex = blockAt(end[0] - columnStep * 0.01, end[1] - rowStep * 0.01);
+      return RoadEditorLines.withActualEnd(this.planRoad(startIndex, endIndex, tier, 1, [[from[0], from[1]], end]), end);
+    }
+    const alongX = columnStep !== 0;
+    const direction = alongX ? columnStep : rowStep;
+    const along = alongX ? from[0] : from[1];
+    const across = alongX ? from[1] : from[0];
+    let firstAlong: number;
+    let lastAlong: number;
+    let acrossBlock: number;
+    if (ROAD_TIERS[tier].widthInBlocks % 2 === 0) {
+      // An avenue runs from a corner: the blocks between the ends, with lanes either side of `across`.
+      firstAlong = direction > 0 ? along : along - 1;
+      lastAlong = direction > 0 ? along + stroke.steps - 1 : along - stroke.steps;
+      acrossBlock = across;
+    } else {
+      firstAlong = Math.floor(along);
+      lastAlong = Math.floor(along) + direction * stroke.steps;
+      acrossBlock = Math.floor(across);
+    }
+    const startIndex = alongX ? blockAt(firstAlong, acrossBlock) : blockAt(acrossBlock, firstAlong);
+    const endIndex = alongX ? blockAt(lastAlong, acrossBlock) : blockAt(acrossBlock, lastAlong);
+    return RoadEditorLines.withActualEnd(this.planRoad(startIndex, endIndex, tier, ROAD_TIERS[tier].widthInBlocks === 2 ? -1 : 1), end);
+  }
+
+  /**
+   * @param diagonalLine for a diagonal, its exact centre line (from where the press snapped to, in
+   *   blocks); by default it runs from the start block's centre.
+   */
+  planRoad(startIndex: number, endIndex: number, tier: DrawableRoadTier, avenueSide: -1 | 1 = 1, diagonalLine?: [[number, number], [number, number]]): RoadDrawPlan {
     // A stroke that continues from a road's end turns with a curve; a stroke ending on a road's end
     // counts as starting there.
     const continued = this.continuation(startIndex, endIndex, tier) ?? this.continuation(endIndex, startIndex, tier);
     if (continued) return this.planPath(continued.points, tier, continued);
     const diagonal = this.diagonalPoints(startIndex, endIndex);
-    if (diagonal) return this.planPath(diagonal, tier);
+    if (diagonal) return this.planPath(diagonalLine ?? diagonal, tier);
     const cells = this.roadCells(startIndex, endIndex, tier, avenueSide).map((cell) => ({ ...cell, status: this.roadCellStatus(cell) }));
     let buildCount = 0;
     let blockedCount = 0;

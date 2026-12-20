@@ -1,7 +1,12 @@
-/* Turns pointer actions on map blocks into editor actions, with hover and drawing previews. */
+/* Turns pointer actions on map blocks into editor actions, with hover and drawing previews.
+
+   Roads are laid like the freeway planner's routes: click to start, then each click (or drag) lays
+   the next stretch from where the last one ended, along the nearest of eight directions, its centre
+   line following the pointer. Corners become curves as stretches join. Clicking the same spot twice,
+   pressing Escape or right-clicking finishes. */
 
 import { ROAD_TIERS } from '../../model/roads/road-tiers';
-import type { DrawableRoadTier, PaintTool } from '../../model/city/city-editor';
+import { CityEditor, type DrawableRoadTier, type PaintTool } from '../../model/city/city-editor';
 import type { CityModel } from '../../model/city/city-model';
 import type { ExitPlan, RampCell } from '../../model/freeways/exit-planner';
 import type { Lot } from '../../model/buildings/lot';
@@ -28,42 +33,74 @@ const ZONE_HOVER: Readonly<Record<ZoneKind, number>> = { R: 0x6cbf6a, C: 0x5a95d
 
 type ExitPlanResult = ExitPlan | { error: string; cells: RampCell[] };
 
-interface RoadDrag {
-  start: number;
-  /** Where in the start block the press landed (0…1 across each way), for placing avenues. */
-  startWithin: { column: number; row: number };
+/** An exit being placed: press on a boulevard under a freeway, release to build. */
+interface ExitDrag {
   current: number;
-  plan: { kind: 'road'; plan: RoadDrawPlan } | { kind: 'exit'; plan: ExitPlanResult };
+  plan: ExitPlanResult;
 }
+
+/** A road being laid, stretch by stretch. Points are in blocks. */
+interface RoadChain {
+  /** Where the next stretch starts, on the road's centre-line grid. */
+  from: [number, number];
+  /** Where the pointer is. */
+  pointer: [number, number];
+  /** Where the button went down, while it's held. */
+  pressedAt: [number, number] | null;
+  /** This press started the chain: releasing it without dragging keeps the chain waiting. */
+  startedByThisPress: boolean;
+  plan: RoadDrawPlan | null;
+}
+
+type GroundPoint = { column: number; row: number };
+
+/** A press that moves less than this (in blocks) before release is a click, not a drag. */
+const CLICK_TOLERANCE = 0.4;
 
 const PLACEABLE_SERVICES = new Set<string>(['School', 'Clinic', 'Police', 'Transit']);
 
 export class ToolController {
   private painting = false;
   private lastPainted = -1;
-  private drag: RoadDrag | null = null;
+  private exitDrag: ExitDrag | null = null;
+  private chain: RoadChain | null = null;
 
   constructor(
     private readonly model: CityModel,
     private readonly session: GameSession,
     private readonly feedback: MapFeedback,
   ) {
-    session.subscribe(() => { this.showSelectionOutline(); });
+    session.subscribe(() => {
+      this.showSelectionOutline();
+      // Picking another tool finishes the road being laid.
+      if (this.chain && this.session.tool !== 'road') this.cancelDrawing();
+    });
   }
 
   get isDrawing(): boolean {
-    return this.drag !== null;
+    return this.exitDrag !== null || this.chain !== null;
   }
 
   /** A press on a block (index -1 when off the map), at a point in blocks. Only the left button builds. */
-  pointerDown(index: number, button: number, point: { column: number; row: number } | null = null): void {
-    if (this.drag && button !== 0) { this.cancelDrawing(); return; }
+  pointerDown(index: number, button: number, point: GroundPoint | null = null): void {
+    if (this.isDrawing && button !== 0) { this.cancelDrawing(); return; }
     const tool = this.session.tool;
     if (button !== 0 || tool === 'look' || index < 0) return;
     if (tool === 'road') {
-      const startWithin = point ? { column: point.column - Math.floor(point.column), row: point.row - Math.floor(point.row) } : { column: 0.5, row: 0.5 };
-      this.drag = { start: index, startWithin, current: index, plan: { kind: 'road', plan: this.model.editor.planRoad(index, index, 'small') } };
-      this.drag.plan = this.planDrag(this.drag);
+      const road = this.chosenRoad();
+      if (road === 'exit') {
+        this.exitDrag = { current: index, plan: this.planExit(index) };
+        return;
+      }
+      const here: [number, number] = point ? [point.column, point.row] : [columnOf(index) + 0.5, rowOf(index) + 0.5];
+      if (this.chain) {
+        this.chain.pressedAt = here;
+        this.chain.pointer = here;
+        this.chain.startedByThisPress = false;
+      } else {
+        this.chain = { from: CityEditor.snapToCentreLine(here, road), pointer: here, pressedAt: here, startedByThisPress: true, plan: null };
+      }
+      this.updateRoadPreview();
       return;
     }
     this.painting = tool !== 'select';
@@ -71,12 +108,16 @@ export class ToolController {
     this.applyTool(index);
   }
 
-  pointerMove(index: number): void {
-    if (this.drag && index >= 0 && index !== this.drag.current) {
-      this.drag.current = index;
-      this.drag.plan = this.planDrag(this.drag);
+  pointerMove(index: number, point: GroundPoint | null = null): void {
+    if (this.exitDrag && index >= 0 && index !== this.exitDrag.current) {
+      this.exitDrag.current = index;
+      this.exitDrag.plan = this.planExit(index);
     }
-    this.showHoverFor(index);
+    if (this.chain && point) {
+      this.chain.pointer = [point.column, point.row];
+      this.updateRoadPreview();
+    }
+    this.showHoverFor(index, point);
     if (this.painting && index >= 0 && index !== this.lastPainted) {
       this.lastPainted = index;
       this.applyTool(index);
@@ -85,7 +126,25 @@ export class ToolController {
 
   pointerUp(): void {
     this.painting = false;
-    if (this.drag) this.commitDrag();
+    if (this.exitDrag) this.commitExit();
+    const chain = this.chain;
+    if (!chain?.pressedAt) return;
+    const pressedAt = chain.pressedAt;
+    chain.pressedAt = null;
+    const dragged = Math.hypot(chain.pointer[0] - pressedAt[0], chain.pointer[1] - pressedAt[1]) > CLICK_TOLERANCE;
+    const stretch = this.model.editor.planStretch(chain.from, chain.pointer, this.chosenRoadTier());
+    if (stretch && (dragged || !chain.startedByThisPress)) {
+      // Lay this stretch; the next one starts where it ends.
+      const result = this.model.editor.buildRoad(stretch.plan);
+      if (result) this.session.showNote(result);
+      else chain.from = stretch.end;
+    } else if (!stretch && !chain.startedByThisPress) {
+      // The same spot clicked again: done.
+      this.cancelDrawing();
+      return;
+    }
+    chain.startedByThisPress = false;
+    this.updateRoadPreview();
   }
 
   hideHover(): void {
@@ -93,11 +152,14 @@ export class ToolController {
     this.feedback.showCursor(null);
   }
 
+  /** Stop drawing: finish the road being laid (what's built stays) or drop the exit being placed. */
   cancelDrawing(): void {
-    if (!this.drag) return;
-    this.drag = null;
+    if (!this.isDrawing) return;
+    this.exitDrag = null;
+    this.chain = null;
     this.feedback.clearGhost();
     this.feedback.showRoadPreview(null);
+    this.feedback.showCursor(null);
     this.session.setDrawSummary(null);
   }
 
@@ -115,16 +177,19 @@ export class ToolController {
     }
   }
 
-  private showHoverFor(index: number): void {
+  private showHoverFor(index: number, point: GroundPoint | null = null): void {
     if (index < 0 || this.session.tool === 'look') {
       this.hideHover();
       this.feedback.showCursor(null);
       return;
     }
-    // Roads: a round marker where the road would start (hidden while dragging: the preview shows).
-    if (this.session.tool === 'road' && this.chosenRoad() !== 'exit') {
+    // Roads: a round marker on the centre-line point a road would start from (or, while laying a
+    // road, where the next stretch starts).
+    const road = this.session.tool === 'road' ? this.chosenRoad() : null;
+    if (road && road !== 'exit') {
       this.feedback.showHover(-1, HOVER_OK);
-      this.feedback.showCursor(this.drag ? null : [columnOf(index) + 0.5, rowOf(index) + 0.5], this.hoverColorAt(index) === HOVER_REFUSED && !this.model.map.tile(index).isRoad ? HOVER_REFUSED : HOVER_OK);
+      const here: [number, number] = point ? [point.column, point.row] : [columnOf(index) + 0.5, rowOf(index) + 0.5];
+      this.feedback.showCursor(this.chain ? this.chain.from : CityEditor.snapToCentreLine(here, road));
       return;
     }
     this.feedback.showCursor(null);
@@ -158,40 +223,49 @@ export class ToolController {
     return road === 'medium' || road === 'large' || road === 'exit' ? road : 'small';
   }
 
-  private planDrag(drag: RoadDrag): RoadDrag['plan'] {
-    const { start, current: end } = drag;
+  /** The road size chosen (for exits, which aren't drawn as roads, plain roads). */
+  private chosenRoadTier(): DrawableRoadTier {
     const road = this.chosenRoad();
-    if (road === 'exit') {
-      const plan = this.model.editor.planExit(end);
-      this.feedback.showGhost(plan.cells.map((cell) => ({ index: cell.index, status: cell.status, rampStep: cell.step })));
-      this.session.setDrawSummary({ kind: 'exit', cost: 1.2, error: plan.error });
-      return { kind: 'exit', plan };
-    }
-    // An avenue's two blocks straddle the line drawn: the second block goes on whichever side of
-    // the start block's centre the press landed.
-    const runsAlongX = Math.abs(columnOf(end) - columnOf(start)) >= Math.abs(rowOf(end) - rowOf(start));
-    const across = runsAlongX ? drag.startWithin.row : drag.startWithin.column;
-    const plan = this.model.editor.planRoad(start, end, road, across < 0.5 ? -1 : 1);
+    return road === 'exit' ? 'small' : road;
+  }
+
+  private planExit(index: number): ExitPlanResult {
+    const plan = this.model.editor.planExit(index);
+    this.feedback.showGhost(plan.cells.map((cell) => ({ index: cell.index, status: cell.status, rampStep: cell.step })));
+    this.session.setDrawSummary({ kind: 'exit', cost: 1.2, error: plan.error });
+    return plan;
+  }
+
+  private commitExit(): void {
+    const drag = this.exitDrag;
+    if (!drag) return;
+    this.exitDrag = null;
     this.feedback.clearGhost();
-    this.feedback.showCursor(null);
+    const result = this.model.editor.buildExit(drag.plan);
+    this.session.setDrawSummary(null);
+    if (result) this.session.showNote(result);
+  }
+
+  /** Preview the next stretch of the road being laid, from its last point to the pointer. */
+  private updateRoadPreview(): void {
+    const chain = this.chain;
+    if (!chain) return;
+    const tier = this.chosenRoadTier();
+    const stretch = this.model.editor.planStretch(chain.from, chain.pointer, tier);
+    chain.plan = stretch?.plan ?? null;
+    this.feedback.showCursor(chain.from);
+    if (!stretch) {
+      this.feedback.showRoadPreview(null);
+      this.session.setDrawSummary(null);
+      return;
+    }
+    const plan = stretch.plan;
     this.feedback.showRoadPreview({
       centreLine: plan.centreLine,
       width: ROAD_TIERS[plan.tier].widthInBlocks,
       buildable: plan.blockedCount === 0 && plan.cost <= this.model.treasury.balance,
     });
     this.session.setDrawSummary({ kind: 'road', buildCount: plan.buildCount, cost: plan.cost, blockedCount: plan.blockedCount, junctions: plan.junctions });
-    return { kind: 'road', plan };
-  }
-
-  private commitDrag(): void {
-    const drag = this.drag;
-    if (!drag) return;
-    this.drag = null;
-    this.feedback.clearGhost();
-    this.feedback.showRoadPreview(null);
-    const result = drag.plan.kind === 'exit' ? this.model.editor.buildExit(drag.plan.plan) : this.model.editor.buildRoad(drag.plan.plan);
-    this.session.setDrawSummary(null);
-    if (result) this.session.showNote(result);
   }
 
   private showSelectionOutline(): void {

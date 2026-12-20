@@ -15,7 +15,8 @@ export interface GroundPoint {
 export interface BlockPointerHandler {
   /** `point` is exactly where the press landed, for tools that care where inside the block. */
   pointerDown(index: number, button: number, point: GroundPoint | null): void;
-  pointerMove(index: number): void;
+  /** `point` is exactly where the pointer is, for tools that follow it smoothly. */
+  pointerMove(index: number, point: GroundPoint | null): void;
   pointerUp(): void;
   hideHover(): void;
 }
@@ -39,7 +40,10 @@ export class MapPointer {
       const point = this.groundPointAt(event);
       handler.pointerDown(point ? indexAtPoint(point.column, point.row) : -1, event.button, point);
     };
-    const move = (event: PointerEvent) => { handler.pointerMove(this.blockAt(event)); };
+    const move = (event: PointerEvent) => {
+      const point = this.groundPointAt(event);
+      handler.pointerMove(point ? indexAtPoint(point.column, point.row) : -1, point);
+    };
     const up = () => { handler.pointerUp(); };
     const leave = () => { handler.hideHover(); };
     canvas.addEventListener('pointerdown', down);
