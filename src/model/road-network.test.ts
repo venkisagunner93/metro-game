@@ -96,11 +96,10 @@ describe('exit ramps on the starting freeway', () => {
     expect(lastBlocks.filter((ramp) => ramp && !isOffRamp(ramp))).toHaveLength(2);
   });
 
-  // Regression: on-ramps used to stay one lane inside the deck's outline and looked missing from above.
-  it('swings every ramp, off and on, well clear of the freeway deck by its foot', () => {
-    for (const ramp of lastBlocks) {
+  it('swings exits out beyond the freeway deck by their foot', () => {
+    for (const ramp of lastBlocks.filter((candidate) => candidate && isOffRamp(candidate))) {
       if (!ramp) continue;
-      const rampOuterEdge = rampCentreAcross(ramp, RAMP_BLOCKS) + ramp.side * rampWidth(RAMP_BLOCKS, rampKindOf(ramp)) / 2;
+      const rampOuterEdge = rampCentreAcross(ramp, RAMP_BLOCKS) + ramp.side * rampWidth(RAMP_BLOCKS, 'off') / 2;
       const deckOuterEdge = ramp.line - ramp.side + 0.5 * ramp.side;
       expect((rampOuterEdge - deckOuterEdge) * ramp.side).toBeGreaterThanOrEqual(0.45);
     }
@@ -116,13 +115,14 @@ describe('exit ramps on the starting freeway', () => {
     expect(rampWidth(RAMP_BLOCKS, 'on')).toBe(RAMP_LANE_WIDTH);
   });
 
-  it('runs an entry clear of the deck at the street and joins the outer lane at the freeway', () => {
-    for (const ramp of lastBlocks.filter((candidate) => candidate && !isOffRamp(candidate))) {
+  it('runs every ramp right against the deck, with no gap, all the way along', () => {
+    for (const ramp of lastBlocks) {
       if (!ramp) continue;
       const deckEdge = ramp.line - ramp.side;
-      const innerEdgeAt = (distance: number) => (rampCentreAcross(ramp, distance) - ramp.side * RAMP_LANE_WIDTH / 2 - deckEdge) * ramp.side;
-      expect(innerEdgeAt(RAMP_BLOCKS)).toBeCloseTo(0.5);
-      expect(innerEdgeAt(0)).toBeCloseTo(0);
+      for (const distance of [0, 1, 2, 3.5, 5, RAMP_BLOCKS]) {
+        const innerEdge = rampCentreAcross(ramp, distance) - ramp.side * rampWidth(distance, rampKindOf(ramp)) / 2;
+        expect((innerEdge - deckEdge) * ramp.side).toBeCloseTo(0);
+      }
     }
   });
 });

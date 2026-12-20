@@ -46,17 +46,16 @@ export function rampReach(distance: number): number {
 
 /**
  * Width of a ramp at a distance along it. An exit fills its whole reach, opening to two lanes
- * (left and right turns) at the street. An entry is a single lane, the right turn from the street:
- * it runs along the outer side of the reach, clear of the deck, and curves in to become the
- * freeway's outer lane where it joins.
+ * (left and right turns) at the street. An entry is a single lane, the right turn from the street,
+ * running right against the freeway deck all the way up to where it joins.
  */
 export function rampWidth(distance: number, kind: RampKind): number {
   return kind === 'off' ? rampReach(distance) : RAMP_LANE_WIDTH;
 }
 
-/** How far out from the narrowed deck's edge a ramp's centre line runs. */
+/** How far out from the narrowed deck's edge a ramp's centre line runs: every ramp hugs the deck. */
 export function rampCentreFromDeckEdge(distance: number, kind: RampKind): number {
-  return rampReach(distance) - rampWidth(distance, kind) / 2;
+  return rampWidth(distance, kind) / 2;
 }
 
 /**
