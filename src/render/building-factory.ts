@@ -1,10 +1,11 @@
-/* 3D models for buildings: one per lot, plus services and parks. Variety comes from the
-   injected random source; levels 1–3 grow from houses and shops to towers. */
+/* 3D models for buildings: one per lot, plus services and parks. Variety comes from a generator
+   seeded by the lot or block, so a model rebuilt later looks the same. Levels 1–3 grow from houses
+   and shops to towers. */
 
 import * as THREE from 'three';
 import { HALF_GRID } from '../config';
 import type { Lot } from '../model/lot';
-import { randomBetween, type RandomSource } from '../model/random';
+import { SeededRandom, randomBetween, type RandomSource } from '../model/random';
 import type { Tile } from '../model/tile';
 import { PartBuilder } from './geometry-helpers';
 import type { AddTree, MaterialLibrary, SharedGeometries } from './world-scene';
@@ -40,8 +41,15 @@ export class BuildingFactory {
     private readonly materials: MaterialLibrary,
     private readonly geometries: SharedGeometries,
     private readonly addTree: AddTree,
-    private readonly random: RandomSource,
   ) {}
+
+  /** Variety for the model being built: seeded by the lot or block, so a rebuild looks the same. */
+  private random: RandomSource = new SeededRandom(1);
+
+  /** A seed from a block or lot identity and its 0–1 look seed. */
+  private static seedFor(identity: number, lookSeed: number): number {
+    return (Math.imul(identity, 2654435761) ^ Math.floor(lookSeed * 4294967296)) >>> 0;
+  }
 
   private between(low: number, high: number): number {
     return randomBetween(this.random, low, high);
@@ -118,7 +126,8 @@ export class BuildingFactory {
   /* ---------- services and parks (one block, or a multi-block service drawn from its anchor) ---------- */
 
   /** The model for a non-lot block, or null for blocks that show no building. */
-  buildBlock(tile: Tile, centreX: number, centreZ: number): BuiltModel | null {
+  buildBlock(tile: Tile, index: number, centreX: number, centreZ: number): BuiltModel | null {
+    this.random = new SeededRandom(BuildingFactory.seedFor(index, tile.seed));
     const group = new THREE.Group();
     const parts = new PartBuilder(group, this.geometries);
     const chimneyTops: THREE.Vector3[] = [];
@@ -126,7 +135,7 @@ export class BuildingFactory {
     const cast = true;
 
     if (tile.kind === 'park') {
-      for (let tree = 0; tree < 3; tree++) this.addTree(group, (this.random.next() - 0.5) * 0.7, (this.random.next() - 0.5) * 0.7, 0.7 + this.random.next() * 0.4);
+      for (let tree = 0; tree < 3; tree++) this.addTree(group, (this.random.next() - 0.5) * 0.7, (this.random.next() - 0.5) * 0.7, 0.7 + this.random.next() * 0.4, this.random);
     } else if (tile.serviceRole === 'anchor') {
       // Multi-block services are offset from the anchor so they cover the whole footprint.
       switch (tile.kind) {
@@ -179,6 +188,7 @@ export class BuildingFactory {
   /* ---------- lots ---------- */
 
   buildLot(lot: Lot): BuiltModel {
+    this.random = new SeededRandom(BuildingFactory.seedFor(lot.id, lot.seed));
     const group = new THREE.Group();
     const chimneyTops: THREE.Vector3[] = [];
     if (lot.zone === 'R') this.buildHomes(group, lot);
@@ -220,7 +230,7 @@ export class BuildingFactory {
           roof.castShadow = true;
           group.add(roof);
           parts.box(this.materials.litWindow, 0.1, 0.1, 0.02, houseX + frontX * (size / 2 + 0.01), houseZ + frontZ * (size / 2 + 0.01), 0.08);
-          if (this.random.next() < 0.5) this.addTree(group, blockX - frontX * 0.3 + this.between(-0.1, 0.1), blockZ - frontZ * 0.3 + this.between(-0.1, 0.1), this.between(0.6, 0.9));
+          if (this.random.next() < 0.5) this.addTree(group, blockX - frontX * 0.3 + this.between(-0.1, 0.1), blockZ - frontZ * 0.3 + this.between(-0.1, 0.1), this.between(0.6, 0.9), this.random);
         }
       }
       return;

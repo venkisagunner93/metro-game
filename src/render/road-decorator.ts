@@ -1,5 +1,5 @@
 /* Draws the details of one road block: curbs, lane paint, medians, street lamps,
-   crosswalks and traffic-light mast arms. The block's flat asphalt is the GroundRenderer's. */
+   crosswalks and traffic-light mast arms. The block's flat asphalt is drawn with the chunk's ground. */
 
 import * as THREE from 'three';
 import type { CityMap } from '../model/city-map';
@@ -7,6 +7,7 @@ import { columnOf, rowOf, worldX, worldZ, type Axis } from '../model/grid';
 import { RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../model/ramp-geometry';
 import type { RoadNetwork } from '../model/road-network';
 import type { RoadLane, Tile } from '../model/tile';
+import { SeededRandom } from '../model/random';
 import { LampPoolMaker, PartBuilder } from './geometry-helpers';
 import type { AddTree, MaterialLibrary, SharedGeometries } from './world-scene';
 
@@ -185,7 +186,7 @@ export class RoadDecorator {
         } else if (road.lane === 1) {
           strip(paint.median, 0.4, 0.06);
           strip(paint.curb, 0.46, 0.04);
-          if (positionAlong % 2 === 0 && !hasDeckAbove) this.addTree(parts.group, 0, 0, 0.6);
+          if (positionAlong % 2 === 0 && !hasDeckAbove) this.addTree(parts.group, 0, 0, 0.6, new SeededRandom(index));
         } else {
           line(paint.whitePaint, road.lane === 0 ? 0.13 : -0.13, true);
           line(paint.whitePaint, road.lane === 0 ? 0.71 : -0.71);

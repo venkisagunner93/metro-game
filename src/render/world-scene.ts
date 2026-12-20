@@ -3,7 +3,8 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { CAMERA_START_POSITION, GRID_SIZE, HALF_GRID, SKY_DAY_COLOR } from '../config';
+import { CAMERA_START_POSITION, GRID_SIZE, SKY_DAY_COLOR } from '../config';
+import type { RandomSource } from '../model/random';
 
 /**
  * The design was drawn with Three.js r128. Two newer defaults would change its look, so we opt out:
@@ -45,7 +46,8 @@ export interface SharedGeometries {
   sphere: THREE.SphereGeometry;
 }
 
-export type AddTree = (group: THREE.Group, x: number, z: number, scale?: number) => void;
+/** Add a tree to a group; its shape and colour come from `random`, so a seeded source gives the same tree every time. */
+export type AddTree = (group: THREE.Group, x: number, z: number, scale: number, random: RandomSource) => void;
 
 export interface WorldScene {
   renderer: THREE.WebGLRenderer;
@@ -104,9 +106,8 @@ export function createWorldScene(canvas: HTMLCanvasElement): WorldScene {
   const addTree = createTreeMaker(materials, geometries);
 
   scene.add(createGroundPlane(GRID_SIZE, -0.004, materials.solid(0x84ae6a)));
-  // A much larger field under the region so the horizon is never empty.
-  scene.add(createGroundPlane(600, -0.12, materials.solid(0x7aa262)));
-  scene.add(createForestRing(addTree));
+  // A larger field under the map so the horizon is never empty at the map's edge.
+  scene.add(createGroundPlane(GRID_SIZE + 1200, -0.12, materials.solid(0x7aa262)));
 
   return {
     renderer, scene, camera, controls, hemisphereLight, sunLight, materials, geometries, addTree,
@@ -173,34 +174,18 @@ function createTreeMaker(materials: MaterialLibrary, geometries: SharedGeometrie
   const crownMaterials = [materials.solid(0x4f8a3c), materials.solid(0x3f7a33), materials.solid(0x5e9a46)];
   const trunkMaterial = materials.solid(0x7a5a3c);
 
-  return (group, x, z, scale = 1) => {
+  return (group, x, z, scale, random) => {
     const trunk = new THREE.Mesh(geometries.cylinder, trunkMaterial);
     trunk.scale.set(0.07 * scale, 0.25 * scale, 0.07 * scale);
     trunk.position.set(x, 0.12 * scale, z);
     group.add(trunk);
 
-    const crownShape = Math.random() < 0.5 ? geometries.cone : geometries.sphere;
-    const crownMaterial = crownMaterials[Math.floor(Math.random() * crownMaterials.length)] ?? trunkMaterial;
+    const crownShape = random.next() < 0.5 ? geometries.cone : geometries.sphere;
+    const crownMaterial = crownMaterials[Math.floor(random.next() * crownMaterials.length)] ?? trunkMaterial;
     const crown = new THREE.Mesh(crownShape, crownMaterial);
     crown.scale.set(0.38 * scale, 0.55 * scale, 0.38 * scale);
     crown.position.set(x, 0.48 * scale, z);
     crown.castShadow = true;
     group.add(crown);
   };
-}
-
-/** 420 trees in a 30-block band around the region, never on the region itself. */
-function createForestRing(addTree: AddTree): THREE.Group {
-  const forest = new THREE.Group();
-  const scatterWidth = GRID_SIZE + 60;
-  for (let treeNumber = 0; treeNumber < 420; treeNumber++) {
-    let x: number;
-    let z: number;
-    do {
-      x = (Math.random() - 0.5) * scatterWidth;
-      z = (Math.random() - 0.5) * scatterWidth;
-    } while (Math.abs(x) < HALF_GRID + 1 && Math.abs(z) < HALF_GRID + 1);
-    addTree(forest, x, z, 1 + Math.random() * 0.8);
-  }
-  return forest;
 }

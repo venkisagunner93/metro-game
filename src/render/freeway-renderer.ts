@@ -1,5 +1,5 @@
-/* Draws planned freeways: each built route as one set of meshes along its curve, its exits,
-   and an amber band on the ground for the stretches still to be built. */
+/* Draws planned freeways: any stretch of a built route (the world renderer asks for one stretch per
+   chunk), its exits, and an amber band on the ground for the stretches still to be built. */
 
 import * as THREE from 'three';
 import { HALF_GRID } from '../config';
@@ -10,6 +10,7 @@ import {
   exitRampOffset,
   type FreewayExit,
   type FreewayPlan,
+  type DeckPiece,
   type FreewayRoute,
   type RouteFrame,
 } from '../model/freeway-network';
@@ -37,7 +38,6 @@ interface RouteSurfaces {
 export class FreewayRenderer {
   private readonly palette: FreewayPalette;
   private readonly lampPools: LampPoolMaker;
-  private readonly routeModels = new Map<number, THREE.Group>();
   private planOverlay: THREE.Group | null = null;
   private readonly overlayBand = new THREE.MeshBasicMaterial({ color: 0xf5b83d, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
   private readonly overlayDash = new THREE.MeshBasicMaterial({ color: 0xfff4d6, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
@@ -52,34 +52,27 @@ export class FreewayRenderer {
     this.lampPools = new LampPoolMaker(materials);
   }
 
-  removeRoute(route: FreewayRoute): void {
-    const model = this.routeModels.get(route.id);
-    if (!model) return;
-    this.scene.remove(model);
-    disposeOwnGeometry(model);
-    this.routeModels.delete(route.id);
-  }
-
-  clear(): void {
-    for (const model of this.routeModels.values()) {
-      this.scene.remove(model);
-      disposeOwnGeometry(model);
-    }
-    this.routeModels.clear();
-  }
-
-  rebuildRoute(route: FreewayRoute): void {
-    this.removeRoute(route);
-    if (route.builtSamples < 1) return;
+  /**
+   * The route's geometry from sample `fromSample` up to `toSample`, plus the given exits, as a group in
+   * world space (not added to the scene). Ranges that meet share no geometry: a deck piece belongs to
+   * the range its start lies in. Deck pieces are passed in so a caller building many ranges computes
+   * them once per route change. Returns null when there is nothing to draw.
+   */
+  buildRange(route: FreewayRoute, fromSample: number, toSample: number, pieces: readonly DeckPiece[], exits: readonly FreewayExit[]): THREE.Group | null {
+    const from = Math.max(0, fromSample);
+    const to = Math.min(route.builtSamples, toSample);
+    if (route.builtSamples < 1 || (from >= to && !exits.length)) return null;
     const group = new THREE.Group();
     const surfaces: RouteSurfaces = {
       top: new SurfaceBuilder(), walls: new SurfaceBuilder(), parapets: new SurfaceBuilder(),
       barriers: new SurfaceBuilder(), paint: new SurfaceBuilder(), undersides: new SurfaceBuilder(),
     };
-    this.buildDeck(group, route, surfaces);
-    for (const exit of route.exits) this.buildExitRamp(group, route, exit, surfaces);
+    if (from < to) this.buildDeck(group, route, surfaces, from, to, pieces);
+    for (const exit of exits) this.buildExitRamp(group, route, exit, surfaces);
     // Close the ends where the built stretch stops.
     for (const sampleNumber of [0, route.builtSamples]) {
+      const inRange = sampleNumber >= from && (sampleNumber < to || (sampleNumber === to && to === route.builtSamples));
+      if (!inRange || from >= to) continue;
       const frame = route.frame(sampleNumber);
       surfaces.walls.quad(at(frame, FREEWAY_HALF_WIDTH, 0), at(frame, -FREEWAY_HALF_WIDTH, 0), at(frame, -FREEWAY_HALF_WIDTH, DECK_HEIGHT + 0.1), at(frame, FREEWAY_HALF_WIDTH, DECK_HEIGHT + 0.1));
     }
@@ -89,8 +82,12 @@ export class FreewayRenderer {
     surfaces.barriers.addTo(group, this.palette.barrier);
     surfaces.paint.addTo(group, this.palette.whitePaint);
     surfaces.undersides.addTo(group, this.palette.deckSide);
-    this.scene.add(group);
-    this.routeModels.set(route.id, group);
+    return group;
+  }
+
+  /** Where the built deck is open over streets and where it stands on a wall. */
+  deckPiecesOf(route: FreewayRoute): DeckPiece[] {
+    return route.deckPieces((frame) => this.isOverStreet(frame));
   }
 
   /** Whether the deck crosses a street here: it then stands on piers, open underneath. */
@@ -101,25 +98,29 @@ export class FreewayRenderer {
     });
   }
 
-  private buildDeck(group: THREE.Group, route: FreewayRoute, surfaces: RouteSurfaces): void {
+  private buildDeck(group: THREE.Group, route: FreewayRoute, surfaces: RouteSurfaces, from: number, to: number, pieces: readonly DeckPiece[]): void {
     const halfWidthAt = (sampleNumber: number, side: number) => (route.isLaneDropped(sampleNumber, side) ? NARROWED_HALF_WIDTH : FREEWAY_HALF_WIDTH);
 
     // Structure follows the deck pieces, so walls start and stop exactly at a street's edge.
     let previous: { overStreet: boolean; sampleNumber: number } | null = null;
-    for (const piece of route.deckPieces((frame) => this.isOverStreet(frame))) {
+    for (const piece of pieces) {
+      // Pieces before the range still matter: the first piece inside may need a cross wall.
+      if (piece.from >= to) break;
+      const inRange = piece.from >= from;
       const near = route.frameAt(piece.from);
       const far = route.frameAt(piece.to);
       const sampleNumber = Math.min(Math.floor(piece.from), route.builtSamples - 1);
       const wallBase = piece.overStreet ? DECK_HEIGHT - 0.14 : 0;
 
       // Where the deck changes between solid wall and open span, close it off with a cross wall.
-      if (previous && piece.overStreet !== previous.overStreet) {
+      if (inRange && previous && piece.overStreet !== previous.overStreet) {
         const earlier = previous.sampleNumber;
         const plus = Math.min(halfWidthAt(sampleNumber, 1), halfWidthAt(earlier, 1));
         const minus = Math.min(halfWidthAt(sampleNumber, -1), halfWidthAt(earlier, -1));
         surfaces.walls.quad(at(near, plus, 0), at(near, -minus, 0), at(near, -minus, DECK_HEIGHT - 0.14), at(near, plus, DECK_HEIGHT - 0.14));
       }
       previous = { overStreet: piece.overStreet, sampleNumber };
+      if (!inRange) continue;
 
       for (const side of [1, -1]) this.buildDeckSideStructure(route, sampleNumber, near, far, side, wallBase, surfaces);
       if (piece.overStreet) {
@@ -130,7 +131,7 @@ export class FreewayRenderer {
     }
 
     // Markings, the barrier top and lamps keep their regular half-block rhythm.
-    for (let sampleNumber = 0; sampleNumber < route.builtSamples; sampleNumber++) {
+    for (let sampleNumber = Math.floor(from); sampleNumber < Math.min(route.builtSamples, Math.ceil(to)); sampleNumber++) {
       const near = route.frame(sampleNumber);
       const far = route.frame(sampleNumber + 1);
       for (const side of [1, -1]) this.buildDeckSideMarkings(route, sampleNumber, near, far, side, surfaces);
