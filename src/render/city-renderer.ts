@@ -66,6 +66,7 @@ export class CityRenderer {
       this.traffic.syncFreewayCars();
       const { target, distance } = this.view();
       this.worldRenderer.finishPendingWork(target.x, target.z, distance);
+      this.traffic.setNearChunks(this.worldRenderer.nearChunkKeys());
       return;
     }
 
@@ -74,6 +75,7 @@ export class CityRenderer {
     for (const index of changes.tiles) this.model.roads.updateRoadFeatures(index);
     for (const index of changes.tiles) this.worldRenderer.blockChanged(index, true);
     for (const lot of changes.lots) this.worldRenderer.lotChanged(lot, true);
+    if (changes.tiles.size) this.traffic.roadsChanged();
     if (freewayChanges.changed.size || freewayChanges.removed.size) {
       this.worldRenderer.syncRoutes(this.model.freeways.allRoutes);
       this.traffic.syncFreewayCars();
@@ -85,7 +87,7 @@ export class CityRenderer {
     return { target: controls.target, distance: camera.position.distanceTo(controls.target) };
   }
 
-  /** Keep the number of street cars in step with the population. */
+  /** Keep the number of street cars in step with the population (the near ring gets its share). */
   syncTraffic(carCount: number): void {
     this.traffic.syncStreetCars(carCount);
   }
@@ -99,6 +101,7 @@ export class CityRenderer {
     const { target, distance } = this.view();
     this.applyFog(distance);
     this.worldRenderer.update(target.x, target.z, distance, secondsElapsed, BUILD_BUDGET_MS);
+    this.traffic.setNearChunks(this.worldRenderer.nearChunkKeys());
     if (this.model.signals.advance(secondsElapsed)) this.recolorSignals();
     this.traffic.update(secondsElapsed, gameSpeed);
     this.smoke.update(secondsElapsed, gameSpeed > 0, this.worldRenderer.chimneyTops);
@@ -112,6 +115,11 @@ export class CityRenderer {
   /** Meshes for static scenery: roughly its draw calls per frame, before shadows. */
   get staticMeshCount(): number {
     return this.worldRenderer.meshCount;
+  }
+
+  /** Cars driving in the near ring. */
+  get carCount(): number {
+    return this.traffic.carCount;
   }
 
   /** The world renderer, for tests and the benchmark. */

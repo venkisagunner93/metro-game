@@ -106,7 +106,13 @@ function startGame(): void {
 
   // End-to-end tests read the game through this handle; it exists in development builds only.
   if (import.meta.env.DEV) {
-    installTestHandle(model, session, { camera: world.camera, target: world.controls.target }, canvas);
+    installTestHandle(model, session, { camera: world.camera, target: world.controls.target }, canvas, () => ({
+      drawCalls: world.renderer.info.render.calls,
+      triangles: world.renderer.info.render.triangles,
+      pendingBuilds: renderer.chunks.pendingBuilds,
+      levels: renderer.chunks.levelCounts(),
+      cars: renderer.carCount,
+    }));
     if (window.metroTest) applyCameraViewFromAddress(window.metroTest, new URLSearchParams(window.location.search));
   }
 

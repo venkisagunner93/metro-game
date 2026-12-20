@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MOVE_SPEED,
   TARGET_LIMIT,
   clampTarget,
   compassNeedleDegrees,
@@ -7,6 +8,7 @@ import {
   groundMoveDirection,
   isCameraKey,
   keyTurnAngle,
+  moveSpeedFor,
   rotateAroundVertical,
 } from './camera-model';
 
@@ -71,7 +73,7 @@ describe('keyTurnAngle', () => {
 
 describe('clampTarget', () => {
   it('keeps the look-at point near the region', () => {
-    expect(clampTarget({ x: 100, y: 0, z: -100 })).toEqual({ x: TARGET_LIMIT, y: 0, z: -TARGET_LIMIT });
+    expect(clampTarget({ x: TARGET_LIMIT + 100, y: 0, z: -TARGET_LIMIT - 100 })).toEqual({ x: TARGET_LIMIT, y: 0, z: -TARGET_LIMIT });
   });
 
   it('leaves points inside the limit alone', () => {
@@ -89,5 +91,13 @@ describe('isCameraKey', () => {
   it('recognises movement keys and ignores others', () => {
     expect(isCameraKey('arrowleft')).toBe(true);
     expect(isCameraKey('x')).toBe(false);
+  });
+});
+
+describe('moveSpeedFor', () => {
+  it('moves at the base speed at the starting zoom, faster pulled back, never slower than half', () => {
+    expect(moveSpeedFor(41)).toBeCloseTo(MOVE_SPEED);
+    expect(moveSpeedFor(300)).toBeGreaterThan(MOVE_SPEED * 5);
+    expect(moveSpeedFor(6)).toBe(MOVE_SPEED / 2);
   });
 });

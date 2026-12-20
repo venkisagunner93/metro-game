@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { CITY_ORIGIN } from '../src/config';
 
-/* Blocks used below, in region coordinates. The starting city covers columns and rows 32–57;
-   east of it (column 58 and beyond) is open grass, close to the starting camera. */
-const OPEN_ROAD_START = { column: 62, row: 50 };
-const OPEN_ROAD_END = { column: 66, row: 50 };
-const OPEN_ZONE_BLOCK = { column: 64, row: 53 };
+/* Blocks used below, in region coordinates. The starting city covers the 26 columns and rows from
+   CITY_ORIGIN; east of it is open grass, close to the starting camera. */
+const OPEN_ROAD_START = { column: CITY_ORIGIN + 30, row: CITY_ORIGIN + 18 };
+const OPEN_ROAD_END = { column: CITY_ORIGIN + 34, row: CITY_ORIGIN + 18 };
+const OPEN_ZONE_BLOCK = { column: CITY_ORIGIN + 32, row: CITY_ORIGIN + 21 };
 
 /** Load the game and fail the test on any script error. */
 async function openGame(page: Page): Promise<string[]> {
@@ -47,6 +48,22 @@ test('loads Port Ashford without errors and shows live city numbers', async ({ p
   await expect(page.locator('#population-value')).not.toHaveText('—');
   await expect(page.locator('#game-date')).toContainText('Mar 1, Year 1');
   await expect(page.getByText('Time is paused')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('stays within the draw-call budget on a 2,560-block map', async ({ page }) => {
+  const errors = await openGame(page);
+  // Pulled right back, the widest set of chunks is on screen.
+  await page.evaluate(() => { window.metroTest?.setCameraView([0, 0, 0], [150, 200, 150]); });
+  await expect.poll(async () => (await page.evaluate(() => window.metroTest?.renderStats()))?.pendingBuilds, { timeout: 20_000 }).toBe(0);
+  for (const view of [[[0, 0, 0], [22, 26, 24]], [[0, 0, 0], [150, 200, 150]]] as const) {
+    await page.evaluate(([target, position]) => { window.metroTest?.setCameraView(target, position); }, view);
+    await expect.poll(async () => (await page.evaluate(() => window.metroTest?.renderStats()))?.pendingBuilds, { timeout: 20_000 }).toBe(0);
+    await page.waitForTimeout(300);
+    const stats = await page.evaluate(() => window.metroTest?.renderStats());
+    expect(stats?.drawCalls).toBeGreaterThan(0);
+    expect(stats?.drawCalls).toBeLessThan(300);
+  }
   expect(errors).toEqual([]);
 });
 
@@ -125,6 +142,7 @@ test('sketches a freeway in the planner and asks the city to build it', async ({
   const side = Math.min(bounds.width, bounds.height);
   const left = bounds.x + (bounds.width - side) / 2;
   const top = bounds.y + (bounds.height - side) / 2;
+  // The planner opens on a 96-block window around the camera's focus; clicks are within that window.
   const at = (column: number, row: number) => ({ x: left + column / 96 * side, y: top + row / 96 * side });
 
   for (const [column, row] of [[8, 12], [40, 12], [70, 20]] as const) {

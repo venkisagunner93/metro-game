@@ -21,8 +21,15 @@ export const CAMERA_KEYS = ['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown'
 export type CameraKey = (typeof CAMERA_KEYS)[number];
 export type HeldKeys = Partial<Record<CameraKey, boolean>>;
 
-/** World units per second the camera slides while a move key is held. */
+/** World units per second the camera slides while a move key is held, at the starting zoom. */
 export const MOVE_SPEED = 14;
+/** The camera's distance from its target at the start; moving speeds up in step with zoom from here. */
+const STARTING_DISTANCE = 41;
+
+/** Slide speed for a camera this far from its target: pulled back, a key press covers more ground. */
+export function moveSpeedFor(cameraDistance: number): number {
+  return MOVE_SPEED * Math.max(0.5, cameraDistance / STARTING_DISTANCE);
+}
 /** Radians per second the camera turns while Q or E is held. */
 export const TURN_SPEED = 1.4;
 /** The look-at point may wander this far from the centre on each axis: the region plus a margin. */

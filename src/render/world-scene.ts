@@ -86,7 +86,8 @@ export function createWorldScene(canvas: HTMLCanvasElement): WorldScene {
   controls.dampingFactor = 0.1;
   controls.maxPolarAngle = 1.32; // never look from below the ground
   controls.minDistance = 6;
-  controls.maxDistance = 150;
+  // Pulled right back, the far ring and fog still cover the view (see ring-planner).
+  controls.maxDistance = 300;
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE };
   controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_PAN };
   const blockContextMenu = (event: Event) => { event.preventDefault(); };

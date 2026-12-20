@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CITY_ORIGIN } from '../config';
 import { CityModel } from './city-model';
-import { indexAt } from './grid';
+import { columnOf, indexAt, rowOf } from './grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, RAMP_DIVIDER, RAMP_LANE_WIDTH, isOffRamp, rampCentreAcross, rampDividerDashes, rampHeight, rampKindOf, rampWidth, smoothStep } from './ramp-geometry';
 import { SeededRandom } from './random';
 import { ELEVATED_NODE_OFFSET, RoadNetwork } from './road-network';
@@ -156,7 +156,7 @@ describe('signals where an exit lands on the boulevard', () => {
   it('stops both directions of the boulevard, not just the lane the ramp lands on', () => {
     expect(offRampFeet).toHaveLength(2);
     for (const foot of offRampFeet) {
-      const row = Math.floor(foot / 96);
+      const row = rowOf(foot);
       const boulevard = [CITY_ORIGIN + 12, CITY_ORIGIN + 13, CITY_ORIGIN + 14].map((column) => city.map.tile(indexAt(column, row)));
       // The median opening is part of the junction too, so a car turning left through it doesn't stop twice.
       expect(boulevard.map((tile) => tile.hasSignals)).toEqual([true, true, true]);
@@ -165,7 +165,7 @@ describe('signals where an exit lands on the boulevard', () => {
 
   it('leaves the boulevard unsignalled away from the exit', () => {
     const foot = offRampFeet[0] ?? -1;
-    const fourBlocksAway = indexAt(foot % 96, Math.floor(foot / 96) + 4);
+    const fourBlocksAway = indexAt(columnOf(foot), rowOf(foot) + 4);
     expect(city.map.tile(fourBlocksAway).hasSignals).toBe(false);
   });
 });

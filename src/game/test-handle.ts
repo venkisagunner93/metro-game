@@ -24,6 +24,20 @@ export interface MetroTestHandle {
   balance(): number;
   day(): number;
   selectedIndex(): number;
+  /** What the last frame cost to draw. */
+  renderStats(): RenderStats;
+}
+
+/** Numbers from the renderer, for budget checks. */
+export interface RenderStats {
+  /** Draw calls in the last frame, shadow pass included. */
+  drawCalls: number;
+  triangles: number;
+  /** Chunk builds still queued. */
+  pendingBuilds: number;
+  /** Chunks at each level of detail. */
+  levels: { near: number; mid: number; far: number };
+  cars: number;
 }
 
 declare global {
@@ -38,7 +52,7 @@ export interface CameraView {
   target: THREE.Vector3;
 }
 
-export function installTestHandle(model: CityModel, session: GameSession, view: CameraView, canvas: HTMLCanvasElement): void {
+export function installTestHandle(model: CityModel, session: GameSession, view: CameraView, canvas: HTMLCanvasElement, renderStats: () => RenderStats): void {
   const { camera } = view;
   const projected = new THREE.Vector3();
   window.metroTest = {
@@ -63,6 +77,7 @@ export function installTestHandle(model: CityModel, session: GameSession, view: 
     balance: () => model.treasury.balance,
     day: () => model.simulation.day,
     selectedIndex: () => session.selectedIndex,
+    renderStats,
   };
 }
 

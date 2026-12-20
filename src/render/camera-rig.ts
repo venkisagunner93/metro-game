@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { CAMERA_START_POSITION } from '../config';
 import {
-  MOVE_SPEED,
+  moveSpeedFor,
   clampTarget,
   compassNeedleDegrees,
   dollyDistance,
@@ -39,7 +39,7 @@ export class CameraRig {
     const forwardLength = Math.hypot(this.facing.x, this.facing.z) || 1;
     const direction = groundMoveDirection(this.heldKeys, { x: this.facing.x / forwardLength, z: this.facing.z / forwardLength });
     if (direction.x !== 0 || direction.z !== 0) {
-      const step = secondsElapsed * MOVE_SPEED;
+      const step = secondsElapsed * moveSpeedFor(camera.position.distanceTo(controls.target));
       controls.target.x += direction.x * step;
       controls.target.z += direction.z * step;
       camera.position.x += direction.x * step;

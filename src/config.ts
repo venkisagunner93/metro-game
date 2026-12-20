@@ -1,13 +1,16 @@
 /* Numbers the whole game agrees on. */
 
-/** The region is a square of GRID_SIZE × GRID_SIZE blocks; one block is one world unit. */
-export const GRID_SIZE = 96;
+/**
+ * The region is a square of GRID_SIZE × GRID_SIZE blocks; one block is one world unit.
+ * Only chunks with something on them are stored; untouched land costs nothing.
+ */
+export const GRID_SIZE = 2560;
 
 /** World coordinates are centred on the region, so blocks span -HALF_GRID … +HALF_GRID. */
 export const HALF_GRID = GRID_SIZE / 2;
 
-/** The starting city's top-left block in the region. */
-export const CITY_ORIGIN = 32;
+/** The starting city's top-left block: just north-west of the region's centre. */
+export const CITY_ORIGIN = HALF_GRID - 16;
 
 /** The starting city is CITY_SIZE × CITY_SIZE blocks. */
 export const CITY_SIZE = 26;

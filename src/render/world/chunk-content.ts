@@ -125,16 +125,43 @@ function addGround(soup: TriangleSoup, map: CityMap, chunkColumn: number, chunkR
   }
 }
 
-/** Trees scattered over open country, the same every time for the same place. */
-function addGroves(group: THREE.Group, addTree: AddTree, chunkColumn: number, chunkRow: number): void {
+interface GroveTree {
+  x: number;
+  z: number;
+  scale: number;
+  /** Seeds the tree's shape and colour. */
+  seed: number;
+}
+
+/** Trees scattered over open country: the same places every time, at every level of detail. */
+export function groveTrees(chunkColumn: number, chunkRow: number): GroveTree[] {
   const random = new SeededRandom(((chunkRow * 7919) ^ (chunkColumn * 104729)) >>> 0);
+  const trees: GroveTree[] = [];
   for (let row = 0; row < CHUNK_SIZE; row++) {
     for (let column = 0; column < CHUNK_SIZE; column++) {
       if (random.next() >= GROVE_DENSITY) continue;
-      const x = chunkColumn * CHUNK_SIZE + column - HALF_GRID + random.next();
-      const z = chunkRow * CHUNK_SIZE + row - HALF_GRID + random.next();
-      addTree(group, x, z, 0.8 + random.next() * 0.6, random);
+      trees.push({
+        x: chunkColumn * CHUNK_SIZE + column - HALF_GRID + random.next(),
+        z: chunkRow * CHUNK_SIZE + row - HALF_GRID + random.next(),
+        scale: 0.8 + random.next() * 0.6,
+        seed: Math.floor(random.next() * 4294967296),
+      });
     }
+  }
+  return trees;
+}
+
+function addGroves(group: THREE.Group, addTree: AddTree, chunkColumn: number, chunkRow: number): void {
+  for (const tree of groveTrees(chunkColumn, chunkRow)) addTree(group, tree.x, tree.z, tree.scale, new SeededRandom(tree.seed));
+}
+
+const MID_TREE_COLOR = new THREE.Color(0x68a24e);
+
+/** Groves at mid distance: one green block per tree, where the near ring puts the tree. */
+function addMidGroves(soup: TriangleSoup, chunkColumn: number, chunkRow: number): void {
+  for (const tree of groveTrees(chunkColumn, chunkRow)) {
+    const radius = 0.19 * tree.scale;
+    soup.addBox('matte', MID_TREE_COLOR, tree.x - radius, 0.2 * tree.scale, tree.z - radius, tree.x + radius, 0.76 * tree.scale, tree.z + radius);
   }
 }
 
@@ -296,6 +323,8 @@ export function* buildMidChunk(sources: ChunkContentSources, outlines: BuildingO
         yield;
       }
     }
+  } else {
+    addMidGroves(soup, chunkColumn, chunkRow);
   }
 
   for (const { route, part } of sources.routePartsIn(chunkKeyFor(map, chunkColumn, chunkRow))) {

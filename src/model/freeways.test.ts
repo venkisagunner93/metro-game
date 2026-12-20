@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HALF_GRID } from '../config';
 import { CityMap } from './city-map';
 import { CityModel } from './city-model';
 import { CORNER_RADIUS, FreewayDraft, cornerAt, smoothCorners, type LargeRoadLookup } from './freeway-draft';
@@ -101,9 +102,9 @@ describe('FreewayNetwork', () => {
     expect(route?.exits.filter((exit) => exit.kind === 'off')).toHaveLength(2);
     expect(city.map.freewayFeet).toHaveLength(4);
     // Regression: ramps past the road used to stop on a half-block sample, half a block onto the road.
-    // The road covers columns 39–41, so its edges are at world x = 39 − 48 and 42 − 48.
-    const footEdges = city.map.freewayFeet.map((foot) => Math.round(foot.x * 100) / 100).sort((first, second) => first - second);
-    expect(footEdges).toEqual([-9, -9, -6, -6]);
+    // The road covers columns 39–41, so its edges are at world x = 39 − HALF_GRID and 42 − HALF_GRID.
+    const footEdges = city.map.freewayFeet.map((foot) => Math.round((foot.x + HALF_GRID) * 100) / 100).sort((first, second) => first - second);
+    expect(footEdges).toEqual([39, 39, 42, 42]);
     // Exits land two lanes wide, entries one.
     const widthsByKind = new Set(city.map.freewayFeet.map((foot) => `${foot.isOffRamp ? 'off' : 'on'} ${foot.width.toFixed(3)}`));
     expect(widthsByKind).toEqual(new Set(['off 1.000', 'on 0.500']));
