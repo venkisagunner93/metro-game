@@ -1,0 +1,149 @@
+/* Port Ashford main game screen.
+   Colours and sizes come straight from the design canvas (Main.dc.html). */
+
+:root {
+  --panel: #1B2027;          /* every floating panel and both bars */
+  --panel-raised: #262C35;   /* buttons and tracks sitting on a panel */
+  --panel-border: #2C333D;
+  --control-border: #3A424D;
+  --text: #E8EBF0;
+  --text-soft: #C9D0DA;
+  --text-muted: #9AA3B0;
+  --accent: #3D7BE0;         /* selected tool, pressed buttons */
+  --focus-ring: #8FB6F5;
+  --sky-day: #A9CBE8;
+}
+
+html, body { margin: 0; height: 100%; background: #0f1318; }
+button { font-family: inherit; cursor: pointer; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.number-font { font-variant-numeric: tabular-nums; }
+
+.game-screen {
+  font-family: 'Public Sans', system-ui, sans-serif;
+  color: var(--text);
+  background: var(--panel);
+  height: 100vh;
+  min-height: 640px;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+.game-body { display: flex; flex: 1; min-height: 0; }
+
+/* ---------- left tool rail ---------- */
+.tool-rail {
+  flex: none; width: 84px; background: var(--panel); border-right: 1px solid var(--panel-border);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 0;
+  position: relative; z-index: 20;
+}
+.tool-rail-buttons { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tool-slot { position: relative; }
+.tool-button {
+  width: 76px; height: 70px; border: 0; background: transparent; color: var(--text-soft);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  font-size: 11px; font-weight: 500;
+}
+.tool-button[aria-pressed="true"] { color: #fff; font-weight: 700; }
+.tool-disc {
+  position: relative; width: 44px; height: 44px; border-radius: 50%; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--panel-raised); border: 1px solid var(--control-border);
+}
+.tool-button[aria-pressed="true"] .tool-disc { background: var(--accent); border: 2px solid var(--focus-ring); }
+.tool-option-dot {
+  position: absolute; right: -2px; bottom: -2px; width: 13px; height: 13px; border-radius: 50%;
+  border: 2px solid var(--panel);
+}
+.tool-rail-link {
+  margin-top: auto; width: 76px; display: flex; flex-direction: column; align-items: center; gap: 5px;
+  font-size: 11px; font-weight: 500; color: var(--text-soft); text-decoration: none; padding: 6px 0;
+}
+.new-city-button {
+  margin-top: 8px; width: 68px; min-height: 44px; border-radius: 22px; border: 1px solid var(--control-border);
+  background: transparent; color: var(--text-soft); font-size: 11px; line-height: 1.2;
+}
+
+/* ---------- map stage ---------- */
+.map-stage { flex: 1; min-width: 0; position: relative; overflow: hidden; outline: none; background: var(--sky-day); }
+.map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.loading-message {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 18px; font-weight: 700; color: var(--panel);
+}
+.loading-message[hidden] { display: none; }
+
+.map-top-left {
+  position: absolute; top: 12px; left: 12px; max-width: calc(100% - 200px);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none;
+}
+.tool-chip {
+  display: flex; align-items: center; gap: 8px; background: var(--panel); border-radius: 20px;
+  padding: 8px 14px 8px 10px; font-size: 13px;
+}
+.tool-chip-dot { width: 12px; height: 12px; border-radius: 50%; background: #6CBF6A; }
+.tool-chip-title { color: #fff; }
+.tool-chip-hint { color: var(--text-muted); }
+
+.controls-hint {
+  position: absolute; left: 12px; bottom: 12px; max-width: calc(100% - 360px);
+  background: var(--panel); border-radius: 16px; padding: 8px 12px; font-size: 12px; color: var(--text-soft);
+  display: flex; flex-wrap: wrap; gap: 4px 14px; pointer-events: none;
+}
+.controls-hint b { color: #fff; }
+
+.alerts {
+  position: absolute; right: 12px; bottom: 12px; width: 290px;
+  display: flex; flex-direction: column; gap: 6px; pointer-events: none;
+}
+
+/* ---------- camera panel (top right) ---------- */
+.camera-panel { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.camera-turn-row { display: flex; align-items: center; gap: 6px; background: var(--panel); border-radius: 44px; padding: 6px; }
+.round-button {
+  width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--control-border);
+  background: var(--panel-raised); color: var(--text-soft);
+  display: flex; align-items: center; justify-content: center;
+}
+.zoom-row { display: flex; gap: 8px; }
+.dark-round-button {
+  width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--panel); color: var(--text);
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* a row of round toggle buttons inside a pill: time of day, game speed */
+.pill-group { display: flex; gap: 6px; background: var(--panel); padding: 5px; border-radius: 26px; }
+.pill-group-dark { background: var(--panel-raised); padding: 4px; border-radius: 24px; gap: 5px; }
+.pill-button {
+  width: 38px; height: 38px; border-radius: 50%; border: 0; background: transparent; color: var(--text-soft);
+  font-weight: 700; font-size: 13px; display: flex; align-items: center; justify-content: center;
+}
+.pill-button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+/* ---------- bottom status bar ---------- */
+.status-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 10px 18px;
+  background: var(--panel); border-top: 1px solid var(--panel-border);
+}
+.city-title { display: flex; flex-direction: column; min-width: 170px; }
+.city-name { font-size: 17px; font-weight: 800; color: #fff; }
+.city-date { font-size: 12px; color: var(--text-muted); }
+.stat-label { display: block; font-size: 11px; color: var(--text-muted); }
+.stat-value { font-size: 16px; }
+.stat-flow { font-size: 12px; }
+.demand-bars { display: flex; align-items: flex-end; gap: 10px; }
+.demand-bar { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--text-soft); }
+.demand-track {
+  width: 12px; height: 30px; background: var(--panel-raised); border-radius: 6px;
+  display: flex; align-items: flex-end; overflow: hidden;
+}
+.demand-track i { display: block; width: 100%; height: 0; border-radius: 6px; }
+.approval-group { margin-left: auto; display: flex; align-items: center; gap: 18px; }
+.approval { display: flex; align-items: center; gap: 8px; }
+.approval-label { font-size: 12px; font-weight: 600; line-height: 1.25; }
+
+/* phone width: the rail stays, the hint strip yields to the map */
+@media (max-width: 720px) {
+  .controls-hint { display: none; }
+  .map-top-left { max-width: calc(100% - 24px); }
+}

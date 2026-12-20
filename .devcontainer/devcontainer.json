@@ -1,0 +1,28 @@
+{
+  "name": "metro-game",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "node",
+  "workspaceFolder": "/workspaces/metro-game",
+
+  // Dependencies stay inside Docker: the host folder never gets a node_modules directory.
+  "mounts": [
+    "source=metro-game-node-modules,target=/workspaces/metro-game/node_modules,type=volume"
+  ],
+
+  // Vite's dev server; open http://localhost:5173 in the browser on the host.
+  "forwardPorts": [5173],
+  "portsAttributes": { "5173": { "label": "Game (vite dev)", "onAutoForward": "notify" } },
+
+  // Installs exactly what package-lock.json pins (or creates the lock on first run).
+  "postCreateCommand": "if [ -f package-lock.json ]; then npm ci; else npm install; fi",
+
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint", "vitest.explorer"],
+      "settings": {
+        "typescript.tsdk": "node_modules/typescript/lib",
+        "editor.codeActionsOnSave": { "source.fixAll.eslint": "explicit" }
+      }
+    }
+  }
+}
