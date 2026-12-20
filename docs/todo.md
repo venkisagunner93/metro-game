@@ -20,7 +20,7 @@ A city saved while diagonals were on keeps its diagonal roads, and they still wo
 
 Done items, newest first, with their commits.
 
-- Roads back to straight lines and right-angle corners; diagonals and curves switched off
+- Roads back to straight lines and right-angle corners; diagonals and curves switched off (3603bff)
 - Zoning cells along roads off the grid (b991c53)
 - Rounded corners where diagonals meet grid roads; roads that cross themselves (ee025ac)
 - Rounded grid junction corners, angled joins, joining onto a road, Escape (63a1791)
