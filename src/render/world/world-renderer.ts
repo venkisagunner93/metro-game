@@ -75,12 +75,14 @@ export class WorldRenderer {
   private farStale = true;
   private farTotalsChangedAt: number | null = null;
   private chimneyTopsCache: THREE.Vector3[] | null = null;
+  /** Chunk builds finished, by level: for the benchmark. */
+  readonly buildsLanded: Record<DetailLevel, number> = { near: 0, mid: 0, far: 0 };
 
   constructor(sources: WorldRendererSources, private readonly reducedMotion: boolean) {
     this.scene = sources.scene;
     this.map = sources.map;
     this.outlines = new BuildingOutlines(sources.buildings);
-    this.farLayer = new FarLayer(sources.scene, sources.materials);
+    this.farLayer = new FarLayer(sources.scene);
     this.contentSources = {
       ...sources,
       routePartsIn: (chunkKey) => this.partsByChunk.get(chunkKey) ?? [],
@@ -143,7 +145,6 @@ export class WorldRenderer {
     this.invalidateChunk(this.map.chunkKeyOf(lot.anchorIndex));
     const loose = this.loose.get(WorldRenderer.lotKey(lot));
     if (loose) this.removeLoose(loose);
-    this.outlines.forget(lot.id);
   }
 
   /** Bring freeway pieces up to date; only chunks whose piece of a route changed are redrawn. */
@@ -260,6 +261,14 @@ export class WorldRenderer {
     this.refreshFarLayer(false);
   }
 
+  /**
+   * Keep building in time the browser says is idle (between frames, while the GPU draws). Only
+   * builds already planned for the current view run here; planning stays with update().
+   */
+  buildInIdleTime(milliseconds: number): void {
+    if (this.plannedFor && this.scheduler.pendingCount) this.scheduler.run(milliseconds);
+  }
+
   /** Build everything the current view wants, right now (start-up, a new city, tests). */
   finishPendingWork(focusX: number, focusZ: number, cameraDistance: number): void {
     this.plan(focusX, focusZ, cameraDistance);
@@ -346,6 +355,7 @@ export class WorldRenderer {
     this.scene.add(content.group);
     slot.visual = { level, content };
     slot.building = null;
+    this.buildsLanded[level]++;
     for (const loose of slot.covering) if (this.loose.get(loose.key) === loose) this.removeLoose(loose);
     slot.covering = [];
     this.chimneyTopsCache = null;
@@ -392,6 +402,7 @@ export class WorldRenderer {
         chunkColumn: slot.chunkColumn,
         chunkRow: slot.chunkRow,
         totals: this.map.chunkTotals(slot.key),
+        bounds: this.map.chunkAt(slot.chunkColumn, slot.chunkRow)?.developedBounds() ?? null,
         routeParts: this.partsByChunk.get(slot.key) ?? [],
       });
     }

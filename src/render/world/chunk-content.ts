@@ -16,7 +16,7 @@ import { columnOf, rowOf, worldX, worldZ } from '../../model/grid';
 import type { Lot } from '../../model/lot';
 import { SeededRandom } from '../../model/random';
 import { ROAD_TIERS } from '../../model/road-tiers';
-import type { Tile, TileKind } from '../../model/tile';
+import type { Tile, TileKind, ZoneKind } from '../../model/tile';
 import { CHUNK_SIZE } from '../../model/world/chunked-tile-store';
 import { DECK_HEIGHT } from '../../model/ramp-geometry';
 import type { RouteChunkPart } from '../../model/world/route-chunks';
@@ -53,8 +53,9 @@ export function groundColorFor(tile: Tile, index: number): number | null {
 
 /** Share of open-country blocks with a tree. */
 const GROVE_DENSITY = 0.05;
-/** Blocks handled between yields. */
-const BLOCKS_PER_STEP = 64;
+/** Blocks, and full-detail buildings, handled between yields: each step stays around a millisecond or two. */
+const BLOCKS_PER_STEP = 32;
+const NEAR_LOTS_PER_STEP = 4;
 const MID_DECK_COLOR = new THREE.Color(0x8a8f96);
 const MID_DECK_TOP_COLOR = new THREE.Color(0x5a5f66);
 
@@ -169,8 +170,10 @@ function chunkKeyFor(map: CityMap, chunkColumn: number, chunkRow: number): numbe
   return chunkRow * map.chunksPerSide + chunkColumn;
 }
 
-function finish(soup: TriangleSoup, chimneyTops: THREE.Vector3[], options: Parameters<TriangleSoup['toGroup']>[0]): ChunkContent {
-  return { group: soup.toGroup(options), chimneyTops, triangleCount: soup.triangleCount };
+/** Turn the soup into meshes, a mesh per step, and hand over the chunk's content. */
+function* finish(soup: TriangleSoup, chimneyTops: THREE.Vector3[], options: Parameters<TriangleSoup['toGroup']>[0], done: (content: ChunkContent) => void): BuildSteps {
+  const group = yield* soup.toGroupInSteps(options);
+  done({ group, chimneyTops, triangleCount: soup.triangleCount });
 }
 
 /** Full detail. */
@@ -208,7 +211,7 @@ export function* buildNearChunk(sources: ChunkContentSources, chunkColumn: numbe
       const built = sources.buildings.buildLot(lot);
       chimneyTops.push(...built.chimneyTops);
       take(built.group);
-      if (++lotsSinceYield === 8) {
+      if (++lotsSinceYield === NEAR_LOTS_PER_STEP) {
         lotsSinceYield = 0;
         yield;
       }
@@ -224,24 +227,38 @@ export function* buildNearChunk(sources: ChunkContentSources, chunkColumn: numbe
     take(sources.freeways.buildRange(route, part.from, part.to, deckPieces, part.exits));
     yield;
   }
-  done(finish(soup, chimneyTops, { castShadows: true }));
+  yield* finish(soup, chimneyTops, { castShadows: true }, done);
 }
 
-/** Simplified boxes for buildings, remembered between builds (a building only changes when its lot does). */
+/**
+ * Height ranges of the building factory's main mass, by zone and level, plus how much each extra
+ * block on the lot's narrow side adds. Mid-distance boxes use these instead of building the model.
+ */
+const LOT_HEIGHTS: Readonly<Record<ZoneKind, readonly (readonly [number, number, number])[]>> = {
+  R: [[0.45, 0.68, 0], [0.55, 1.1, 0.12], [1.4, 2.8, 0.7]],
+  C: [[0.3, 0.5, 0], [0.9, 1.9, 0.35], [2.4, 4.6, 1.2]],
+  I: [[0.28, 0.42, 0], [0.45, 0.65, 0], [0.6, 0.9, 0]],
+};
+
+/**
+ * Simplified boxes for buildings. Lots get a box from their zone, level, size and look seed, close to
+ * what the full model would be, without building it; service buildings (few, and all different)
+ * are built once and measured. Results are remembered between builds.
+ */
 export class BuildingOutlines {
-  private readonly byLot = new Map<number, { seed: number; level: number; box: THREE.Box3 }>();
   private readonly byBlock = new Map<number, { seed: number; box: THREE.Box3 | null }>();
 
   constructor(private readonly buildings: BuildingFactory) {}
 
+  /** A lot's box: inset from the lot's edge, as tall as its zone and level make it. */
   forLot(lot: Lot): THREE.Box3 {
-    const cached = this.byLot.get(lot.id);
-    if (cached?.seed === lot.seed && cached.level === lot.level) return cached.box;
-    const built = this.buildings.buildLot(lot);
-    const box = BuildingOutlines.outlineOf(built.group, lot.column - HALF_GRID, lot.row - HALF_GRID, lot.width, lot.height);
-    disposeOwnGeometry(built.group);
-    this.byLot.set(lot.id, { seed: lot.seed, level: lot.level, box });
-    return box;
+    const [low, high, perBlock] = LOT_HEIGHTS[lot.zone][Math.max(0, Math.min(2, lot.level - 1))] ?? [0.4, 0.6, 0];
+    const narrowSide = Math.min(lot.width, lot.height);
+    const height = low + (high - low) * lot.seed + perBlock * (narrowSide - 1);
+    const inset = lot.level === 3 && narrowSide >= 2 ? narrowSide * 0.22 : 0.16;
+    const west = lot.column - HALF_GRID + inset;
+    const north = lot.row - HALF_GRID + inset;
+    return new THREE.Box3(new THREE.Vector3(west, 0, north), new THREE.Vector3(lot.column + lot.width - HALF_GRID - inset, height, lot.row + lot.height - HALF_GRID - inset));
   }
 
   forBlock(tile: Tile, index: number): THREE.Box3 | null {
@@ -250,35 +267,16 @@ export class BuildingOutlines {
     const built = this.buildings.buildBlock(tile, index, worldX(index), worldZ(index));
     let box: THREE.Box3 | null = null;
     if (built) {
-      box = BuildingOutlines.outlineOf(built.group, columnOf(index) - HALF_GRID, rowOf(index) - HALF_GRID, 1, 1);
+      built.group.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(built.group);
       disposeOwnGeometry(built.group);
     }
     this.byBlock.set(index, { seed: tile.seed, box });
     return box;
   }
 
-  forget(lotId: number): void {
-    this.byLot.delete(lotId);
-  }
-
   clear(): void {
-    this.byLot.clear();
     this.byBlock.clear();
-  }
-
-  /**
-   * The building's height over a slightly inset footprint: trees and fences make the full bounding
-   * box overhang the lot, and a box flush with the lot edge would hide the street's curb line.
-   */
-  private static outlineOf(group: THREE.Group, west: number, north: number, width: number, depth: number): THREE.Box3 {
-    group.updateMatrixWorld(true);
-    const bounds = new THREE.Box3().setFromObject(group);
-    const inset = 0.12;
-    const minX = Math.max(west + inset, bounds.min.x);
-    const maxX = Math.min(west + width - inset, bounds.max.x);
-    const minZ = Math.max(north + inset, bounds.min.z);
-    const maxZ = Math.min(north + depth - inset, bounds.max.z);
-    return new THREE.Box3(new THREE.Vector3(minX, 0, minZ), new THREE.Vector3(Math.max(minX, maxX), Math.max(0.1, bounds.max.y), Math.max(minZ, maxZ)));
   }
 }
 
@@ -312,13 +310,13 @@ export function* buildMidChunk(sources: ChunkContentSources, outlines: BuildingO
         const box = outlines.forBlock(tile, index);
         if (box) addOutline(box, tile.kind);
       }
-      if (position % (BLOCKS_PER_STEP * 4) === BLOCKS_PER_STEP * 4 - 1) yield;
+      if (position % (BLOCKS_PER_STEP * 8) === BLOCKS_PER_STEP * 8 - 1) yield;
     }
     let lotsSinceYield = 0;
     for (const lot of map.lots.inChunk(chunkKeyFor(map, chunkColumn, chunkRow))) {
       if (lot.level <= 0) continue;
       addOutline(outlines.forLot(lot), lot.zone);
-      if (++lotsSinceYield === 16) {
+      if (++lotsSinceYield === 128) {
         lotsSinceYield = 0;
         yield;
       }
@@ -330,7 +328,7 @@ export function* buildMidChunk(sources: ChunkContentSources, outlines: BuildingO
   for (const { route, part } of sources.routePartsIn(chunkKeyFor(map, chunkColumn, chunkRow))) {
     addDeckRibbon(soup, route, part.from, part.to, DECK_HEIGHT, true);
   }
-  done(finish(soup, [], { onlyClass: 'matte', castShadows: false }));
+  yield* finish(soup, [], { onlyClass: 'matte', castShadows: false }, done);
 }
 
 /** A freeway as a flat ribbon at deck height, with walls down to the ground when `walls` is set. */

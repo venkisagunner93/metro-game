@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { MaterialLibrary } from '../world-scene';
 import { farChunkColor } from './far-layer';
-import { FrameBudgetScheduler, type BuildSteps } from './frame-budget-scheduler';
+import { AGING_PER_RUN, FrameBudgetScheduler, type BuildSteps } from './frame-budget-scheduler';
 import { chunkDistance, chunksAround, desiredLevel, fogFor, radiiFor } from './ring-planner';
 import { SurfaceMaterials, TriangleSoup } from './triangle-soup';
 
@@ -70,6 +70,21 @@ describe('FrameBudgetScheduler', () => {
     scheduler.run(100);
     expect(log).toEqual(['near0', 'near1', 'near2', 'far0', 'far1', 'far2']);
     expect(scheduler.pendingCount).toBe(0);
+  });
+
+  it('lets a job that has waited long enough go ahead of newer, more urgent ones', () => {
+    clock.time = 0;
+    const scheduler = new FrameBudgetScheduler<string>(() => clock.time);
+    const log: string[] = [];
+    scheduler.schedule('patient', 3, counting(log, 'patient', 1));
+    // Every frame a fresh urgent job arrives and takes the whole budget.
+    for (let frame = 0; frame < 20 && !log.includes('patient0'); frame++) {
+      scheduler.schedule(`urgent${String(frame)}`, 0, counting(log, `urgent${String(frame)}-`, 1));
+      scheduler.run(1);
+    }
+    expect(log).toContain('patient0');
+    // It waits about as many frames as its priority gap divided by the aging rate.
+    expect(log.indexOf('patient0')).toBeLessThanOrEqual(3 / AGING_PER_RUN + 1);
   });
 
   it('always makes progress, and replaces a job scheduled again under the same key', () => {

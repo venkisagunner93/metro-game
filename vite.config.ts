@@ -9,8 +9,8 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
-      // Three pages: the game, and the District and City layer screens.
-      input: { main: 'index.html', district: 'district.html', city: 'city.html' },
+      // The game, the District and City layer screens, and the large-world benchmark.
+      input: { main: 'index.html', district: 'district.html', city: 'city.html', benchmark: 'benchmark.html' },
       output: {
         // Three.js gets its own file: it rarely changes, so browsers keep it cached across game updates.
         codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] },

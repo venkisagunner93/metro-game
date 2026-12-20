@@ -37,8 +37,9 @@ class GrowableFloats {
     }
   }
 
+  /** The values, without copying: a view of the used part of the buffer. */
   toArray(): Float32Array {
-    return this.data.slice(0, this.length);
+    return this.length === this.data.length ? this.data : this.data.subarray(0, this.length);
   }
 }
 
@@ -229,6 +230,15 @@ export class TriangleSoup {
    * (the simplified mid ring draws everything matte, in one call).
    */
   toGroup(options: { onlyClass?: SurfaceClass; castShadows?: boolean } = {}): THREE.Group {
+    const steps = this.toGroupInSteps(options);
+    for (;;) {
+      const result = steps.next();
+      if (result.done) return result.value;
+    }
+  }
+
+  /** As toGroup, one mesh per step, for builds that share a frame budget. */
+  *toGroupInSteps(options: { onlyClass?: SurfaceClass; castShadows?: boolean } = {}): Generator<undefined, THREE.Group, undefined> {
     const group = new THREE.Group();
     const merged = new Map<SurfaceClass, SurfaceBuffers>();
     if (options.onlyClass) {
@@ -256,6 +266,7 @@ export class TriangleSoup {
       mesh.castShadow = (options.castShadows ?? true) && SHADOW_CASTING.has(surface);
       if (surface === 'lampPool') mesh.renderOrder = 2;
       group.add(mesh);
+      yield;
     }
     return group;
   }

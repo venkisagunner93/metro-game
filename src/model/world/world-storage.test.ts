@@ -153,3 +153,17 @@ describe('running totals and indexes', () => {
   });
 });
 
+describe('TileChunk.developedBounds', () => {
+  it('wraps every block that is not grass, and follows changes', () => {
+    const store = new ChunkedTileStore(GRID_SIZE);
+    expect(store.chunkAt(0, 0)).toBeUndefined();
+    store.write('kind', indexAt(3, 5), 4);
+    store.write('kind', indexAt(10, 2), 4);
+    const chunk = store.chunkAt(0, 0);
+    expect(chunk?.developedBounds()).toEqual({ minColumn: 3, minRow: 2, maxColumn: 10, maxRow: 5 });
+    store.write('kind', indexAt(10, 2), 0);
+    expect(chunk?.developedBounds()).toEqual({ minColumn: 3, minRow: 5, maxColumn: 3, maxRow: 5 });
+    store.write('kind', indexAt(3, 5), 0);
+    expect(chunk?.developedBounds()).toBeNull();
+  });
+});

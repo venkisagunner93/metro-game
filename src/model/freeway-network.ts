@@ -297,6 +297,16 @@ export class FreewayNetwork {
     return false;
   }
 
+  /** Finish a route at once, free of charge: for benchmarks and tools (the game builds a little each day). */
+  completeRoute(id: number): void {
+    const route = this.routes.get(id);
+    if (!route || route.isFinished) return;
+    const from = route.builtSamples;
+    route.builtSamples = route.lastSample;
+    this.claimGround(route, from, route.builtSamples);
+    this.rebuildExits(route);
+  }
+
   /** Recompute exits for routes crossing these blocks (e.g. a large road was drawn under one). */
   refreshRoutesTouching(indices: Iterable<number>): void {
     const routeIds = new Set<number>();

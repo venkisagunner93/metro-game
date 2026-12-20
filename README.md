@@ -52,6 +52,17 @@ docker run --rm --ipc=host -v "$PWD":/workspaces/metro-game \
 
 The image tag must match the `@playwright/test` version in `package.json`.
 
+## Benchmark
+
+`benchmark.html` builds about 200,000 buildings in 1,560 towns plus six east–west freeways, flies the
+camera over them, and reports frame rate, frame times, draw calls and memory against the targets
+(60 fps, under 300 draw calls, under 500 MB, no frame's own work over one frame). The result is also
+in `window.benchmarkResult`. `?seconds=N` sets the flight's length.
+
+With the dev server running, open http://localhost:5173/benchmark.html on the machine you want to
+measure. The end-to-end suite runs a short flight too (`e2e/benchmark.spec.ts`); it uses a software
+renderer, so there it checks the world's size, draw calls and memory, and only reports frame rate.
+
 ## Code layout
 
 ```
@@ -61,21 +72,28 @@ src/
   model/             the simulated city: plain TypeScript, no Three.js or DOM, unit tested
     city-model.ts      wires the model together; "new city"
     city-map.ts        owns every block and records what changed
+    world/             chunked block storage, lot and structure stores, running totals,
+                       region activity (where the simulation runs), per-chunk freeway pieces
+    save/              saved-city snapshots: capture and restore
     tile.ts, lot.ts    a block, and a building's plot
     city-generator.ts  lays out the starting city
     city-editor.ts     what the tools do: zoning, parks, services, bulldozing, road drawing
     lot-planner.ts     forms, grows and clears lots
-    city-simulation.ts daily demand, growth, occupancy, calendar, monthly taxes
+    city-simulation.ts daily demand; growth and occupancy per active chunk; calendar; taxes
+    traffic-flow.ts    traffic as a flow per chunk, and the near ring's share of cars
     road-network.ts    signals, median gaps and the graph cars drive on
     exit-planner.ts    exits from the straight freeway
     freeway-network.ts planned freeways: construction, claimed ground, automatic exits
     freeway-draft.ts   the planner's sketching rules
   render/            Three.js: draws the model, never changes it
-    city-renderer.ts   front door: applies model changes, runs per-frame animation
-    chunk-batcher.ts   merges static scenery per 8 x 8-block area (about 760 draw calls in all)
+    city-renderer.ts   front door: applies model changes, fog, per-frame animation
+    world/             the rings around the camera: ring planner, frame-budget scheduler,
+                       triangle soup (merging), near/mid chunk builders, far layer
     *-decorator.ts, building-factory.ts, freeway-renderer.ts   one kind of visual each
     traffic-renderer.ts, smoke-renderer.ts, map-overlays.ts    moving things and feedback
-  game/              the player's side: session state, tool controller, clock, freeway plans
+  game/              the player's side: session state, tool controller, clock, freeway plans,
+                     saving (IndexedDB, incremental by chunk)
+  benchmark/         the large-world benchmark (benchmark.html)
   ui/                DOM panels: tool rail, status bar, alerts, selection, planner, camera
   layers/            the District and City layer screens (district.html, city.html)
 e2e/                 Playwright browser tests
@@ -87,9 +105,18 @@ Anything that can be computed without a renderer or a DOM lives in `model/` and 
 
 ## Performance
 
-The game is built to run on ordinary laptops with built-in graphics:
+The region is 2,560 × 2,560 blocks, and the game is built to run on ordinary laptops with built-in
+graphics:
 
-- Static scenery is merged per map area, so the starting city draws in about 760 calls instead of 6,700.
+- Blocks are stored in 32 × 32 chunks of typed arrays (15 bytes a block); untouched land has no chunk.
+- Around the camera, chunks are drawn in three rings: near in full detail (about nine merged meshes
+  a chunk), mid as ground and one box per building (one mesh a chunk), far as tinted squares and
+  freeway ribbons (two instanced meshes in all), with fog beyond. A frame stays under 300 draw calls.
+- Chunks are built a few milliseconds a frame (and in idle time), nearest first, so moving the camera
+  never stalls a frame; a chunk keeps its old meshes until the new ones are ready.
+- The simulation grows only active chunks (near the camera, or edited lately); dormant chunks catch
+  up when they wake. Cars only drive in the near ring.
+- The city saves to IndexedDB every 20 seconds, rewriting only chunks that changed.
 - When the game is paused and nothing moves, it redraws 10 times a second instead of 60.
 - While the freeway planner covers the map, the 3D view isn't drawn at all.
 - Rendering resolution is capped at 1.5x on high-density screens.

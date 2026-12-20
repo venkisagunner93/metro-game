@@ -11,6 +11,14 @@ export type TileField = 'kind' | 'level' | 'seed' | 'roadX' | 'roadZ' | 'flags' 
 /** Field order in a packed chunk. */
 const PACKED_FIELDS: readonly TileField[] = ['kind', 'level', 'seed', 'roadX', 'roadZ', 'flags', 'lotId', 'routeId'];
 
+/** A rectangle of blocks within a chunk, inclusive, as offsets from its corner. */
+export interface ChunkBounds {
+  minColumn: number;
+  minRow: number;
+  maxColumn: number;
+  maxRow: number;
+}
+
 export class TileChunk {
   readonly kind = new Uint8Array(BLOCKS_PER_CHUNK);
   readonly level = new Uint8Array(BLOCKS_PER_CHUNK);
@@ -39,6 +47,29 @@ export class TileChunk {
   /** Bytes this chunk holds: 15 per block (1+1+2+1+1+1+4+4). */
   static get bytes(): number {
     return BLOCKS_PER_CHUNK * (1 + 1 + 2 + 1 + 1 + 1 + 4 + 4);
+  }
+
+  private boundsCache: { version: number; bounds: ChunkBounds | null } | null = null;
+
+  /** The smallest rectangle (in offsets within the chunk) holding every block that isn't grass, or null. */
+  developedBounds(): ChunkBounds | null {
+    if (this.boundsCache?.version === this.version) return this.boundsCache.bounds;
+    let minColumn = CHUNK_SIZE;
+    let minRow = CHUNK_SIZE;
+    let maxColumn = -1;
+    let maxRow = -1;
+    for (let offset = 0; offset < BLOCKS_PER_CHUNK; offset++) {
+      if (this.kind[offset] === 0) continue;
+      const column = offset % CHUNK_SIZE;
+      const row = (offset - column) / CHUNK_SIZE;
+      if (column < minColumn) minColumn = column;
+      if (column > maxColumn) maxColumn = column;
+      if (row < minRow) minRow = row;
+      if (row > maxRow) maxRow = row;
+    }
+    const bounds = maxColumn < 0 ? null : { minColumn, minRow, maxColumn, maxRow };
+    this.boundsCache = { version: this.version, bounds };
+    return bounds;
   }
 
   /** Every field's bytes, one after another, for saving. */

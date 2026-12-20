@@ -1,0 +1,8 @@
+/* The benchmark page: the 3D view fills the window; the report floats in a corner. */
+html, body { margin: 0; height: 100%; background: #a9cbe8; font-family: 'Public Sans', system-ui, sans-serif; }
+.benchmark-canvas { display: block; width: 100vw; height: 100vh; }
+.benchmark-report {
+  position: fixed; top: 16px; left: 16px; margin: 0; max-width: 420px; padding: 14px 16px;
+  border-radius: 12px; background: rgb(17 24 39 / 0.88); color: #f3f4f6;
+  font: 12px/1.5 ui-monospace, 'SF Mono', Menlo, monospace; white-space: pre-wrap;
+}

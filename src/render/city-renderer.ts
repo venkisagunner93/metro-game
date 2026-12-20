@@ -22,6 +22,13 @@ const SIGNAL_COLORS = { green: 0x5cd68a, amber: 0xf5b83d, red: 0xf2545b } as con
 const BUILD_BUDGET_MS = 4;
 /** The camera's far plane sits this far past the fog's end. */
 const CAMERA_FAR_MARGIN = 40;
+/**
+ * The near plane moves out with the camera's distance (never past anything it could be looking at):
+ * depth precision far away depends on it, and ground layers a centimetre apart must not flicker.
+ */
+const CAMERA_NEAR_PER_DISTANCE = 0.02;
+/** The most building done in one idle period, so a long idle estimate can't hold up input. */
+const IDLE_BUILD_SLICE_MS = 10;
 
 export class CityRenderer {
   readonly overlays: MapOverlays;
@@ -29,6 +36,7 @@ export class CityRenderer {
   private readonly worldRenderer: WorldRenderer;
   private readonly traffic: TrafficRenderer;
   private readonly smoke: SmokeRenderer;
+  private idleBuildRequested = false;
 
   constructor(
     private readonly world: WorldScene,
@@ -82,6 +90,17 @@ export class CityRenderer {
     }
   }
 
+  /** Use idle time between frames to finish queued chunk builds sooner (where the browser offers it). */
+  private requestIdleBuilding(): void {
+    if (this.idleBuildRequested || this.worldRenderer.pendingBuilds === 0 || typeof requestIdleCallback !== 'function') return;
+    this.idleBuildRequested = true;
+    requestIdleCallback((deadline) => {
+      this.idleBuildRequested = false;
+      const slice = Math.min(IDLE_BUILD_SLICE_MS, deadline.timeRemaining() - 1);
+      if (slice > 0) this.worldRenderer.buildInIdleTime(slice);
+    });
+  }
+
   private view(): { target: THREE.Vector3; distance: number } {
     const { camera, controls } = this.world;
     return { target: controls.target, distance: camera.position.distanceTo(controls.target) };
@@ -101,6 +120,7 @@ export class CityRenderer {
     const { target, distance } = this.view();
     this.applyFog(distance);
     this.worldRenderer.update(target.x, target.z, distance, secondsElapsed, BUILD_BUDGET_MS);
+    this.requestIdleBuilding();
     this.traffic.setNearChunks(this.worldRenderer.nearChunkKeys());
     if (this.model.signals.advance(secondsElapsed)) this.recolorSignals();
     this.traffic.update(secondsElapsed, gameSpeed);
@@ -136,8 +156,10 @@ export class CityRenderer {
       scene.fog.far = fog.far;
     }
     const cameraFar = fog.far + CAMERA_FAR_MARGIN;
-    if (Math.abs(camera.far - cameraFar) > 1) {
+    const cameraNear = Math.max(0.1, cameraDistance * CAMERA_NEAR_PER_DISTANCE);
+    if (Math.abs(camera.far - cameraFar) > 1 || Math.abs(camera.near - cameraNear) > 0.05) {
       camera.far = cameraFar;
+      camera.near = cameraNear;
       camera.updateProjectionMatrix();
     }
   }
