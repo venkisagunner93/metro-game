@@ -11,7 +11,7 @@ import type { CityModel } from '../../model/city/city-model';
 import type { ExitPlan, RampCell } from '../../model/freeways/exit-planner';
 import type { Lot } from '../../model/buildings/lot';
 import type { RoadDrawPlan } from '../../model/city/city-editor';
-import { columnOf, rowOf } from '../../model/map/grid';
+import { columnOf, indexAt, rowOf } from '../../model/map/grid';
 import { isZone, type ServiceKind, type ZoneKind } from '../../model/map/tile';
 import type { GameSession } from '../game-session';
 
@@ -119,8 +119,9 @@ export class ToolController {
     }
     this.showHoverFor(index, point);
     if (this.painting && index >= 0 && index !== this.lastPainted) {
+      // Every block on the way from the last one painted, so a fast or diagonal drag leaves no gaps.
+      for (const between of blocksBetween(this.lastPainted, index)) this.applyTool(between);
       this.lastPainted = index;
-      this.applyTool(index);
     }
   }
 
@@ -273,4 +274,45 @@ export class ToolController {
     if (index < 0 || this.session.tool !== 'select') { this.feedback.showSelection(null); return; }
     this.feedback.showSelection({ lot: this.model.map.tile(index).lot, index });
   }
+}
+
+/**
+ * The blocks a straight line from one block's middle to another's passes through, after the first
+ * and up to the last: where it passes exactly through a corner, both blocks beside it, so the run
+ * is joined edge to edge.
+ */
+export function blocksBetween(from: number, to: number): number[] {
+  const fromColumn = columnOf(from);
+  const fromRow = rowOf(from);
+  const columnSteps = columnOf(to) - fromColumn;
+  const rowSteps = rowOf(to) - fromRow;
+  const blocks: number[] = [];
+  let column = fromColumn;
+  let row = fromRow;
+  const columnSign = Math.sign(columnSteps);
+  const rowSign = Math.sign(rowSteps);
+  const columnCount = Math.abs(columnSteps);
+  const rowCount = Math.abs(rowSteps);
+  let columnsTaken = 0;
+  let rowsTaken = 0;
+  while (columnsTaken < columnCount || rowsTaken < rowCount) {
+    // Which block edge the line reaches next: compare (columnsTaken + 0.5) / columnCount with (rowsTaken + 0.5) / rowCount.
+    const decision = (1 + 2 * columnsTaken) * rowCount - (1 + 2 * rowsTaken) * columnCount;
+    if (decision === 0) {
+      // Through a corner: take the block beside it too, then step diagonally.
+      blocks.push(indexAt(column + columnSign, row));
+      column += columnSign;
+      row += rowSign;
+      columnsTaken++;
+      rowsTaken++;
+    } else if (decision < 0) {
+      column += columnSign;
+      columnsTaken++;
+    } else {
+      row += rowSign;
+      rowsTaken++;
+    }
+    blocks.push(indexAt(column, row));
+  }
+  return blocks;
 }

@@ -1,4 +1,6 @@
-/* A building's plot: a rectangle of 1×1 up to 3×3 blocks of one zone, touching a road. */
+/* A building's plot: a rectangle of 1×1 up to 3×3 blocks of one zone, touching a road. Beside a
+   road off the grid (a diagonal or curve) the lot is square, and its building turns to face that
+   road and moves clear of it (see LotFacing). */
 
 import { indexAt } from '../map/grid';
 import type { ZoneKind } from '../map/tile';
@@ -7,6 +9,16 @@ import type { ZoneKind } from '../map/tile';
 export type Frontage = 'N' | 'S' | 'W' | 'E';
 
 export type UseKind = 'home' | 'work' | 'mixed';
+
+/**
+ * How a building beside a road off the grid sits on its lot: turned by `angle` (radians, about the
+ * vertical, from facing south), its middle moved by (shiftColumn, shiftRow) blocks from the lot's.
+ */
+export interface LotFacing {
+  angle: number;
+  shiftColumn: number;
+  shiftRow: number;
+}
 
 /** What the city decided this building is; the player can override name, kind and use. */
 export interface BuildingProperties {
@@ -24,6 +36,8 @@ export class Lot {
   id = 0;
   readonly tiles: readonly number[];
   frontage: Frontage = 'S';
+  /** Set beside a road off the grid: the building faces that road instead of a side. */
+  facing: LotFacing | null = null;
   properties: BuildingProperties | null = null;
 
   constructor(

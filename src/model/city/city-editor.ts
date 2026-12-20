@@ -129,12 +129,17 @@ export class CityEditor {
         if (tile.kind === 'grass' || (isZone(tile.kind) && tile.kind !== options.zone)) return this.replace(index, options.zone, 0);
         return null;
       case 'park':
-        return tile.kind === 'grass' ? this.replace(index, 'park', PARK_COST) : null;
+        return tile.kind === 'grass' && !this.clippedByRoad(index) ? this.replace(index, 'park', PARK_COST) : null;
       case 'service':
-        return tile.kind === 'grass' ? this.replace(index, options.service, SERVICE_COSTS[options.service]) : null;
+        return tile.kind === 'grass' && !this.clippedByRoad(index) ? this.replace(index, options.service, SERVICE_COSTS[options.service]) : null;
       case 'bulldoze':
         return this.bulldoze(index);
     }
+  }
+
+  /** Land a road off the grid runs over the edge of: zones only (their buildings keep clear of the road). */
+  private clippedByRoad(index: number): boolean {
+    return this.map.paths.at(index).length > 0;
   }
 
   private bulldoze(index: number): EditResult {
@@ -628,10 +633,10 @@ export class CityEditor {
     return { axis, side, corner: point(edge), back: point(edge - side * taken), takenBlocks };
   }
 
-  /** A road off the grid along these points: the blocks its band covers, priced per new block. */
+  /** A road off the grid along these points: the blocks it makes road, priced per new block. */
   private planPath(points: [number, number][], tier: DrawableRoadTier, joins: { replaces?: number; clearsGridBlocks?: number[] } = {}): RoadDrawPlan {
     const path = new RoadPath(0, tier, points, this.map.size);
-    const cells = path.footprint.slice(0, MAXIMUM_DRAWN_BLOCKS).map((index) => {
+    const cells = path.roadBlocks.slice(0, MAXIMUM_DRAWN_BLOCKS).map((index) => {
       const cell = { index, axes: {} };
       const taken = joins.clearsGridBlocks?.includes(index) ?? false;
       return { ...cell, status: taken ? 'change' as const : this.roadCellStatus(cell) };
@@ -730,10 +735,16 @@ export class CityEditor {
     const path = new RoadPath(this.map.paths.takeId(), plan.tier, planned.points, this.map.size);
     // Grid blocks the curve takes over lose their grid direction.
     for (const index of planned.clearsGridBlocks ?? []) this.map.tile(index).roadAxes = {};
+    const roadBlocks = new Set(path.roadBlocks);
     for (const index of path.footprint) {
       const tile = this.map.tile(index);
-      if (!tile.isRoad && (tile.kind === 'grass' || tile.kind === 'elevated' || (isZone(tile.kind) && !tile.lot))) {
-        this.map.setTile(index, tile.convertTo('road', this.random.next()));
+      if (roadBlocks.has(index)) {
+        if (!tile.isRoad && (tile.kind === 'grass' || tile.kind === 'elevated' || (isZone(tile.kind) && !tile.lot))) {
+          this.map.setTile(index, tile.convertTo('road', this.random.next()));
+        }
+      } else if (tile.lot) {
+        // A block the band only clips stays land; a building on it makes way, to grow back facing the road.
+        this.lotPlanner.removeLot(tile.lot);
       }
       this.map.markChangedAround(index);
       this.noteEdit(index);

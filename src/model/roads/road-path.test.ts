@@ -37,6 +37,41 @@ describe('RoadPath', () => {
   });
 });
 
+describe('land beside a road off the grid', () => {
+  it('stays land where the band only clips a block, so it can be zoned', () => {
+    const city = new CityModel(new SeededRandom(9));
+    const diagonal = city.editor.planStretch([20.5, 100.5], [30.5, 110.5], 'small');
+    if (!diagonal) throw new Error('a diagonal');
+    expect(city.editor.buildRoad(diagonal.plan)).toBeNull();
+    // On the centre line: road. Beside it, half-covered at one corner: still grass, and zonable.
+    expect(city.map.tile(indexAt(25, 105)).isRoad).toBe(true);
+    expect(city.map.tile(indexAt(26, 105)).kind).toBe('grass');
+    expect(city.editor.paint(indexAt(26, 105), 'zone', { zone: 'R', service: 'School' })).toBeNull();
+    expect(city.map.tile(indexAt(26, 105)).kind).toBe('R');
+    // Parks and services, which fill their block, keep off it.
+    city.editor.paint(indexAt(24, 105), 'park', { zone: 'R', service: 'School' });
+    expect(city.map.tile(indexAt(24, 105)).kind).toBe('grass');
+  });
+
+  it('turns a building beside it to face it, standing clear of it', () => {
+    const city = new CityModel(new SeededRandom(9));
+    const diagonal = city.editor.planStretch([20.5, 100.5], [30.5, 110.5], 'small');
+    if (!diagonal) throw new Error('a diagonal');
+    city.editor.buildRoad(diagonal.plan);
+    city.editor.paint(indexAt(26, 105), 'zone', { zone: 'R', service: 'School' });
+    const lot = city.lotPlanner.formLot(indexAt(26, 105), 1);
+    expect(lot?.width).toBe(1);
+    const facing = lot?.facing;
+    if (!facing) throw new Error('a facing');
+    // The road runs down-right; the block is above-right of it, so the building faces down-left.
+    expect(Math.sin(facing.angle)).toBeCloseTo(-Math.SQRT1_2, 3);
+    expect(Math.cos(facing.angle)).toBeCloseTo(Math.SQRT1_2, 3);
+    // Moved away from the road (up and right), and its middle well off the band.
+    expect(facing.shiftColumn).toBeGreaterThan(0);
+    expect(facing.shiftRow).toBeLessThan(0);
+  });
+});
+
 describe('a grid road running into a road off the grid', () => {
   it('stops at its centre line, so no square end pokes out past it', () => {
     const city = new CityModel(new SeededRandom(3));

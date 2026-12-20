@@ -9,7 +9,7 @@ import type { CityModel } from '../city/city-model';
 import type { FreewayFoot } from '../map/city-map';
 import type { FreewayExit } from '../freeways/freeway-network';
 import { RoadPath } from '../roads/road-path';
-import { Lot, type BuildingProperties, type Frontage } from '../buildings/lot';
+import { Lot, type BuildingProperties, type Frontage, type LotFacing } from '../buildings/lot';
 import type { ElevatedStructure, ZoneKind } from '../map/tile';
 import type { TileChunk } from '../map/storage/chunked-tile-store';
 
@@ -26,6 +26,8 @@ export interface SavedLot {
   level: number;
   seed: number;
   frontage: Frontage;
+  /** Beside a road off the grid; missing in older saves. */
+  facing?: LotFacing | null;
   properties: BuildingProperties | null;
 }
 
@@ -72,7 +74,7 @@ export interface CitySnapshot {
 function saveLot(lot: Lot): SavedLot {
   return {
     id: lot.id, column: lot.column, row: lot.row, width: lot.width, height: lot.height,
-    zone: lot.zone, level: lot.level, seed: lot.seed, frontage: lot.frontage,
+    zone: lot.zone, level: lot.level, seed: lot.seed, frontage: lot.frontage, facing: lot.facing ? { ...lot.facing } : null,
     properties: lot.properties ? structuredClone(lot.properties) : null,
   };
 }
@@ -81,6 +83,7 @@ function loadLot(saved: SavedLot): Lot {
   const lot = new Lot(saved.column, saved.row, saved.width, saved.height, saved.zone, saved.level, saved.seed);
   lot.id = saved.id;
   lot.frontage = saved.frontage;
+  lot.facing = saved.facing ? { ...saved.facing } : null;
   lot.properties = saved.properties ? structuredClone(saved.properties) : null;
   return lot;
 }

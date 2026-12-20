@@ -16,12 +16,13 @@ import type { MaterialLibrary } from '../scene/world-scene';
 
 const CURB_WIDTH = 0.13;
 const CURB_HEIGHT = 0.03;
-const PAINT_HEIGHT = 0.004;
+/** Paint, above the asphalt. Roads off the grid sit above the ground of the land beside them (0.01), which they partly cover. */
+const PAINT_HEIGHT = 0.017;
 /** Asphalt height: bigger roads a hair higher, so where two overlap the bigger one shows, without flicker. */
-const ASPHALT_HEIGHT: Readonly<Record<RoadPath['tier'], number>> = { small: 0.001, medium: 0.002, large: 0.003 };
+const ASPHALT_HEIGHT: Readonly<Record<RoadPath['tier'], number>> = { small: 0.012, medium: 0.013, large: 0.014 };
 const DASH_LENGTH = 0.25;
 /** The asphalt filling a rounded corner: just above the grass it cuts into. */
-const CORNER_FILL_HEIGHT = 0.012;
+const CORNER_FILL_HEIGHT = 0.0115;
 
 /** A line painted along the road: its offset from the centre, width, and whether it's dashed. */
 interface PaintedLine {

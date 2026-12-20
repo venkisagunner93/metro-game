@@ -19,6 +19,8 @@ export const CURVE_RADIUS: Readonly<Record<Exclude<RoadTier, 'highway'>, number>
  * edge runs exactly along a block boundary doesn't claim the blocks beside it.
  */
 const FOOTPRINT_INSET = 0.02;
+/** A block becomes road when the band reaches this close to its middle (allowing for sampling). */
+const ROAD_BLOCK_TOLERANCE = 0.04;
 
 export interface PathFrame {
   column: number;
@@ -38,6 +40,11 @@ export class RoadPath {
   readonly footprint: number[];
   /** Blocks under the centre line, in order along the path, without repeats: where cars drive. */
   readonly centreBlocks: number[];
+  /**
+   * Blocks that become road: those whose middle the band covers, and those under the centre line.
+   * The rest of the footprint (blocks the band only clips) stays land, which can be zoned.
+   */
+  readonly roadBlocks: number[];
 
   constructor(
     readonly id: number,
@@ -54,6 +61,23 @@ export class RoadPath {
     this.width = ROAD_TIERS[tier].widthInBlocks;
     this.footprint = this.findFootprint();
     this.centreBlocks = this.findCentreBlocks();
+    const centres = new Set(this.centreBlocks);
+    this.roadBlocks = this.footprint.filter((index) => centres.has(index) || this.nearestSample((index % gridSize) + 0.5, Math.floor(index / gridSize) + 0.5).distance <= this.width / 2 + ROAD_BLOCK_TOLERANCE);
+  }
+
+  /**
+   * Where the road runs past a point (in blocks): its distance from the centre line, and the unit
+   * direction across the road from the centre line towards the point.
+   */
+  awayFrom(column: number, row: number): { distance: number; awayColumn: number; awayRow: number } {
+    const { sample } = this.nearestSample(column, row);
+    const frame = this.frame(sample);
+    const offsetColumn = column - frame.column;
+    const offsetRow = row - frame.row;
+    // Measured across the road, so a point past the road's end still gets a sideways direction.
+    const across = offsetColumn * frame.normalColumn + offsetRow * frame.normalRow;
+    const sign = across >= 0 ? 1 : -1;
+    return { distance: Math.abs(across), awayColumn: frame.normalColumn * sign, awayRow: frame.normalRow * sign };
   }
 
   get lastSample(): number {
