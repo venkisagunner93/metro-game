@@ -206,7 +206,7 @@ export class RoadDecorator {
         break;
     }
 
-    if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, axis, road, tile.deck !== null || tile.freewayRouteId !== null);
+    if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, axis, road, tile);
     else this.maybeAddStreetLamp(parts, index, tile, road, runsAlongZ, positionAlong, sides);
   }
 
@@ -216,7 +216,7 @@ export class RoadDecorator {
    * a bar fixed to the deck's underside, leaving the road clear; in the open they hang from an arm on
    * a pole in the median (the exit's mouth takes up the outer curb).
    */
-  private addCarriagewaySignal(parts: PartBuilder, axis: Axis, road: RoadLane, underDeck: boolean): void {
+  private addCarriagewaySignal(parts: PartBuilder, axis: Axis, road: RoadLane, tile: Tile): void {
     // Traffic keeps right: lane 0 of a road along x runs towards −x, along z towards +z.
     const travel = axis === 'x' ? (road.lane === 0 ? -1 : 1) : (road.lane === 0 ? 1 : -1);
     // The median lies across the road towards lane 1.
@@ -231,6 +231,13 @@ export class RoadDecorator {
     if (alongZ) parts.box(paint, 1, 0.004, 0.05, stopX, stopZ, 0.002);
     else parts.box(paint, 0.05, 0.004, 1, stopX, stopZ, 0.002);
 
+    const underDeck = tile.deck !== null || tile.freewayRouteId !== null;
+    // Heads hang across the carriageway at this point along it. In the open, just past the stop line.
+    // Under a deck's outer lane, the deck may be cut back to its inner half where an exit leaves,
+    // so they hang over that half, towards the freeway's middle, where there is always deck above.
+    let signalAlong = -travel * 0.4;
+    const deck = tile.deck;
+    if (deck && deck.lane !== 1 && deck.axis !== axis) signalAlong = (deck.lane === 0 ? 1 : -1) * 0.22;
     const headAcross = [towardsMedian * 0.3, -towardsMedian * 0.19];
     const headHeight = MAST_ARM_HEIGHT - 0.13;
     const headTop = headHeight + 0.11;
@@ -238,10 +245,10 @@ export class RoadDecorator {
       // A bar along the deck's underside across both lanes, and a short rod down to each head.
       const barHeight = DECK_UNDERSIDE - 0.016;
       const barLength = 0.66;
-      const [barX, barZ] = place(-travel * 0.4, towardsMedian * 0.055);
+      const [barX, barZ] = place(signalAlong, towardsMedian * 0.055);
       parts.centredBox(this.materials.pole, alongZ ? barLength : 0.032, 0.032, alongZ ? 0.032 : barLength, barX, barHeight, barZ);
       for (const across of headAcross) {
-        const [rodX, rodZ] = place(-travel * 0.4, across);
+        const [rodX, rodZ] = place(signalAlong, across);
         parts.centredBox(this.materials.pole, 0.024, barHeight - headTop, 0.024, rodX, (barHeight + headTop) / 2, rodZ);
       }
     } else {
@@ -254,9 +261,9 @@ export class RoadDecorator {
 
     // One head over each of the carriageway's two lanes, the lens on the face towards traffic.
     for (const across of headAcross) {
-      const [headX, headZ] = place(-travel * 0.4, across);
+      const [headX, headZ] = place(signalAlong, across);
       parts.centredBox(this.palette.signalHousing, 0.08, 0.22, 0.08, headX, headHeight, headZ);
-      const [lensX, lensZ] = place(-travel * (0.4 + 0.045), across);
+      const [lensX, lensZ] = place(signalAlong - travel * 0.045, across);
       parts.sphere(lens, alongZ ? 0.055 : 0.03, 0.055, alongZ ? 0.03 : 0.055, lensX, headHeight, lensZ);
     }
   }
