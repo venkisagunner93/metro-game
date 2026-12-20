@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_ORIGIN, GRID_SIZE } from '../../config';
-import { CityModel } from '../city-model';
-import { indexAt } from '../grid';
-import { SeededRandom } from '../random';
+import { CityModel } from '../city/city-model';
+import { indexAt } from '../map/grid';
+import { SeededRandom } from '../shared/random';
 import { captureCity, isLoadable, restoreCity } from './city-snapshot';
 
 /** A city with some history: a road and a zone painted, a freeway half built, two months gone by. */

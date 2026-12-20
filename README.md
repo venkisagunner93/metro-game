@@ -65,39 +65,49 @@ renderer, so there it checks the world's size, draw calls and memory, and only r
 
 ## Code layout
 
+Folders are named after what they're about. Each test sits next to the file it tests.
+
 ```
+index.html, district.html, city.html, benchmark.html   the four pages
 src/
-  config.ts          numbers the whole game shares (grid size, city origin, camera start)
-  main.ts            composition root: builds model, renderer, game and panels, runs the frame loop
-  model/             the simulated city: plain TypeScript, no Three.js or DOM, unit tested
-    city-model.ts      wires the model together; "new city"
-    city-map.ts        owns every block and records what changed
-    world/             chunked block storage, lot and structure stores, running totals,
-                       region activity (where the simulation runs), per-chunk freeway pieces
-    save/              saved-city snapshots: capture and restore
-    tile.ts, lot.ts    a block, and a building's plot
-    city-generator.ts  lays out the starting city
-    city-editor.ts     what the tools do: zoning, parks, services, bulldozing, road drawing
-    lot-planner.ts     forms, grows and clears lots
-    city-simulation.ts daily demand; growth and occupancy per active chunk; calendar; taxes
-    traffic-flow.ts    traffic as a flow per chunk, and the near ring's share of cars
-    road-network.ts    signals, median gaps and the graph cars drive on
-    exit-planner.ts    exits from the straight freeway
-    freeway-network.ts planned freeways: construction, claimed ground, automatic exits
-    freeway-draft.ts   the planner's sketching rules
-  render/            Three.js: draws the model, never changes it
-    city-renderer.ts   front door: applies model changes, fog, per-frame animation
-    world/             the rings around the camera: ring planner, frame-budget scheduler,
-                       triangle soup (merging), near/mid chunk builders, far layer
-    *-decorator.ts, building-factory.ts, freeway-renderer.ts   one kind of visual each
-    traffic-renderer.ts, smoke-renderer.ts, map-overlays.ts    moving things and feedback
-  game/              the player's side: session state, tool controller, clock, freeway plans,
-                     saving (IndexedDB, incremental by chunk)
-  benchmark/         the large-world benchmark (benchmark.html)
-  ui/                DOM panels: tool rail, status bar, alerts, selection, planner, camera
-  layers/            the District and City layer screens (district.html, city.html)
-e2e/                 Playwright browser tests
-styles/game.css      the design's colours and layout
+  config.ts            numbers the whole game shares: map size, city origin, camera start
+  pages/               one entry file per page; each builds its page and starts it
+    game.ts              the map editor (index.html): wires model, renderer, game and panels
+    district.ts, city.ts the District and City layer screens
+    benchmark.ts         the large-world fly-through
+
+  model/               the simulated city: plain TypeScript, no Three.js or DOM, unit tested
+    city/                the whole city: CityModel (wires it all), the starting-city generator,
+                         the editor (what each tool does), the inspector, alerts
+    map/                 the map itself: grid coordinates, Tile, CityMap (blocks + what changed)
+      storage/             how the map is stored: chunks of typed arrays, lot and structure
+                           stores, running totals
+    buildings/           lots, how they form and grow, building names
+    roads/               the road graph, road tiers, traffic signals, traffic flow
+    freeways/            planned freeways, the planner's sketching rules, exits and ramps,
+                         and which piece of a route lies in which chunk
+    simulation/          the daily simulation, where in the region it runs, the treasury
+    save/                saved-city snapshots: capture and restore
+    shared/              seeded random numbers
+
+  game/                the player's side: session, game speed, clock, saving, test handle
+    tools/               the tool catalogue and the controller that applies tools to the map
+    freeway-planning/    the planner's routes and its zoomable view
+
+  render/              Three.js: draws the model, never changes it
+    city-renderer.ts     front door: applies model changes, fog, per-frame work
+    scene/               renderer, camera, lights, sky, map picking and overlays
+    chunks/              the rings around the camera: which chunks at what detail, the
+                         frame-budget scheduler, mesh merging, near/mid builders, far layer
+    scenery/             what static things look like: buildings, road details, decks and
+                         ramps, freeways
+    animation/           things that move: cars and chimney smoke
+
+  ui/                  DOM panels: tool rail, status bar, alerts, selection, planner, camera
+  layer-screens/       the District and City screens' content and widgets
+  benchmark/           the benchmark's world (towns, freeways) and frame statistics
+e2e/                   Playwright browser tests
+styles/                page styles
 ```
 
 Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing.
@@ -124,7 +134,7 @@ graphics:
 ### Three.js version note
 
 The design was drawn with Three.js r128. We use the current release, with colour management off and
-light intensities scaled by π (`LEGACY_LIGHT_SCALE` in `src/render/world-scene.ts`), so the design's
+light intensities scaled by π (`LEGACY_LIGHT_SCALE` in `src/render/scene/world-scene.ts`), so the design's
 colours and brightness carry over. Measured on the same lit scene, r187 renders about 3 % darker than
 r128 (ground 177,237,150 against 182,245,154): newer Three.js splits light between diffuse and specular
 differently, which no setting reverses.

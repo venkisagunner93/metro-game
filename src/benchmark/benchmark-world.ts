@@ -2,10 +2,10 @@
    (about 200,000 buildings) and crossed by east–west freeways, all built at once. */
 
 import { CITY_ORIGIN, CITY_SIZE, GRID_SIZE } from '../config';
-import type { CityModel } from '../model/city-model';
-import type { RandomSource } from '../model/random';
-import { CHUNK_SIZE } from '../model/world/chunked-tile-store';
-import { TOWN_SIZE, TownBuilder } from '../model/world/town-builder';
+import type { CityModel } from '../model/city/city-model';
+import type { RandomSource } from '../model/shared/random';
+import { CHUNK_SIZE } from '../model/map/storage/chunked-tile-store';
+import { TOWN_SIZE, TownBuilder } from './town-builder';
 
 export interface BenchmarkWorldOptions {
   /** Towns sit in every other chunk; this many chunks per side are used (the whole map by default). */

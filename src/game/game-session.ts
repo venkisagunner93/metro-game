@@ -2,7 +2,7 @@
    message to show. Panels subscribe and redraw when something changes. */
 
 import { STARTING_SPEED, type GameSpeed } from './game-speed';
-import { STARTING_OPTIONS, STARTING_TOOL, type ChosenOptions, type ToolId } from './tool-catalog';
+import { STARTING_OPTIONS, STARTING_TOOL, type ChosenOptions, type ToolId } from './tools/tool-catalog';
 
 /** Messages from actions stay on screen this long. */
 export const NOTE_DURATION_MS = 3500;

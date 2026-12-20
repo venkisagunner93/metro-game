@@ -1,8 +1,8 @@
 /* Alert cards in the map's bottom-right corner. */
 
 import type { GameSession } from '../game/game-session';
-import { cityAlerts, type AlertTone } from '../model/city-alerts';
-import type { CityModel } from '../model/city-model';
+import { cityAlerts, type AlertTone } from '../model/city/city-alerts';
+import type { CityModel } from '../model/city/city-model';
 
 const TONE_COLORS: Readonly<Record<AlertTone, { border: string; title: string }>> = {
   warning: { border: '#A8553F', title: '#F7B2A5' },

@@ -1,9 +1,9 @@
 /* A read-only window into the running game for end-to-end tests. Installed in development
-   builds only (see main.ts), so production players never get it. */
+   builds only (see pages/game.ts), so production players never get it. */
 
 import * as THREE from 'three';
-import type { CityModel } from '../model/city-model';
-import { indexAt, worldX, worldZ } from '../model/grid';
+import type { CityModel } from '../model/city/city-model';
+import { indexAt, worldX, worldZ } from '../model/map/grid';
 import type { GameSession } from './game-session';
 
 export interface BlockReport {

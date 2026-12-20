@@ -1,11 +1,11 @@
 /* The freeway planner: a full-map overlay for sketching routes the city will build. */
 
 import { CITY_ORIGIN, CITY_SIZE } from '../config';
-import type { FreewayPlanBook, PlannedRoute } from '../game/freeway-plan-book';
+import type { FreewayPlanBook, PlannedRoute } from '../game/freeway-planning/freeway-plan-book';
 import type { GameSession } from '../game/game-session';
-import { PlannerViewport } from '../game/planner-viewport';
-import type { CityModel } from '../model/city-model';
-import { FreewayDraft, type ExitMark, type LargeRoadKind, type PlannerPoint } from '../model/freeway-draft';
+import { PlannerViewport } from '../game/freeway-planning/planner-viewport';
+import type { CityModel } from '../model/city/city-model';
+import { FreewayDraft, type ExitMark, type LargeRoadKind, type PlannerPoint } from '../model/freeways/freeway-draft';
 
 /** The mini-map is drawn at most this many pixels across, however much of the map is in view. */
 const MINI_MAP_PIXELS = 384;

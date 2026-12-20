@@ -1,7 +1,7 @@
 /* A row of round toggle buttons inside a pill, one of them pressed:
    used for the time of day and the game speed. */
 
-import { strokeIcon } from './dom';
+import { strokeIcon } from './dom-helpers';
 
 export interface PillButtonOption<Value> {
   value: Value;

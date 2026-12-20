@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CITY_ORIGIN, GRID_SIZE } from '../config';
-import { CityModel } from '../model/city-model';
-import { indexAt } from '../model/grid';
-import { SeededRandom } from '../model/random';
+import { CityModel } from '../model/city/city-model';
+import { indexAt } from '../model/map/grid';
+import { SeededRandom } from '../model/shared/random';
 import { MemorySaveBackend, SaveGame, type PlannerRecord, type PlannerSave } from './save-game';
 
 class PlannerStub implements PlannerRecord {

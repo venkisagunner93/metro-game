@@ -3,19 +3,19 @@
    cars and smoke. */
 
 import type * as THREE from 'three';
-import type { CityModel } from '../model/city-model';
-import type { RandomSource } from '../model/random';
-import { BuildingFactory } from './building-factory';
-import { ElevatedDecorator } from './elevated-decorator';
-import { FreewayRenderer } from './freeway-renderer';
-import { MapOverlays } from './map-overlays';
-import { RoadDecorator } from './road-decorator';
-import { SmokeRenderer } from './smoke-renderer';
-import { TrafficRenderer } from './traffic-renderer';
-import { fogFor } from './world/ring-planner';
-import { SurfaceMaterials } from './world/triangle-soup';
-import { WorldRenderer } from './world/world-renderer';
-import type { WorldScene } from './world-scene';
+import type { CityModel } from '../model/city/city-model';
+import type { RandomSource } from '../model/shared/random';
+import { BuildingFactory } from './scenery/building-factory';
+import { ElevatedDecorator } from './scenery/elevated-decorator';
+import { FreewayRenderer } from './scenery/freeway-renderer';
+import { MapOverlays } from './scene/map-overlays';
+import { RoadDecorator } from './scenery/road-decorator';
+import { SmokeRenderer } from './animation/smoke-renderer';
+import { TrafficRenderer } from './animation/traffic-renderer';
+import { fogFor } from './chunks/ring-planner';
+import { SurfaceMaterials } from './chunks/triangle-soup';
+import { ChunkRingRenderer } from './chunks/chunk-ring-renderer';
+import type { WorldScene } from './scene/world-scene';
 
 const SIGNAL_COLORS = { green: 0x5cd68a, amber: 0xf5b83d, red: 0xf2545b } as const;
 /** Time each frame may spend building chunks, so moving the camera never stalls a frame. */
@@ -33,7 +33,7 @@ const IDLE_BUILD_SLICE_MS = 10;
 export class CityRenderer {
   readonly overlays: MapOverlays;
   private readonly freeways: FreewayRenderer;
-  private readonly worldRenderer: WorldRenderer;
+  private readonly chunkRings: ChunkRingRenderer;
   private readonly traffic: TrafficRenderer;
   private readonly smoke: SmokeRenderer;
   private idleBuildRequested = false;
@@ -46,7 +46,7 @@ export class CityRenderer {
   ) {
     const { scene, materials, geometries, addTree } = world;
     this.freeways = new FreewayRenderer(scene, model.map, materials, geometries);
-    this.worldRenderer = new WorldRenderer({
+    this.chunkRings = new ChunkRingRenderer({
       scene,
       map: model.map,
       materials: new SurfaceMaterials(materials),
@@ -68,36 +68,36 @@ export class CityRenderer {
 
     if (changes.fullRebuild) {
       this.model.map.forEachTile((_tile, index) => { this.model.roads.updateRoadFeatures(index); });
-      this.worldRenderer.reset();
-      this.worldRenderer.syncRoutes(this.model.freeways.allRoutes);
+      this.chunkRings.reset();
+      this.chunkRings.syncRoutes(this.model.freeways.allRoutes);
       this.traffic.clear();
       this.traffic.syncFreewayCars();
       const { target, distance } = this.view();
-      this.worldRenderer.finishPendingWork(target.x, target.z, distance);
-      this.traffic.setNearChunks(this.worldRenderer.nearChunkKeys());
+      this.chunkRings.finishPendingWork(target.x, target.z, distance);
+      this.traffic.setNearChunks(this.chunkRings.nearChunkKeys());
       return;
     }
 
-    for (const lot of changes.removedLots) this.worldRenderer.lotRemoved(lot);
+    for (const lot of changes.removedLots) this.chunkRings.lotRemoved(lot);
     // Derived road features first: they read neighbours, and the chunks read them.
     for (const index of changes.tiles) this.model.roads.updateRoadFeatures(index);
-    for (const index of changes.tiles) this.worldRenderer.blockChanged(index, true);
-    for (const lot of changes.lots) this.worldRenderer.lotChanged(lot, true);
+    for (const index of changes.tiles) this.chunkRings.blockChanged(index, true);
+    for (const lot of changes.lots) this.chunkRings.lotChanged(lot, true);
     if (changes.tiles.size) this.traffic.roadsChanged();
     if (freewayChanges.changed.size || freewayChanges.removed.size) {
-      this.worldRenderer.syncRoutes(this.model.freeways.allRoutes);
+      this.chunkRings.syncRoutes(this.model.freeways.allRoutes);
       this.traffic.syncFreewayCars();
     }
   }
 
   /** Use idle time between frames to finish queued chunk builds sooner (where the browser offers it). */
   private requestIdleBuilding(): void {
-    if (this.idleBuildRequested || this.worldRenderer.pendingBuilds === 0 || typeof requestIdleCallback !== 'function') return;
+    if (this.idleBuildRequested || this.chunkRings.pendingBuilds === 0 || typeof requestIdleCallback !== 'function') return;
     this.idleBuildRequested = true;
     requestIdleCallback((deadline) => {
       this.idleBuildRequested = false;
       const slice = Math.min(IDLE_BUILD_SLICE_MS, deadline.timeRemaining() - 1);
-      if (slice > 0) this.worldRenderer.buildInIdleTime(slice);
+      if (slice > 0) this.chunkRings.buildInIdleTime(slice);
     });
   }
 
@@ -119,22 +119,22 @@ export class CityRenderer {
   update(secondsElapsed: number, gameSpeed: number): void {
     const { target, distance } = this.view();
     this.applyFog(distance);
-    this.worldRenderer.update(target.x, target.z, distance, secondsElapsed, BUILD_BUDGET_MS);
+    this.chunkRings.update(target.x, target.z, distance, secondsElapsed, BUILD_BUDGET_MS);
     this.requestIdleBuilding();
-    this.traffic.setNearChunks(this.worldRenderer.nearChunkKeys());
+    this.traffic.setNearChunks(this.chunkRings.nearChunkKeys());
     if (this.model.signals.advance(secondsElapsed)) this.recolorSignals();
     this.traffic.update(secondsElapsed, gameSpeed);
-    this.smoke.update(secondsElapsed, gameSpeed > 0, this.worldRenderer.chimneyTops);
+    this.smoke.update(secondsElapsed, gameSpeed > 0, this.chunkRings.chimneyTops);
   }
 
   /** True while something needs every frame: buildings rising, chunks still to build. */
   get isAnimating(): boolean {
-    return this.worldRenderer.isBusy;
+    return this.chunkRings.isBusy;
   }
 
   /** Meshes for static scenery: roughly its draw calls per frame, before shadows. */
   get staticMeshCount(): number {
-    return this.worldRenderer.meshCount;
+    return this.chunkRings.meshCount;
   }
 
   /** Cars driving in the near ring. */
@@ -143,8 +143,8 @@ export class CityRenderer {
   }
 
   /** The world renderer, for tests and the benchmark. */
-  get chunks(): WorldRenderer {
-    return this.worldRenderer;
+  get chunks(): ChunkRingRenderer {
+    return this.chunkRings;
   }
 
   /** Fog closes in near the ground and recedes as the camera pulls back; nothing past it is drawn. */

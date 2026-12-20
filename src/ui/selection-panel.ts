@@ -1,10 +1,10 @@
 /* What the Select tool shows: a building's editable properties, or a summary of any other block. */
 
 import type { GameSession } from '../game/game-session';
-import { isUseKind } from '../model/building-namer';
-import type { CityModel } from '../model/city-model';
-import type { BuildingDetails } from '../model/inspector';
-import type { UseKind } from '../model/lot';
+import { isUseKind } from '../model/buildings/building-namer';
+import type { CityModel } from '../model/city/city-model';
+import type { BuildingDetails } from '../model/city/inspector';
+import type { UseKind } from '../model/buildings/lot';
 
 const KIND_CHOICES: readonly (readonly [UseKind, string])[] = [['home', 'Home'], ['work', 'Workplace'], ['mixed', 'Mixed']];
 

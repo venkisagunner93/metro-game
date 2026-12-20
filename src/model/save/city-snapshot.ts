@@ -5,12 +5,12 @@
    nobody touched has no chunk and costs nothing. The rest (money, the calendar, freeway routes) is
    one small record. */
 
-import type { CityModel } from '../city-model';
-import type { FreewayFoot } from '../city-map';
-import type { FreewayExit } from '../freeway-network';
-import { Lot, type BuildingProperties, type Frontage } from '../lot';
-import type { ElevatedStructure, ZoneKind } from '../tile';
-import type { TileChunk } from '../world/chunked-tile-store';
+import type { CityModel } from '../city/city-model';
+import type { FreewayFoot } from '../map/city-map';
+import type { FreewayExit } from '../freeways/freeway-network';
+import { Lot, type BuildingProperties, type Frontage } from '../buildings/lot';
+import type { ElevatedStructure, ZoneKind } from '../map/tile';
+import type { TileChunk } from '../map/storage/chunked-tile-store';
 
 /** Bumped when the saved shape changes; older saves are then ignored rather than misread. */
 export const SAVE_FORMAT = 1;

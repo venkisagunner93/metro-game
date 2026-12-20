@@ -3,10 +3,10 @@
 
 import type { GameSession } from '../game/game-session';
 import { SPEED_OPTIONS, type GameSpeed } from '../game/game-speed';
-import { calendarDate } from '../model/city-simulation';
-import type { CityModel } from '../model/city-model';
-import { LOW_TREASURY } from '../model/city-alerts';
-import { requireElement } from './dom';
+import { calendarDate } from '../model/simulation/city-simulation';
+import type { CityModel } from '../model/city/city-model';
+import { LOW_TREASURY } from '../model/city/city-alerts';
+import { requireElement } from './dom-helpers';
 import { PillButtonGroup } from './pill-buttons';
 
 /** Circumference of the approval rings (radius 20). */

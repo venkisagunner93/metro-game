@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CityModel } from '../model/city-model';
-import { SeededRandom } from '../model/random';
+import { CityModel } from '../model/city/city-model';
+import { SeededRandom } from '../model/shared/random';
 import { buildBenchmarkWorld } from './benchmark-world';
 import { FrameStats } from './frame-stats';
 

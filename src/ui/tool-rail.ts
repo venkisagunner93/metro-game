@@ -2,9 +2,9 @@
    the active tool (or sums up the road being drawn). */
 
 import type { GameSession } from '../game/game-session';
-import { TOOLS, chosenOption, toolChip, type ToolDefinition, type ToolId } from '../game/tool-catalog';
-import type { Treasury } from '../model/treasury';
-import { strokeIcon } from './dom';
+import { TOOLS, chosenOption, toolChip, type ToolDefinition, type ToolId } from '../game/tools/tool-catalog';
+import type { Treasury } from '../model/simulation/treasury';
+import { strokeIcon } from './dom-helpers';
 
 export interface ToolChipElements {
   dot: HTMLElement;

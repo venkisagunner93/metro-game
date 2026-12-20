@@ -1,6 +1,6 @@
 /* Runs simulated days on a timer: one tick every quarter second, `speed` days per tick. */
 
-import type { CityModel } from '../model/city-model';
+import type { CityModel } from '../model/city/city-model';
 import type { GameSession } from './game-session';
 
 export const TICK_MILLISECONDS = 250;

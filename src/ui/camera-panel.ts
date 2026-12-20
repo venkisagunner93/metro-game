@@ -1,10 +1,10 @@
 /* The camera panel in the map's top-right corner: turn buttons around a compass,
    zoom and reset buttons, and the time-of-day toggle. */
 
-import type { CameraRig } from '../render/camera-rig';
-import type { SkyCycle } from '../render/sky-cycle';
-import type { SkyMode } from '../render/sky-model';
-import { requireElement } from './dom';
+import type { CameraRig } from '../render/scene/camera-rig';
+import type { SkyCycle } from '../render/scene/sky-cycle';
+import type { SkyMode } from '../render/scene/sky-model';
+import { requireElement } from './dom-helpers';
 import { PillButtonGroup } from './pill-buttons';
 
 /** Each turn button swings the camera an eighth of a circle. */

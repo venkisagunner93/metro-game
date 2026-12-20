@@ -1,0 +1,207 @@
+/* How roads connect: junction features (signals, median gaps) and the graph cars drive on.
+
+   Traffic graph nodes: a street block is its index; the raised structure above a block
+   (deck or ramp) is index + TILE_COUNT, so a block can carry both a street and a freeway. */
+
+import type { CityMap } from '../map/city-map';
+import { EDGE_NEIGHBOR_OFFSETS, TILE_COUNT, columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
+import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampHeight } from '../freeways/ramp-geometry';
+import type { RampPlacement, Tile } from '../map/tile';
+
+export const ELEVATED_NODE_OFFSET = TILE_COUNT;
+
+export function isElevatedNode(node: number): boolean {
+  return node >= ELEVATED_NODE_OFFSET;
+}
+
+export function tileIndexOfNode(node: number): number {
+  return node % ELEVATED_NODE_OFFSET;
+}
+
+export class RoadNetwork {
+  constructor(private readonly map: CityMap) {}
+
+  /** Ramps whose foot lands on this block or right beside it, in line with the ramp. */
+  rampFeetTouching(index: number): RampPlacement[] {
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const feet: RampPlacement[] = [];
+    for (const ramp of this.lastRampBlocksNear(index)) {
+      const footColumn = columnOf(ramp.footIndex);
+      const footRow = rowOf(ramp.footIndex);
+      const besideInLine = ramp.axis === 'x'
+        ? footColumn === column && Math.abs(footRow - row) === 1
+        : footRow === row && Math.abs(footColumn - column) === 1;
+      if (ramp.footIndex === index || besideInLine) feet.push(ramp);
+    }
+    return feet;
+  }
+
+  /** Whether any ramp foot (exit or planned freeway) lands within one block. */
+  hasRampFootWithinOneBlock(index: number): boolean {
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const nearExitFoot = this.lastRampBlocksNear(index)
+      .some((ramp) => Math.abs(columnOf(ramp.footIndex) - column) <= 1 && Math.abs(rowOf(ramp.footIndex) - row) <= 1);
+    if (nearExitFoot) return true;
+    return this.map.freewayFeet.some((foot) => foot.tileIndex >= 0
+      && Math.abs(columnOf(foot.tileIndex) - column) <= 1 && Math.abs(rowOf(foot.tileIndex) - row) <= 1);
+  }
+
+  /** Exit ramps whose last block lies within two blocks: the only ones whose foot can be near. */
+  private lastRampBlocksNear(index: number): RampPlacement[] {
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const ramps: RampPlacement[] = [];
+    for (let rowOffset = -2; rowOffset <= 2; rowOffset++) {
+      for (let columnOffset = -2; columnOffset <= 2; columnOffset++) {
+        const ramp = this.map.tileAt(column + columnOffset, row + rowOffset)?.ramp;
+        if (ramp && ramp.step === RAMP_BLOCKS - 1) ramps.push(ramp);
+      }
+    }
+    return ramps;
+  }
+
+  /**
+   * Work out a road block's signals and median gap from its surroundings.
+   * Signals stand at junctions involving a road bigger than small, and where an off-ramp lands.
+   * A boulevard's median opens beside a ramp foot so traffic can turn across it.
+   */
+  updateRoadFeatures(index: number): void {
+    const tile = this.map.tile(index);
+    if (!tile.isRoad) {
+      tile.hasSignals = false;
+      tile.medianGap = false;
+      return;
+    }
+    const { x: alongX, z: alongZ } = tile.roadAxes;
+    const isBoulevardMiddle = [alongX, alongZ].some((road) => road?.tier === 'large' && road.lane === 1);
+    tile.medianGap = this.hasRampFootWithinOneBlock(index) && isBoulevardMiddle && !tile.isJunction;
+
+    const bigJunction = !!alongX && !!alongZ && (alongX.tier !== 'small' || alongZ.tier !== 'small');
+    tile.hasSignals = bigJunction || this.isAtExitJunction(index);
+  }
+
+  /**
+   * Whether an exit lands anywhere across this block's street, at this point along it. An exit's
+   * foot is a signalled junction for the whole street: traffic in both directions stops, since cars
+   * turning left off the ramp cross the far side. The ramp's own approach is handled by isRedLight.
+   */
+  isAtExitJunction(index: number): boolean {
+    const tile = this.map.tile(index);
+    if (tile.isJunction) return false;
+    const axis: Axis = tile.roadAxes.x ? 'x' : 'z';
+    const road = tile.roadAxes[axis];
+    if (!road) return false;
+    const column = columnOf(index);
+    const row = rowOf(index);
+    for (let lane = 0; lane < road.width; lane++) {
+      const offset = lane - road.lane;
+      const acrossColumn = axis === 'x' ? column : column + offset;
+      const acrossRow = axis === 'x' ? row + offset : row;
+      if (!isInsideGrid(acrossColumn, acrossRow)) continue;
+      if (this.isOffRampFoot(indexAt(acrossColumn, acrossRow))) return true;
+    }
+    return false;
+  }
+
+  /** Whether an off-ramp (on the starting freeway or a planned one) lands on this block. */
+  private isOffRampFoot(index: number): boolean {
+    if (this.map.freewayFeet.some((foot) => foot.isOffRamp && foot.tileIndex === index)) return true;
+    return this.lastRampBlocksNear(index).some((ramp) => isOffRamp(ramp) && ramp.footIndex === index);
+  }
+
+  /** Blocks in a boulevard's or freeway's middle lane carry the median: cars never drive there. */
+  static isMedian(tile: Tile | null): boolean {
+    if (!tile || tile.medianGap || tile.isJunction) return false;
+    const { x: alongX, z: alongZ } = tile.roadAxes;
+    return [alongX, alongZ].some((road) => road?.lane === 1 && (road.tier === 'large' || road.tier === 'highway'));
+  }
+
+  /** Graph nodes a car can drive to next from `node`. */
+  neighbours(node: number): number[] {
+    return isElevatedNode(node) ? this.elevatedNeighbours(tileIndexOfNode(node)) : this.streetNeighbours(node);
+  }
+
+  /** Whether a node still exists (roads can be bulldozed under moving cars). */
+  isDrivable(node: number): boolean {
+    const tile = this.map.tile(tileIndexOfNode(node));
+    return isElevatedNode(node) ? tile.elevated !== null : tile.isRoad;
+  }
+
+  /** How high a car drives at a node. */
+  static nodeHeight(node: number, tile: Tile): number {
+    if (!isElevatedNode(node)) return 0;
+    const ramp = tile.ramp;
+    return ramp ? rampHeight(ramp.step + 0.5) : DECK_HEIGHT;
+  }
+
+  private streetNeighbours(index: number): number[] {
+    const tile = this.map.tile(index);
+    if (RoadNetwork.isMedian(tile)) return [];
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const found: number[] = [];
+
+    // Up the ramps whose foot is this block.
+    for (let rowOffset = -1; rowOffset <= 1; rowOffset++) {
+      for (let columnOffset = -1; columnOffset <= 1; columnOffset++) {
+        const ramp = this.map.tileAt(column + columnOffset, row + rowOffset)?.ramp;
+        if (ramp && ramp.step === RAMP_BLOCKS - 1 && ramp.footIndex === index) found.push(indexAt(column + columnOffset, row + rowOffset) + ELEVATED_NODE_OFFSET);
+      }
+    }
+
+    // Along the street: only where both blocks carry a road along that axis, unless a median gap allows a turn.
+    const runsAlong = (road: Tile, axis: Axis) => road.roadAxes.x === undefined && road.roadAxes.z === undefined ? true : road.roadAxes[axis] !== undefined;
+    for (const [columnOffset, rowOffset] of EDGE_NEIGHBOR_OFFSETS) {
+      const neighbour = this.map.tileAt(column + columnOffset, row + rowOffset);
+      if (!neighbour?.isRoad || RoadNetwork.isMedian(neighbour)) continue;
+      const axis: Axis = columnOffset !== 0 ? 'x' : 'z';
+      if ((runsAlong(tile, axis) && runsAlong(neighbour, axis)) || tile.medianGap || neighbour.medianGap) {
+        found.push(indexAt(column + columnOffset, row + rowOffset));
+      }
+    }
+    return found;
+  }
+
+  private elevatedNeighbours(index: number): number[] {
+    const tile = this.map.tile(index);
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const found: number[] = [];
+    const nodeAt = (atColumn: number, atRow: number) => (isInsideGrid(atColumn, atRow) ? indexAt(atColumn, atRow) : -1);
+
+    const ramp = tile.ramp;
+    if (ramp) {
+      const stepAlong = (offset: number) => ramp.axis === 'x' ? nodeAt(column + offset, row) : nodeAt(column, row + offset);
+      for (const offset of [-1, 1]) {
+        const next = stepAlong(offset);
+        if (next >= 0 && this.map.tile(next).ramp?.id === ramp.id) found.push(next + ELEVATED_NODE_OFFSET);
+      }
+      if (ramp.step === RAMP_BLOCKS - 1 && this.map.tile(ramp.footIndex).isRoad) found.push(ramp.footIndex);
+      if (ramp.step === 0) {
+        const deckBlock = ramp.axis === 'x' ? nodeAt(column - ramp.direction, row - ramp.side) : nodeAt(column - ramp.side, row - ramp.direction);
+        if (deckBlock >= 0 && this.map.tile(deckBlock).deck?.axis === ramp.axis) found.push(deckBlock + ELEVATED_NODE_OFFSET);
+      }
+      return found;
+    }
+
+    const deck = tile.deck;
+    if (!deck || deck.lane === 1) return found;
+    const stepAlong = (offset: number) => deck.axis === 'x' ? nodeAt(column + offset, row) : nodeAt(column, row + offset);
+    for (const offset of [-1, 1]) {
+      const next = stepAlong(offset);
+      const nextDeck = next >= 0 ? this.map.tile(next).deck : null;
+      if (nextDeck?.axis === deck.axis && nextDeck.lane === deck.lane) found.push(next + ELEVATED_NODE_OFFSET);
+    }
+    // Onto the first block of a ramp leaving from beside this lane.
+    for (const side of [-1, 1]) {
+      for (const direction of [-1, 1]) {
+        const beside = deck.axis === 'x' ? nodeAt(column + direction, row + side) : nodeAt(column + side, row + direction);
+        const besideRamp = beside >= 0 ? this.map.tile(beside).ramp : null;
+        if (besideRamp && besideRamp.step === 0 && besideRamp.side === side && besideRamp.direction === direction) found.push(beside + ELEVATED_NODE_OFFSET);
+      }
+    }
+    return found;
+  }
+}

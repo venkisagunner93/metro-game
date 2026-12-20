@@ -4,10 +4,10 @@
    version has moved since the last save. A save of a city where little happened writes the small
    state record and a handful of chunks. */
 
-import type { CityModel } from '../model/city-model';
+import type { CityModel } from '../model/city/city-model';
 import { captureChunk, captureState, isLoadable, restoreCity, type CitySnapshot, type SavedChunk, type SavedCityState } from '../model/save/city-snapshot';
-import type { TileChunk } from '../model/world/chunked-tile-store';
-import type { PlannedRoute } from './freeway-plan-book';
+import type { TileChunk } from '../model/map/storage/chunked-tile-store';
+import type { PlannedRoute } from './freeway-planning/freeway-plan-book';
 
 /** The planner's own record: its routes (with their exit marks) and the next route number. */
 export interface PlannerSave {
