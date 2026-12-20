@@ -19,6 +19,8 @@ export interface MetroTestHandle {
   block(column: number, row: number): BlockReport;
   /** A block holding a building, for tests that need one. */
   firstBuildingBlock(): { column: number; row: number } | null;
+  /** Point the camera from `position` at `target` (world units). */
+  setCameraView(target: readonly [number, number, number], position: readonly [number, number, number]): void;
   balance(): number;
   day(): number;
   selectedIndex(): number;
@@ -30,7 +32,14 @@ declare global {
   }
 }
 
-export function installTestHandle(model: CityModel, session: GameSession, camera: THREE.Camera, canvas: HTMLCanvasElement): void {
+/** The camera and its orbit target, as the handle needs them. */
+export interface CameraView {
+  camera: THREE.Camera;
+  target: THREE.Vector3;
+}
+
+export function installTestHandle(model: CityModel, session: GameSession, view: CameraView, canvas: HTMLCanvasElement): void {
+  const { camera } = view;
   const projected = new THREE.Vector3();
   window.metroTest = {
     screenPositionOf(column, row) {
@@ -47,8 +56,22 @@ export function installTestHandle(model: CityModel, session: GameSession, camera
       const index = model.map.findIndices((tile) => tile.lot !== null && tile.lot.level > 0)[0];
       return index === undefined ? null : { column: index % model.map.size, row: Math.floor(index / model.map.size) };
     },
+    setCameraView(target, position) {
+      view.target.set(...target);
+      camera.position.set(...position);
+    },
     balance: () => model.treasury.balance,
     day: () => model.simulation.day,
     selectedIndex: () => session.selectedIndex,
   };
+}
+
+/** Apply ?target=x,y,z&camera=x,y,z from the address, for comparing views in tests. */
+export function applyCameraViewFromAddress(handle: MetroTestHandle, address: URLSearchParams): void {
+  const parse = (value: string | null) => value?.split(',').map(Number);
+  const target = parse(address.get('target'));
+  const position = parse(address.get('camera'));
+  if (target?.length === 3 && position?.length === 3) {
+    handle.setCameraView(target as [number, number, number], position as [number, number, number]);
+  }
 }

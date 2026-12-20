@@ -4,7 +4,7 @@
 import { FreewayPlanBook } from './game/freeway-plan-book';
 import { GameSession } from './game/game-session';
 import { SimulationClock, streetCarsFor } from './game/simulation-clock';
-import { installTestHandle } from './game/test-handle';
+import { applyCameraViewFromAddress, installTestHandle } from './game/test-handle';
 import { ToolController } from './game/tool-controller';
 import { CityModel } from './model/city-model';
 import { SystemRandom } from './model/random';
@@ -100,7 +100,10 @@ function startGame(): void {
   fitToStage();
 
   // End-to-end tests read the game through this handle; it exists in development builds only.
-  if (import.meta.env.DEV) installTestHandle(model, session, world.camera, canvas);
+  if (import.meta.env.DEV) {
+    installTestHandle(model, session, { camera: world.camera, target: world.controls.target }, canvas);
+    if (window.metroTest) applyCameraViewFromAddress(window.metroTest, new URLSearchParams(window.location.search));
+  }
 
   wireKeyboard(stage, cameraRig, () => {
     toolRail.closeMenus();

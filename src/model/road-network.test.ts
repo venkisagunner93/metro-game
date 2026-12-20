@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CITY_ORIGIN } from '../config';
 import { CityModel } from './city-model';
 import { indexAt } from './grid';
-import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampHeight, smoothStep } from './ramp-geometry';
+import { DECK_HEIGHT, RAMP_BLOCKS, RAMP_LANE_WIDTH, isOffRamp, rampCentreAcross, rampHeight, rampWidth, smoothStep } from './ramp-geometry';
 import { SeededRandom } from './random';
 import { ELEVATED_NODE_OFFSET, RoadNetwork } from './road-network';
 import type { RampPlacement } from './tile';
@@ -85,3 +85,30 @@ describe('TrafficSignals', () => {
     expect(signals.advance(4.5)).toBe(true);
   });
 });
+
+describe('exit ramps on the starting freeway', () => {
+  const city = new CityModel(new SeededRandom(5));
+  city.newCity();
+  const lastBlocks = city.map.findIndices((tile) => tile.ramp?.step === RAMP_BLOCKS - 1).map((index) => city.map.tile(index).ramp);
+
+  it('has two off-ramps and two on-ramps', () => {
+    expect(lastBlocks.filter((ramp) => ramp && isOffRamp(ramp))).toHaveLength(2);
+    expect(lastBlocks.filter((ramp) => ramp && !isOffRamp(ramp))).toHaveLength(2);
+  });
+
+  // Regression: on-ramps used to stay one lane inside the deck's outline and looked missing from above.
+  it('swings every ramp, off and on, well clear of the freeway deck by its foot', () => {
+    for (const ramp of lastBlocks) {
+      if (!ramp) continue;
+      const rampOuterEdge = rampCentreAcross(ramp, RAMP_BLOCKS) + ramp.side * rampWidth(RAMP_BLOCKS) / 2;
+      const deckOuterEdge = ramp.line - ramp.side + 0.5 * ramp.side;
+      expect((rampOuterEdge - deckOuterEdge) * ramp.side).toBeGreaterThanOrEqual(0.45);
+    }
+  });
+
+  it('opens every ramp from one lane at the freeway to two at the street', () => {
+    expect(rampWidth(0)).toBe(RAMP_LANE_WIDTH);
+    expect(rampWidth(RAMP_BLOCKS)).toBeCloseTo(2 * RAMP_LANE_WIDTH);
+  });
+});
+

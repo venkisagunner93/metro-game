@@ -87,8 +87,8 @@ export class RoadDecorator {
     return this.roads.rampFeetTouching(index)
       .filter((ramp) => ramp.axis === axis && -ramp.direction === sign)
       .map((ramp) => ({
-        centre: ramp.line - ramp.side * 0.75 + ramp.side * (rampWidth(RAMP_BLOCKS, ramp) - RAMP_LANE_WIDTH) / 2 - (axis === 'x' ? row : column),
-        halfWidth: rampWidth(RAMP_BLOCKS, ramp) / 2,
+        centre: ramp.line - ramp.side * 0.75 + ramp.side * (rampWidth(RAMP_BLOCKS) - RAMP_LANE_WIDTH) / 2 - (axis === 'x' ? row : column),
+        halfWidth: rampWidth(RAMP_BLOCKS) / 2,
       }));
   }
 

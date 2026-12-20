@@ -6,7 +6,7 @@ import { HALF_GRID } from '../config';
 import type { CityMap, FreewayFoot } from './city-map';
 import { columnOf, indexAtPoint, rowOf, type Axis } from './grid';
 import type { LotPlanner } from './lot-planner';
-import { RAMP_BLOCKS, RAMP_LANE_WIDTH, rampHeight, widenedRampWidth } from './ramp-geometry';
+import { RAMP_BLOCKS, RAMP_LANE_WIDTH, rampHeight, rampWidth } from './ramp-geometry';
 import { Tile } from './tile';
 import type { Treasury } from './treasury';
 
@@ -139,14 +139,10 @@ export class FreewayRoute {
   }
 }
 
-/** Width of an exit ramp at a distance along it. */
-export function exitRampWidth(exit: Pick<FreewayExit, 'kind'>, distance: number): number {
-  return widenedRampWidth(distance, exit.kind === 'off');
-}
 
 /** Offset of an exit ramp's centre line from the freeway's centre, at a distance along it. */
-export function exitRampOffset(exit: Pick<FreewayExit, 'kind' | 'side'>, distance: number): number {
-  return exit.side * (1.25 + (exitRampWidth(exit, distance) - RAMP_LANE_WIDTH) / 2);
+export function exitRampOffset(exit: Pick<FreewayExit, 'side'>, distance: number): number {
+  return exit.side * (1.25 + (rampWidth(distance) - RAMP_LANE_WIDTH) / 2);
 }
 
 /** Distance along an exit ramp (in blocks) at a sample. */
@@ -336,12 +332,13 @@ export class FreewayNetwork {
         // Traffic drives on the right: on this side, the ramp before the road leaves (off), the one after joins (on).
         const kindBefore: RampKind = side === 1 ? 'off' : 'on';
         const kindAfter: RampKind = side === 1 ? 'on' : 'off';
-        const footOffset = (kind: RampKind) => side * (1.25 + ((kind === 'off' ? 2 * RAMP_LANE_WIDTH : RAMP_LANE_WIDTH) - RAMP_LANE_WIDTH) / 2);
+        // Both ramps land two lanes wide, so their foot sits the same distance out.
+        const footOffset = side * (1.25 + RAMP_LANE_WIDTH / 2);
         // Each ramp ends where its own lane first reaches the street, so it lands right at the curb.
         let endBefore = crossingStart;
-        for (let probe = crossingStart - 6; probe <= crossingEnd; probe++) if (streetAt(probe, footOffset(kindBefore))) { endBefore = probe; break; }
+        for (let probe = crossingStart - 6; probe <= crossingEnd; probe++) if (streetAt(probe, footOffset)) { endBefore = probe; break; }
         let endAfter = crossingEnd;
-        for (let probe = crossingEnd + 6; probe >= crossingStart; probe--) if (streetAt(probe, footOffset(kindAfter))) { endAfter = probe; break; }
+        for (let probe = crossingEnd + 6; probe >= crossingStart; probe--) if (streetAt(probe, footOffset)) { endAfter = probe; break; }
         const dropFrom = endBefore - 1 - EXIT_LENGTH_IN_SAMPLES;
         const dropTo = endAfter + 1 + EXIT_LENGTH_IN_SAMPLES;
         const blank = { path: [], footIndex: -1, signalAxis: 'x' as Axis, dropFrom, dropTo, side };
@@ -359,7 +356,7 @@ export class FreewayNetwork {
     for (let sampleNumber = from; sampleNumber <= to; sampleNumber++) {
       const distance = exitRampDistance(exit, sampleNumber);
       const centre = exitRampOffset(exit, distance);
-      const halfWidth = exitRampWidth(exit, distance) / 2;
+      const halfWidth = rampWidth(distance) / 2;
       for (const offset of [centre - halfWidth + 0.1, centre, centre + halfWidth - 0.1]) {
         const index = route.blockBeside(sampleNumber, offset);
         if (index < 0) continue;
@@ -403,7 +400,7 @@ export class FreewayNetwork {
     return {
       x: frame.column + frame.normalColumn * offset - HALF_GRID,
       z: frame.row + frame.normalRow * offset - HALF_GRID,
-      width: exitRampWidth(exit, distance),
+      width: rampWidth(distance),
       routeId: route.id,
       tileIndex: exit.footIndex,
       isOffRamp: exit.kind === 'off',

@@ -30,13 +30,14 @@ export function isOffRamp(ramp: RampPlacement): boolean {
   return ramp.axis === 'x' ? ramp.direction === ramp.side : ramp.direction === -ramp.side;
 }
 
-/** Width of a ramp-like road at a distance along it: off-ramps open to two lanes soon after leaving. */
-export function widenedRampWidth(distance: number, opensToTwoLanes: boolean): number {
-  return opensToTwoLanes ? RAMP_LANE_WIDTH * (1 + smoothStep((distance - 0.8) / 1.5)) : RAMP_LANE_WIDTH;
-}
-
-export function rampWidth(distance: number, ramp: RampPlacement): number {
-  return widenedRampWidth(distance, isOffRamp(ramp));
+/**
+ * Width of a ramp at a distance along it. Every ramp, off or on, is one lane where it meets the
+ * freeway and opens to two lanes soon after, widening outward: that's what carries it clear of the
+ * deck so it reads as its own ramp. (In the original design on-ramps stayed one lane, tucked inside
+ * the freeway's outline, and looked missing from above.)
+ */
+export function rampWidth(distance: number): number {
+  return RAMP_LANE_WIDTH * (1 + smoothStep((distance - 0.8) / 1.5));
 }
 
 /**
@@ -44,7 +45,7 @@ export function rampWidth(distance: number, ramp: RampPlacement): number {
  * in line with the freeway lane, so the ramp widens outward.
  */
 export function rampCentreAcross(ramp: RampPlacement, distance: number): number {
-  return ramp.line - ramp.side * 0.75 + ramp.side * (rampWidth(distance, ramp) - RAMP_LANE_WIDTH) / 2;
+  return ramp.line - ramp.side * 0.75 + ramp.side * (rampWidth(distance) - RAMP_LANE_WIDTH) / 2;
 }
 
 /** World point on the ramp's centre line at a distance from where it leaves the freeway. */

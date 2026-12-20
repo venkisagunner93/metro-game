@@ -100,6 +100,8 @@ describe('FreewayNetwork', () => {
     expect(route?.exits).toHaveLength(4);
     expect(route?.exits.filter((exit) => exit.kind === 'off')).toHaveLength(2);
     expect(city.map.freewayFeet).toHaveLength(4);
+    // On-ramps land as wide and as far out as off-ramps (they used to hide inside the deck).
+    expect(new Set(city.map.freewayFeet.map((foot) => foot.width.toFixed(3)))).toEqual(new Set(['1.000']));
   });
 
   it('keeps the map size fixed', () => {

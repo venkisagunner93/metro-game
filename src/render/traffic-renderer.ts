@@ -166,7 +166,7 @@ export class TrafficRenderer {
       const headingX = (ahead.x - here.x) / length;
       const headingZ = (ahead.z - here.z) / length;
       if (car.rampLane === 0) car.rampLane = this.random.next() < 0.5 ? -1 : 1;
-      const laneShift = car.rampLane * (rampWidth(Math.max(0, Math.min(RAMP_BLOCKS, distance)), ramp) - RAMP_LANE_WIDTH) / 2;
+      const laneShift = car.rampLane * (rampWidth(Math.max(0, Math.min(RAMP_BLOCKS, distance))) - RAMP_LANE_WIDTH) / 2;
       car.mesh.position.set(here.x - headingZ * laneShift, here.y + 0.06, here.z + headingX * laneShift);
       car.mesh.rotation.y = Math.atan2(-headingZ, headingX);
       return;
