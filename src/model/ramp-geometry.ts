@@ -30,22 +30,41 @@ export function isOffRamp(ramp: RampPlacement): boolean {
   return ramp.axis === 'x' ? ramp.direction === ramp.side : ramp.direction === -ramp.side;
 }
 
+export type RampKind = 'off' | 'on';
+
+export function rampKindOf(ramp: RampPlacement): RampKind {
+  return isOffRamp(ramp) ? 'off' : 'on';
+}
+
 /**
- * Width of a ramp at a distance along it. Every ramp, off or on, is one lane where it meets the
- * freeway and opens to two lanes soon after, widening outward: that's what carries it clear of the
- * deck so it reads as its own ramp. (In the original design on-ramps stayed one lane, tucked inside
- * the freeway's outline, and looked missing from above.)
+ * How far a ramp's outer edge reaches out from the narrowed freeway deck's edge, at a distance
+ * along the ramp: one lane where it leaves the freeway, opening to two lanes' reach by the street.
  */
-export function rampWidth(distance: number): number {
+export function rampReach(distance: number): number {
   return RAMP_LANE_WIDTH * (1 + smoothStep((distance - 0.8) / 1.5));
 }
 
 /**
- * Across-axis offset of the ramp's centre line from `ramp.line` at a distance: the inner edge stays
- * in line with the freeway lane, so the ramp widens outward.
+ * Width of a ramp at a distance along it. An exit fills its whole reach, opening to two lanes
+ * (left and right turns) at the street. An entry is a single lane, the right turn from the street:
+ * it runs along the outer side of the reach, clear of the deck, and curves in to become the
+ * freeway's outer lane where it joins.
+ */
+export function rampWidth(distance: number, kind: RampKind): number {
+  return kind === 'off' ? rampReach(distance) : RAMP_LANE_WIDTH;
+}
+
+/** How far out from the narrowed deck's edge a ramp's centre line runs. */
+export function rampCentreFromDeckEdge(distance: number, kind: RampKind): number {
+  return rampReach(distance) - rampWidth(distance, kind) / 2;
+}
+
+/**
+ * Across-axis block coordinate of a ramp's centre line at a distance. The deck beside the ramp keeps
+ * only the inner half of its outer lane, so its edge is the outer lane's centre line, `line − side`.
  */
 export function rampCentreAcross(ramp: RampPlacement, distance: number): number {
-  return ramp.line - ramp.side * 0.75 + ramp.side * (rampWidth(distance) - RAMP_LANE_WIDTH) / 2;
+  return ramp.line - ramp.side + ramp.side * rampCentreFromDeckEdge(distance, rampKindOf(ramp));
 }
 
 /** World point on the ramp's centre line at a distance from where it leaves the freeway. */

@@ -104,8 +104,9 @@ describe('FreewayNetwork', () => {
     // The road covers columns 39–41, so its edges are at world x = 39 − 48 and 42 − 48.
     const footEdges = city.map.freewayFeet.map((foot) => Math.round(foot.x * 100) / 100).sort((first, second) => first - second);
     expect(footEdges).toEqual([-9, -9, -6, -6]);
-    // On-ramps land as wide and as far out as off-ramps (they used to hide inside the deck).
-    expect(new Set(city.map.freewayFeet.map((foot) => foot.width.toFixed(3)))).toEqual(new Set(['1.000']));
+    // Exits land two lanes wide, entries one.
+    const widthsByKind = new Set(city.map.freewayFeet.map((foot) => `${foot.isOffRamp ? 'off' : 'on'} ${foot.width.toFixed(3)}`));
+    expect(widthsByKind).toEqual(new Set(['off 1.000', 'on 0.500']));
   });
 
   it('keeps the map size fixed', () => {

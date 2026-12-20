@@ -197,9 +197,9 @@ export class FreewayRenderer {
     const step = exit.endSample > exit.farSample ? 1 : -1;
     /** A point across the ramp: side -1 is its inner edge, +1 its outer edge. */
     const edgePoint = (frame: RouteFrame, distance: number, edge: number, height: number) =>
-      at(frame, exitRampOffset(exit, distance) + edge * exit.side * rampWidth(distance) / 2, height);
+      at(frame, exitRampOffset(exit, distance) + edge * exit.side * rampWidth(distance, exit.kind) / 2, height);
     const parapetInside = (frame: RouteFrame, distance: number, height: number) =>
-      at(frame, exitRampOffset(exit, distance) + exit.side * (rampWidth(distance) / 2 - 0.06), height);
+      at(frame, exitRampOffset(exit, distance) + exit.side * (rampWidth(distance, exit.kind) / 2 - 0.06), height);
 
     for (let sampleNumber = exit.farSample; sampleNumber !== exit.endSample; sampleNumber += step) {
       const near = route.frame(sampleNumber);
@@ -220,7 +220,7 @@ export class FreewayRenderer {
         surfaces.parapets.quad(parapetInside(near, nearDistance, nearHeight + nearParapet), edgePoint(near, nearDistance, 1, nearHeight + nearParapet), edgePoint(far, farDistance, 1, farHeight + farParapet), parapetInside(far, farDistance, farHeight + farParapet));
       }
       // A dashed line between the two lanes once the ramp is wide enough for two.
-      if (rampWidth(nearDistance) > 0.75 && Math.abs(sampleNumber - exit.farSample) % 4 < 2) {
+      if (rampWidth(nearDistance, exit.kind) > 0.75 && Math.abs(sampleNumber - exit.farSample) % 4 < 2) {
         const nearCentre = exitRampOffset(exit, nearDistance);
         const farCentre = exitRampOffset(exit, farDistance);
         surfaces.paint.quad(at(near, nearCentre - 0.015, nearHeight + 0.006), at(near, nearCentre + 0.015, nearHeight + 0.006), at(far, farCentre + 0.015, farHeight + 0.006), at(far, farCentre - 0.015, farHeight + 0.006));
@@ -234,7 +234,7 @@ export class FreewayRenderer {
     const endFrame = route.frameAt(exit.footPosition);
     const distance = exitRampDistance(exit, exit.endSample);
     const centreOffset = exitRampOffset(exit, distance);
-    const footWidth = rampWidth(distance);
+    const footWidth = rampWidth(distance, exit.kind);
     const travelX = endFrame.tangentColumn * step;
     const travelZ = endFrame.tangentRow * step;
     const outwardX = endFrame.normalColumn * exit.side;

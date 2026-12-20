@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { CityMap } from '../model/city-map';
 import { columnOf, rowOf, worldX, worldZ, type Axis } from '../model/grid';
-import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampPoint, rampWidth } from '../model/ramp-geometry';
+import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampKindOf, rampPoint, rampWidth } from '../model/ramp-geometry';
 import type { FreewayDeck, RampPlacement, Tile } from '../model/tile';
 import { LampPoolMaker, PartBuilder, SurfaceBuilder, type Point3 } from './geometry-helpers';
 import type { MaterialLibrary, SharedGeometries } from './world-scene';
@@ -150,7 +150,7 @@ export class ElevatedDecorator {
     /** Cross-section of the ramp at a distance along it, in block-local coordinates. */
     const sectionAt = (distance: number) => {
       const centre = rampPoint(ramp, distance);
-      const width = rampWidth(distance);
+      const width = rampWidth(distance, rampKindOf(ramp));
       const height = Math.max(centre.y, 0.014);
       // The parapet shrinks to nothing as the ramp meets the street.
       const parapet = 0.1 * Math.min(1, height / 0.25);
@@ -212,7 +212,7 @@ export class ElevatedDecorator {
       return [centre.x - originX + (alongX ? 0 : offset), centre.z - originZ + (alongX ? offset : 0)];
     };
     const paint = this.palette.whitePaint;
-    const crosswalkWidth = rampWidth(RAMP_BLOCKS) - 0.1;
+    const crosswalkWidth = rampWidth(RAMP_BLOCKS, rampKindOf(ramp)) - 0.1;
     for (let offset = -crosswalkWidth / 2 + 0.05; offset <= crosswalkWidth / 2 - 0.04; offset += 0.14) {
       const [stripeX, stripeZ] = pointAt(RAMP_BLOCKS + 0.065, offset);
       if (alongX) parts.box(paint, 0.2, 0.004, 0.08, stripeX, stripeZ, 0.012);
@@ -226,7 +226,7 @@ export class ElevatedDecorator {
 
     const rampLens = alongX ? this.materials.signalAlongX : this.materials.signalAlongZ;
     const streetLens = alongX ? this.materials.signalAlongZ : this.materials.signalAlongX;
-    const footWidth = rampWidth(RAMP_BLOCKS);
+    const footWidth = rampWidth(RAMP_BLOCKS, rampKindOf(ramp));
     const outward = ramp.side;
     const [poleX, poleZ] = pointAt(RAMP_BLOCKS - 0.25, outward * (footWidth / 2 + 0.1));
     const addHead = (headX: number, headY: number, headZ: number, lens: THREE.Material, facesAlongX: boolean, facing: number) => {

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { CityMap } from '../model/city-map';
 import { columnOf, rowOf, worldX, worldZ, type Axis } from '../model/grid';
-import { RAMP_BLOCKS, RAMP_LANE_WIDTH, rampWidth } from '../model/ramp-geometry';
+import { RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../model/ramp-geometry';
 import type { RoadNetwork } from '../model/road-network';
 import type { RoadLane, Tile } from '../model/tile';
 import { LampPoolMaker, PartBuilder } from './geometry-helpers';
@@ -87,8 +87,8 @@ export class RoadDecorator {
     return this.roads.rampFeetTouching(index)
       .filter((ramp) => ramp.axis === axis && -ramp.direction === sign)
       .map((ramp) => ({
-        centre: ramp.line - ramp.side * 0.75 + ramp.side * (rampWidth(RAMP_BLOCKS) - RAMP_LANE_WIDTH) / 2 - (axis === 'x' ? row : column),
-        halfWidth: rampWidth(RAMP_BLOCKS) / 2,
+        centre: rampCentreAcross(ramp, RAMP_BLOCKS) - (axis === 'x' ? row : column),
+        halfWidth: rampWidth(RAMP_BLOCKS, rampKindOf(ramp)) / 2,
       }));
   }
 

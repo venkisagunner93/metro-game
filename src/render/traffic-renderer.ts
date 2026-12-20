@@ -7,7 +7,7 @@ import type { CityModel } from '../model/city-model';
 import type { FreewayExit, FreewayRoute } from '../model/freeway-network';
 import { columnOf, rowOf, worldX, worldZ, type Axis } from '../model/grid';
 import { pickOne, type RandomSource } from '../model/random';
-import { DECK_HEIGHT, RAMP_BLOCKS, RAMP_LANE_WIDTH, isOffRamp, rampPoint, rampWidth } from '../model/ramp-geometry';
+import { DECK_HEIGHT, RAMP_BLOCKS, RAMP_LANE_WIDTH, isOffRamp, rampKindOf, rampPoint, rampWidth } from '../model/ramp-geometry';
 import { ELEVATED_NODE_OFFSET, RoadNetwork, isElevatedNode, tileIndexOfNode } from '../model/road-network';
 import { ROAD_TIERS } from '../model/road-tiers';
 import type { MaterialLibrary, SharedGeometries } from './world-scene';
@@ -166,7 +166,7 @@ export class TrafficRenderer {
       const headingX = (ahead.x - here.x) / length;
       const headingZ = (ahead.z - here.z) / length;
       if (car.rampLane === 0) car.rampLane = this.random.next() < 0.5 ? -1 : 1;
-      const laneShift = car.rampLane * (rampWidth(Math.max(0, Math.min(RAMP_BLOCKS, distance))) - RAMP_LANE_WIDTH) / 2;
+      const laneShift = car.rampLane * (rampWidth(Math.max(0, Math.min(RAMP_BLOCKS, distance)), rampKindOf(ramp)) - RAMP_LANE_WIDTH) / 2;
       car.mesh.position.set(here.x - headingZ * laneShift, here.y + 0.06, here.z + headingX * laneShift);
       car.mesh.rotation.y = Math.atan2(-headingZ, headingX);
       return;
