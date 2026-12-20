@@ -14,7 +14,8 @@ export interface GroundPoint {
 /** What MapPointer reports to; the game's ToolController implements it. */
 export interface BlockPointerHandler {
   /** `point` is exactly where the press landed, for tools that care where inside the block. */
-  pointerDown(index: number, button: number, point: GroundPoint | null): void;
+  /** `shiftHeld` says whether Shift was down, for tools with a second way of working. */
+  pointerDown(index: number, button: number, point: GroundPoint | null, shiftHeld: boolean): void;
   /** `point` is exactly where the pointer is, for tools that follow it smoothly. */
   pointerMove(index: number, point: GroundPoint | null): void;
   pointerUp(): void;
@@ -38,7 +39,7 @@ export class MapPointer {
         try { canvas.setPointerCapture(event.pointerId); } catch { /* capture is best-effort */ }
       }
       const point = this.groundPointAt(event);
-      handler.pointerDown(point ? indexAtPoint(point.column, point.row) : -1, event.button, point);
+      handler.pointerDown(point ? indexAtPoint(point.column, point.row) : -1, event.button, point, event.shiftKey);
     };
     const move = (event: PointerEvent) => {
       const point = this.groundPointAt(event);

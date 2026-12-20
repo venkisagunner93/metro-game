@@ -53,7 +53,7 @@ export const TOOLS: readonly ToolDefinition[] = [
       { id: 'C', label: 'Shops and offices', price: '', dotColor: '#5A95DC' },
       { id: 'I', label: 'Industry', price: '', dotColor: '#E0A83A' },
     ],
-    hint: 'Drag across land next to a road. Free.',
+    hint: 'Drag across land next to a road, or Shift-click to fill the whole area. Free.',
   },
   {
     id: 'service', name: 'Services', iconPath: 'M12 3l8 4v2H4V7zM6 10v8M10 10v8M14 10v8M18 10v8M4 20h16',

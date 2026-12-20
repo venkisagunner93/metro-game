@@ -4,7 +4,7 @@
 import type { CityMap } from '../map/city-map';
 import { EXIT_COST, type ExitPlan, type ExitPlanner, type RampCell } from '../freeways/exit-planner';
 import type { FreewayNetwork } from '../freeways/freeway-network';
-import { columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
+import { EDGE_NEIGHBOR_OFFSETS, columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { junctionControl, type JunctionControl } from '../roads/junction-rules';
 import type { FrontagePlanner } from '../roads/frontage-planner';
 import type { RoadNetwork } from '../roads/road-network';
@@ -30,6 +30,8 @@ export const MAXIMUM_DRAWN_BLOCKS = 320;
 const JOIN_REACH = 1;
 /** Meetings closer than this to a stretch's start are the road it leaves, not one it joins. */
 const JOIN_MINIMUM = 0.75;
+/** The most blocks one fill zones, so a slip on a huge area stays small. */
+const FILL_LIMIT = 4096;
 const TAKEN_FOR_CURVE: Readonly<Record<DrawableRoadTier, number>> = { small: 2, medium: 3, large: 4 };
 
 /**
@@ -159,6 +161,34 @@ export class CityEditor {
     if (tool === 'zone') return tile.kind === 'grass' || (isZone(tile.kind) && tile.kind !== options.zone) ? this.replace(cell.tile, options.zone, 0) : null;
     if (tool === 'bulldoze') return isZone(tile.kind) ? this.bulldoze(cell.tile) : null;
     return null;
+  }
+
+  /**
+   * Zone the whole area around a block at once, like a flood fill: every block joined to it edge
+   * to edge that is the same kind of land (open grass, or empty land of one zone) and can be zoned.
+   * Roads, buildings and other kinds of land stop it. Returns how many blocks it zoned.
+   */
+  fillZone(index: number, zone: ZoneKind): number {
+    const kind = this.map.tile(index).kind;
+    if ((kind !== 'grass' && !isZone(kind)) || kind === zone || this.map.tile(index).lot || !this.canZone(index)) return 0;
+    const filled = new Set<number>([index]);
+    const waiting = [index];
+    while (waiting.length > 0 && filled.size < FILL_LIMIT) {
+      const here = waiting.pop() as number;
+      for (const [columnStep, rowStep] of EDGE_NEIGHBOR_OFFSETS) {
+        const column = columnOf(here) + columnStep;
+        const row = rowOf(here) + rowStep;
+        if (!isInsideGrid(column, row)) continue;
+        const next = indexAt(column, row);
+        if (filled.has(next)) continue;
+        const tile = this.map.tile(next);
+        if (tile.kind !== kind || tile.lot || !this.canZone(next)) continue;
+        filled.add(next);
+        waiting.push(next);
+      }
+    }
+    for (const block of filled) this.replace(block, zone, 0);
+    return filled.size;
   }
 
   paint(index: number, tool: PaintTool, options: PaintOptions): EditResult {

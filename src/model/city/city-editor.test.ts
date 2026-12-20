@@ -34,6 +34,26 @@ describe('CityEditor', () => {
     expect(city.treasury.balance).toBe(balance);
   });
 
+  it('fills the whole area around a block with a zone, stopping at roads and other land', () => {
+    // A ring of road: a square of open land inside, four blocks a side.
+    for (const [from, to] of [[open(0, 0), open(5, 0)], [open(0, 5), open(5, 5)], [open(0, 0), open(0, 5)], [open(5, 0), open(5, 5)]] as const) {
+      expect(city.editor.buildRoad(city.editor.planRoad(from, to, 'small'))).toBeNull();
+    }
+    city.editor.paint(open(4, 4), 'park', options);
+    expect(city.editor.fillZone(open(2, 2), 'C')).toBe(15);
+    expect(city.map.tile(open(1, 1)).kind).toBe('C');
+    expect(city.map.tile(open(4, 1)).kind).toBe('C');
+    // The park stays, the roads stay, and nothing outside the ring was touched.
+    expect(city.map.tile(open(4, 4)).kind).toBe('park');
+    expect(city.map.tile(open(0, 2)).isRoad).toBe(true);
+    expect(city.map.tile(open(6, 2)).kind).toBe('grass');
+    // Filling again with another zone re-zones the same empty land; with the same zone, nothing.
+    expect(city.editor.fillZone(open(2, 2), 'C')).toBe(0);
+    expect(city.editor.fillZone(open(2, 2), 'R')).toBe(15);
+    // Far from any road there is nothing to fill.
+    expect(city.editor.fillZone(open(40, 40), 'R')).toBe(0);
+  });
+
   it('charges for a park and a school', () => {
     city.editor.paint(open(), 'park', options);
     city.editor.paint(open(1), 'service', options);

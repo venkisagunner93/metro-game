@@ -30,7 +30,7 @@ describe('toolChip', () => {
     expect(toolChip(STARTING_TOOL, STARTING_OPTIONS)).toEqual({
       title: 'Zones: Homes',
       dotColor: '#6CBF6A',
-      hint: 'Drag across land next to a road. Free.',
+      hint: 'Drag across land next to a road, or Shift-click to fill the whole area. Free.',
     });
   });
 

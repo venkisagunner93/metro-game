@@ -167,6 +167,20 @@ test('zones open land with the default Homes zone', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('fills the land beside a road with a zone on Shift-click', async ({ page }) => {
+  const errors = await openGame(page);
+  await layRoadBesideZoneBlock(page);
+  await chooseToolOption(page, 'Zones', 'Homes');
+  const target = await screenPositionOf(page, OPEN_ZONE_BLOCK);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(target.x, target.y);
+  await page.keyboard.up('Shift');
+  // The block clicked, and others along the road that were never touched.
+  expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'R' });
+  expect(await blockAt(page, { column: OPEN_ZONE_BLOCK.column + 2, row: OPEN_ZONE_BLOCK.row - 1 })).toMatchObject({ kind: 'R' });
+  expect(errors).toEqual([]);
+});
+
 test('selects a building and renames it', async ({ page }) => {
   const errors = await openGame(page);
   await page.getByRole('button', { name: 'Select', exact: true }).click();

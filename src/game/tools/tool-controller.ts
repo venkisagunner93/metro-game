@@ -93,7 +93,7 @@ export class ToolController {
   }
 
   /** A press on a block (index -1 when off the map), at a point in blocks. Only the left button builds. */
-  pointerDown(index: number, button: number, point: GroundPoint | null = null): void {
+  pointerDown(index: number, button: number, point: GroundPoint | null = null, shiftHeld = false): void {
     if (this.isDrawing && button !== 0) { this.cancelDrawing(); return; }
     const tool = this.session.tool;
     if (button !== 0 || tool === 'look' || index < 0) return;
@@ -112,6 +112,12 @@ export class ToolController {
         this.chain = { from: CityEditor.snapToCentreLine(here, road), pointer: here, pressedAt: here, startedByThisPress: true, plan: null, lastClickAt: null, road };
       }
       this.updateRoadPreview();
+      return;
+    }
+    // Shift-click with a zone fills the whole area around the block.
+    if (tool === 'zone' && shiftHeld) {
+      const zoned = this.model.editor.fillZone(index, this.chosenZone());
+      if (zoned === 0) this.session.showNote('Nothing to fill here: zones go on open land within three blocks of a road.');
       return;
     }
     this.painting = tool !== 'select';
