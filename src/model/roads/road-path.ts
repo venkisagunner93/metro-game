@@ -14,8 +14,11 @@ export const PATH_SAMPLE_SPACING = 0.25;
 /** How tightly each size of road turns a corner: the radius of its centre line, in blocks. */
 export const CURVE_RADIUS: Readonly<Record<Exclude<RoadTier, 'highway'>, number>> = { small: 2, medium: 3, large: 4.5 };
 
-/** The band reaches this little bit past its edges when deciding which blocks it touches. */
-const FOOTPRINT_TOLERANCE = 0.05;
+/**
+ * The band counts as this little bit narrower when deciding which blocks it covers, so a band whose
+ * edge runs exactly along a block boundary doesn't claim the blocks beside it.
+ */
+const FOOTPRINT_INSET = 0.02;
 
 export interface PathFrame {
   column: number;
@@ -31,7 +34,7 @@ export interface PathFrame {
 export class RoadPath {
   readonly samples: [number, number][];
   readonly width: number;
-  /** Blocks the band touches, as indices into a grid of `gridSize` columns. */
+  /** Blocks the band covers, as indices into a grid of `gridSize` columns. */
   readonly footprint: number[];
   /** Blocks under the centre line, in order along the path, without repeats: where cars drive. */
   readonly centreBlocks: number[];
@@ -94,7 +97,7 @@ export class RoadPath {
   /** Every block the band (plus a hair) overlaps, found by sampling across the band at each sample. */
   private findFootprint(): number[] {
     const blocks = new Set<number>();
-    const halfWidth = this.width / 2 + FOOTPRINT_TOLERANCE;
+    const halfWidth = this.width / 2 - FOOTPRINT_INSET;
     const acrossSteps = Math.ceil(halfWidth / 0.1);
     for (let sample = 0; sample <= this.lastSample; sample++) {
       const frame = this.frame(sample);
@@ -132,6 +135,37 @@ export class RoadPath {
       if (beyond >= 0 && beyond !== endBlock) joins.push({ endBlock, beyond });
     }
     return joins;
+  }
+
+  /** The sample nearest a point (in blocks), and how far the centre line is from it there. */
+  nearestSample(column: number, row: number): { sample: number; distance: number } {
+    let sample = 0;
+    let distance = Number.POSITIVE_INFINITY;
+    this.samples.forEach(([sampleColumn, sampleRow], sampleNumber) => {
+      const here = Math.hypot(sampleColumn - column, sampleRow - row);
+      if (here < distance) {
+        distance = here;
+        sample = sampleNumber;
+      }
+    });
+    return { sample, distance };
+  }
+
+  /** Whether this road's band covers a point (in blocks), allowing `margin` beyond its edges. */
+  covers(column: number, row: number, margin = 0): boolean {
+    return this.nearestSample(column, row).distance <= this.width / 2 + margin;
+  }
+
+  /**
+   * Whether the path runs across a grid road along `axis` at block `index`, rather than along it:
+   * only then is it a crossing (a path carrying on in a grid road's direction just continues it).
+   */
+  crossesGridRoadAt(index: number, axis: 'x' | 'z'): boolean {
+    const column = (index % this.gridSize) + 0.5;
+    const row = Math.floor(index / this.gridSize) + 0.5;
+    const frame = this.frame(this.nearestSample(column, row).sample);
+    const along = axis === 'x' ? Math.abs(frame.tangentColumn) : Math.abs(frame.tangentRow);
+    return along < 0.9;
   }
 
   /** The centre blocks before and after `index` along this path (cars can drive both ways). */

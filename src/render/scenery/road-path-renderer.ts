@@ -16,6 +16,8 @@ import type { MaterialLibrary } from '../scene/world-scene';
 const CURB_WIDTH = 0.13;
 const CURB_HEIGHT = 0.03;
 const PAINT_HEIGHT = 0.004;
+/** Asphalt height: bigger roads a hair higher, so where two overlap the bigger one shows, without flicker. */
+const ASPHALT_HEIGHT: Readonly<Record<RoadPath['tier'], number>> = { small: 0.001, medium: 0.002, large: 0.003 };
 const DASH_LENGTH = 0.25;
 
 /** A line painted along the road: its offset from the centre, width, and whether it's dashed. */
@@ -72,11 +74,16 @@ export class RoadPathRenderer {
       if (crossing) continue;
       // Arriving at a junction just ahead, or (driving the other way) just behind: stop markings.
       const ahead = simple ? null : this.gridRoadUnder(path, sample + 1);
-      if (ahead) this.addApproach(group, paint, path, far, 1, ahead);
+      if (ahead?.control) this.addApproach(group, paint, path, far, 1, { control: ahead.control, gridAxis: ahead.gridAxis });
       const behind = simple || sample === 0 ? null : this.gridRoadUnder(path, sample - 1);
-      if (behind) this.addApproach(group, paint, path, near, -1, behind);
-      upQuad(asphalt, at(near, -halfWidth, 0.001), at(near, halfWidth, 0.001), at(far, halfWidth, 0.001), at(far, -halfWidth, 0.001));
+      if (behind?.control) this.addApproach(group, paint, path, near, -1, { control: behind.control, gridAxis: behind.gridAxis });
+      const surface = ASPHALT_HEIGHT[path.tier];
+      upQuad(asphalt, at(near, -halfWidth, surface), at(near, halfWidth, surface), at(far, halfWidth, surface), at(far, -halfWidth, surface));
       if (simple) continue;
+      // Where another path crosses, the crossing is plain asphalt.
+      const middleColumn = (near.column + far.column) / 2;
+      const middleRow = (near.row + far.row) / 2;
+      if (this.insideOtherPath(path, middleColumn, middleRow)) continue;
 
       for (const side of [1, -1]) {
         const outer = side * halfWidth;
@@ -87,6 +94,7 @@ export class RoadPathRenderer {
         if (underEdge >= 0) {
           const edgeTile = this.map.tile(underEdge);
           if (edgeTile.roadAxes.x || edgeTile.roadAxes.z) continue;
+          if (this.insideOtherPath(path, edgeX + HALF_GRID, edgeZ + HALF_GRID)) continue;
         }
         upQuad(curbs, at(near, inner, CURB_HEIGHT), at(near, outer, CURB_HEIGHT), at(far, outer, CURB_HEIGHT), at(far, inner, CURB_HEIGHT));
         curbs.quad(at(near, inner, 0), at(near, inner, CURB_HEIGHT), at(far, inner, CURB_HEIGHT), at(far, inner, 0));
@@ -142,7 +150,7 @@ export class RoadPathRenderer {
    * The grid road under the path's segment from `sample` to the next, as how a junction with it is
    * controlled and the grid road's axis, or null over anything else.
    */
-  private gridRoadUnder(path: RoadPath, sample: number): { control: JunctionControl; gridAxis: 'x' | 'z' } | null {
+  private gridRoadUnder(path: RoadPath, sample: number): { control: JunctionControl | null; gridAxis: 'x' | 'z' } | null {
     if (sample < 0 || sample >= path.lastSample) return null;
     const [fromColumn, fromRow] = path.samples[sample] ?? [0, 0];
     const [toColumn, toRow] = path.samples[sample + 1] ?? [0, 0];
@@ -151,7 +159,17 @@ export class RoadPathRenderer {
     const tile = this.map.tile(under);
     const gridTier = tile.mainRoadTier;
     if (!gridTier || gridTier === 'highway') return null;
-    return { control: junctionControl(path.tier, gridTier), gridAxis: tile.roadAxes.x ? 'x' : 'z' };
+    const gridAxis = tile.roadAxes.x ? 'x' : 'z';
+    // Running along the grid road continues it: no junction, no stop markings.
+    const control = path.crossesGridRoadAt(under, gridAxis) ? junctionControl(path.tier, gridTier) : null;
+    return { control, gridAxis };
+  }
+
+  /** Whether another path's band covers a point (in blocks): their crossing, drawn without curbs or markings. */
+  private insideOtherPath(path: RoadPath, column: number, row: number): boolean {
+    const under = indexAtPoint(column, row);
+    if (under < 0) return false;
+    return this.map.paths.at(under).some((other) => other.id !== path.id && other.covers(column, row, -0.02));
   }
 
   /**

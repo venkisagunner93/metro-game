@@ -54,7 +54,8 @@ export class RoadNetwork {
   crossingPathAt(index: number): RoadPath | undefined {
     const tile = this.map.tile(index);
     if (!tile.roadAxes.x && !tile.roadAxes.z) return undefined;
-    return this.map.paths.at(index).find((path) => path.centreBlocks.includes(index));
+    const axis = tile.roadAxes.x ? 'x' : 'z';
+    return this.map.paths.at(index).find((path) => path.centreBlocks.includes(index) && path.crossesGridRoadAt(index, axis));
   }
 
   /** Ramps whose foot lands on this block or right beside it, in line with the ramp. */

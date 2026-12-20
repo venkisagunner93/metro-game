@@ -23,6 +23,18 @@ describe('RoadPath', () => {
     const boulevard = new RoadPath(2, 'large', [[10.5, 10.5], [20.5, 20.5]], GRID_SIZE);
     expect(boulevard.footprint.length).toBeGreaterThan(road.footprint.length * 2);
   });
+
+  it('covers only the blocks under its band, not those its edges run along', () => {
+    const path = new RoadPath(1, 'small', [[10, 5.5], [20, 5.5]], GRID_SIZE);
+    expect(new Set(path.footprint.map((index) => rowOf(index)))).toEqual(new Set([5]));
+  });
+
+  it('crosses a grid road only where it runs across it, not along it', () => {
+    const along = new RoadPath(1, 'small', [[10, 5.5], [20, 5.5]], GRID_SIZE);
+    expect(along.crossesGridRoadAt(indexAt(12, 5), 'x')).toBe(false);
+    const diagonal = new RoadPath(2, 'small', [[10.5, 0.5], [20.5, 10.5]], GRID_SIZE);
+    expect(diagonal.crossesGridRoadAt(indexAt(15, 5), 'x')).toBe(true);
+  });
 });
 
 describe('drawing diagonal roads', () => {
