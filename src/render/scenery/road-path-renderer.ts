@@ -81,6 +81,13 @@ export class RoadPathRenderer {
       for (const side of [1, -1]) {
         const outer = side * halfWidth;
         const inner = side * (halfWidth - CURB_WIDTH);
+        // No curb where this edge runs over another road (a crossing or a join).
+        const [edgeX, , edgeZ] = at({ ...near, column: (near.column + far.column) / 2, row: (near.row + far.row) / 2 }, outer, 0);
+        const underEdge = indexAtPoint(edgeX + HALF_GRID, edgeZ + HALF_GRID);
+        if (underEdge >= 0) {
+          const edgeTile = this.map.tile(underEdge);
+          if (edgeTile.roadAxes.x || edgeTile.roadAxes.z) continue;
+        }
         upQuad(curbs, at(near, inner, CURB_HEIGHT), at(near, outer, CURB_HEIGHT), at(far, outer, CURB_HEIGHT), at(far, inner, CURB_HEIGHT));
         curbs.quad(at(near, inner, 0), at(near, inner, CURB_HEIGHT), at(far, inner, CURB_HEIGHT), at(far, inner, 0));
       }

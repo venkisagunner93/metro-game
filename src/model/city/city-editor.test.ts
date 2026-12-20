@@ -188,4 +188,18 @@ describe('laying roads stretch by stretch', () => {
     expect(city.map.paths.count).toBe(1);
     expect([...city.map.paths.all()][0]?.points.length).toBe(4);
   });
+
+  it.each(['small', 'medium', 'large'] as const)('curves a %s through every turn of a chain: straight, 45°, straight, 90°', (tier) => {
+    let from = CityEditor.snapToCentreLine([20.5, 40.5], tier);
+    for (const [columnStep, rowStep] of [[6, 0], [5, -5], [6, 0], [0, 6]] as const) {
+      const stretch = city.editor.planStretch(from, [from[0] + columnStep, from[1] + rowStep], tier);
+      if (!stretch) throw new Error('a stretch');
+      expect(city.editor.buildRoad(stretch.plan)).toBeNull();
+      from = stretch.end;
+    }
+    // One road: the first straight stretch, then every later stretch joined into a single curving path.
+    expect(city.map.paths.count).toBe(1);
+    expect([...city.map.paths.all()][0]?.points.length).toBe(5);
+  });
 });
+
