@@ -3,13 +3,15 @@
 
 import * as THREE from 'three';
 import type { CityMap } from '../../model/map/city-map';
-import { columnOf, rowOf, worldX, worldZ, type Axis } from '../../model/map/grid';
+import { columnOf, indexAt, rowOf, worldX, worldZ, type Axis } from '../../model/map/grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, rampCentreAcross, rampKindOf, rampWidth } from '../../model/freeways/ramp-geometry';
-import { hasCrosswalkAcross, junctionControlOf, type JunctionControl } from '../../model/roads/junction-rules';
+import { hasCrosswalkAcross, type JunctionControl } from '../../model/roads/junction-rules';
 import type { RoadNetwork } from '../../model/roads/road-network';
 import type { RoadLane, Tile } from '../../model/map/tile';
 import { SeededRandom } from '../../model/shared/random';
-import { LampPoolMaker, PartBuilder } from './geometry-helpers';
+import { LampPoolMaker, PartBuilder, SurfaceBuilder, type Point3 } from './geometry-helpers';
+import { directionOffset, type Direction } from '../../model/roads/road-shapes';
+import { ROAD_TIERS, type RoadTier } from '../../model/roads/road-tiers';
 import type { AddTree, MaterialLibrary, SharedGeometries } from '../scene/world-scene';
 
 /** A stretch of one curb, in block-local units from -0.5 to 0.5. */
@@ -81,6 +83,14 @@ export class RoadDecorator {
     const roadSouth = this.map.isRoadAt(column, row + 1);
     const roadWest = this.map.isRoadAt(column - 1, row);
     const roadEast = this.map.isRoadAt(column + 1, row);
+
+    // A road turning a corner: the square's first block draws the whole curve; the rest draw nothing.
+    const bend = tile.isJunction ? this.roads.junctionShapeAt(index) : null;
+    if (bend?.bend) {
+      if (column === bend.firstColumn && row === bend.firstRow) this.addBend(parts, bend.columns, bend.bend.tier, bend.bend.arms);
+      group.position.set(worldX(index), 0, worldZ(index));
+      return group;
+    }
 
     if (!roadNorth) this.addCurb(parts, index, tile, 'z', -1);
     if (!roadSouth) this.addCurb(parts, index, tile, 'z', 1);
@@ -187,8 +197,9 @@ export class RoadDecorator {
 
     // Junctions just ahead, on either side along the road, and how they're controlled.
     const junctionAhead = (side: number): JunctionControl | null => {
-      const ahead = this.map.tileAt(columnOf(index) + (runsAlongZ ? 0 : side), rowOf(index) + (runsAlongZ ? side : 0));
-      return ahead ? junctionControlOf(ahead) : null;
+      const aheadColumn = columnOf(index) + (runsAlongZ ? 0 : side);
+      const aheadRow = rowOf(index) + (runsAlongZ ? side : 0);
+      return this.map.tileAt(aheadColumn, aheadRow) ? this.roads.junctionControlAt(indexAt(aheadColumn, aheadRow)) : null;
     };
     const pocketSide = road.tier === 'large' && road.lane === 1 && !tile.medianGap
       ? [1, -1].find((side) => junctionAhead(side) !== null) ?? 0
@@ -400,6 +411,89 @@ export class RoadDecorator {
     else parts.box(this.palette.yellowPaint, 0.03, 0.004, 0.4, edgeX, edgeZ, 0.002);
   }
 
+  /**
+   * A road of `size` blocks turning a corner, drawn from the corner square's first block: a quarter
+   * circle of road around the inside corner, a curb along the outside, and the lane markings bent
+   * to follow it at the same distances from the inside edge as on the straight road.
+   */
+  private addBend(parts: PartBuilder, size: number, tier: RoadTier, arms: readonly [Direction, Direction]): void {
+    const [firstX, firstZ] = directionOffset(arms[0]);
+    const [secondX, secondZ] = directionOffset(arms[1]);
+    // The square, in this block's local coordinates, runs from −0.5 to size − 0.5 both ways.
+    const middle = size / 2 - 0.5;
+    const cornerX = middle + (size / 2) * (firstX + secondX);
+    const cornerZ = middle + (size / 2) * (firstZ + secondZ);
+    const signX = -(firstX + secondX);
+    const signZ = -(firstZ + secondZ);
+    const segments = 10 * size;
+    // Going out then round, a quad faces down when both signs agree: wind those the other way.
+    const facesUpAsWound = signX * signZ > 0;
+    const point = (radius: number, angle: number, height: number): Point3 =>
+      [cornerX + signX * radius * Math.cos(angle), height, cornerZ + signZ * radius * Math.sin(angle)];
+
+    /** A band between two radii, the full quarter turn (or every other short piece, when dashed). */
+    const band = (builder: SurfaceBuilder, innerRadius: number, outerRadius: number, height: number, dashed = false) => {
+      for (let segment = 0; segment < segments; segment++) {
+        const from = (segment / segments) * Math.PI / 2;
+        const to = ((segment + 1) / segments) * Math.PI / 2;
+        if (dashed) {
+          // Dashes about a quarter block long with equal gaps, measured along the line.
+          const middleLength = ((from + to) / 2) * (innerRadius + outerRadius) / 2;
+          if (Math.floor(middleLength / 0.25) % 2 === 1) continue;
+        }
+        // Wind every quad so it faces up, whichever quarter the curve turns through.
+        if (facesUpAsWound) builder.quad(point(innerRadius, from, height), point(innerRadius, to, height), point(outerRadius, to, height), point(outerRadius, from, height));
+        else builder.quad(point(innerRadius, from, height), point(outerRadius, from, height), point(outerRadius, to, height), point(innerRadius, to, height));
+      }
+    };
+
+    const asphalt = new SurfaceBuilder();
+    band(asphalt, 0, size, 0.001);
+    asphalt.addTo(parts.group, this.materials.solid(ROAD_TIERS[tier].colorHex), false, true);
+
+    // The curb along the outside edge: its top, and its face towards the road.
+    const curb = new SurfaceBuilder();
+    band(curb, size - 0.13, size, 0.03);
+    for (let segment = 0; segment < segments; segment++) {
+      const from = (segment / segments) * Math.PI / 2;
+      const to = ((segment + 1) / segments) * Math.PI / 2;
+      curb.quad(point(size - 0.13, from, 0), point(size - 0.13, from, 0.03), point(size - 0.13, to, 0.03), point(size - 0.13, to, 0));
+    }
+    curb.addTo(parts.group, this.palette.curb, false);
+
+    const white = new SurfaceBuilder();
+    const yellow = new SurfaceBuilder();
+    const line = (builder: SurfaceBuilder, radius: number, width: number, dashed = false) => { band(builder, radius - width / 2, radius + width / 2, 0.004, dashed); };
+    switch (tier) {
+      case 'small':
+        line(white, 0.5, 0.035, true);
+        break;
+      case 'medium':
+        line(white, 0.5, 0.035, true);
+        line(white, 1.5, 0.035, true);
+        line(yellow, 0.97, 0.03);
+        line(yellow, 1.03, 0.03);
+        break;
+      case 'large': {
+        line(white, 0.63, 0.035, true);
+        line(white, 2.37, 0.035, true);
+        line(white, 1.21, 0.03);
+        line(white, 1.79, 0.03);
+        const median = new SurfaceBuilder();
+        band(median, 1.3, 1.7, 0.06);
+        median.addTo(parts.group, this.palette.median, false);
+        const medianCurb = new SurfaceBuilder();
+        band(medianCurb, 1.27, 1.73, 0.04);
+        medianCurb.addTo(parts.group, this.palette.curb, false);
+        break;
+      }
+      case 'highway':
+        break;
+    }
+    white.addTo(parts.group, this.palette.whitePaint, false, true);
+    yellow.addTo(parts.group, this.palette.yellowPaint, false, true);
+  }
+
   /** A double lamp on a boulevard's median, every other block. */
   private addMedianLampPost(parts: PartBuilder, runsAlongZ: boolean): void {
     const pole = this.materials.pole;
@@ -439,7 +533,7 @@ export class RoadDecorator {
   /* ---------- a junction ---------- */
 
   private decorateJunction(parts: PartBuilder, tile: Tile, column: number, row: number, sides: { roadNorth: boolean; roadSouth: boolean; roadWest: boolean; roadEast: boolean }): void {
-    const control = junctionControlOf(tile);
+    const control = this.roads.junctionControlAt(indexAt(column, row));
     if (tile.mainRoadTier !== 'highway' && control) {
       // Crosswalks where the junction meets an ordinary stretch of road, across that arm's road
       // when the rules allow it (at a stop sign, only across the road, never the avenue or boulevard).

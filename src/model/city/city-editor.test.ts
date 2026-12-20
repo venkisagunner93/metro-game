@@ -115,3 +115,34 @@ describe('CityEditor', () => {
     expect(city.map.findIndices((tile) => tile.deck?.droppedForExit !== null && tile.deck !== null)).toHaveLength(0);
   });
 });
+
+describe('turning corners', () => {
+  let city: CityModel;
+  beforeEach(() => {
+    city = new CityModel(new SeededRandom(4));
+    city.newCity();
+  });
+  const at = (column: number, row: number) => indexAt(5 + column, 5 + row);
+
+  it.each([['small', 1], ['medium', 2], ['large', 3]] as const)('turns a %s into a bend when a stroke leaves its end at 90°', (tier, width) => {
+    city.editor.buildRoad(city.editor.planRoad(at(0, 4), at(8, 4), tier));
+    // Start the second stroke anywhere on the road's last blocks and drag south.
+    city.editor.buildRoad(city.editor.planRoad(at(8, 4), at(8, 12), tier));
+    city.map.forEachTile((_tile, index) => { city.roads.updateRoadFeatures(index); });
+    const corner = city.map.findIndices((tile) => tile.isJunction)[0] ?? -1;
+    const shape = city.roads.junctionShapeAt(corner);
+    expect(shape?.bend).toMatchObject({ tier });
+    expect(shape?.columns).toBe(width);
+    expect(shape?.rows).toBe(width);
+    expect(city.roads.junctionControlAt(corner)).toBeNull();
+    expect(city.map.tile(corner).hasSignals).toBe(false);
+  });
+
+  it('keeps a crossing a crossing', () => {
+    city.editor.buildRoad(city.editor.planRoad(at(0, 4), at(8, 4), 'medium'));
+    city.editor.buildRoad(city.editor.planRoad(at(4, 0), at(4, 9), 'medium'));
+    const corner = city.map.findIndices((tile) => tile.isJunction)[0] ?? -1;
+    expect(city.roads.junctionShapeAt(corner)?.bend).toBeNull();
+    expect(city.roads.junctionControlAt(corner)).toBe('signals');
+  });
+});

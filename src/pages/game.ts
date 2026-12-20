@@ -135,6 +135,7 @@ async function startGame(): Promise<void> {
         cars: renderer.carCount,
       }),
       saveNow: () => saveGame.save(),
+      settleRendering: () => { renderer.settle(); },
       buildFreeway: (points) => {
         planBook.add(points, []);
         const plan = planBook.plans[planBook.plans.length - 1];

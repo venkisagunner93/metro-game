@@ -106,7 +106,10 @@ export function createWorldScene(canvas: HTMLCanvasElement): WorldScene {
   const geometries = createSharedGeometries();
   const addTree = createTreeMaker(materials, geometries);
 
-  scene.add(createGroundPlane(GRID_SIZE, -0.004, materials.solid(0x84ae6a)));
+  // The region plane is one quad thousands of blocks across: depth across a triangle that big is
+  // coarse, so it sits well below the ground drawn on it and is pushed further back in depth.
+  const regionPlaneMaterial = new THREE.MeshStandardMaterial({ color: 0x84ae6a, roughness: 0.85, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 4 });
+  scene.add(createGroundPlane(GRID_SIZE, -0.03, regionPlaneMaterial));
   // A larger field under the map so the horizon is never empty at the map's edge.
   scene.add(createGroundPlane(GRID_SIZE + 1200, -0.12, materials.solid(0x7aa262)));
 

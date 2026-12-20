@@ -83,12 +83,17 @@ export interface ChunkContentSources {
   addTree: AddTree;
   /** Freeway pieces drawn with a chunk. */
   routePartsIn(chunkKey: number): readonly ChunkRoutePart[];
+  /** Whether a block is part of a road bend, which draws its own curved surface. */
+  isRoadBend(index: number): boolean;
   /** Buildings rising into place are drawn on their own until they finish: skip them here. */
   isGrowing(item: { lot: Lot } | { blockIndex: number }): boolean;
 }
 
-/** Flat ground for the chunk's developed blocks, in runs of one colour along each row. */
-function addGround(soup: TriangleSoup, map: CityMap, chunkColumn: number, chunkRow: number): void {
+/**
+ * Flat ground for the chunk's developed blocks, in runs of one colour along each row. Blocks
+ * `isDrawnElsewhere` says yes to are left out (a road bend draws its own curved surface).
+ */
+function addGround(soup: TriangleSoup, map: CityMap, chunkColumn: number, chunkRow: number, isDrawnElsewhere: (index: number) => boolean = () => false): void {
   const color = new THREE.Color();
   const firstColumn = chunkColumn * CHUNK_SIZE;
   const firstRow = chunkRow * CHUNK_SIZE;
@@ -112,7 +117,7 @@ function addGround(soup: TriangleSoup, map: CityMap, chunkColumn: number, chunkR
       if (column < lastColumn) {
         const index = row * GRID_SIZE + column;
         const tile = map.tile(index);
-        colorHere = groundColorFor(tile, index);
+        colorHere = isDrawnElsewhere(index) ? null : groundColorFor(tile, index);
         // Roads sit flush with the region plane; everything else a hair above, so edges read.
         heightHere = tile.isRoad ? 0 : 0.01;
       }
@@ -188,7 +193,7 @@ export function* buildNearChunk(sources: ChunkContentSources, chunkColumn: numbe
   };
 
   if (map.chunkAt(chunkColumn, chunkRow)) {
-    addGround(soup, map, chunkColumn, chunkRow);
+    addGround(soup, map, chunkColumn, chunkRow, (index) => sources.isRoadBend(index));
     yield;
     const indices = map.indicesInChunk(chunkColumn, chunkRow);
     for (let position = 0; position < indices.length; position++) {

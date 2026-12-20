@@ -57,6 +57,7 @@ export class CityRenderer {
       buildings: new BuildingFactory(materials, geometries, addTree),
       freeways: this.freeways,
       addTree,
+      isRoadBend: (index) => model.map.tile(index).isJunction && model.roads.junctionShapeAt(index)?.bend != null,
     }, reducedMotion);
     this.traffic = new TrafficRenderer(scene, model, materials, geometries, random);
     this.smoke = new SmokeRenderer(scene, random);
@@ -137,6 +138,13 @@ export class CityRenderer {
   /** Meshes for static scenery: roughly its draw calls per frame, before shadows. */
   get staticMeshCount(): number {
     return this.chunkRings.meshCount;
+  }
+
+  /** Apply every model change and build every chunk the current view wants, right now (tests). */
+  settle(): void {
+    this.sync();
+    const { target, distance } = this.view();
+    this.chunkRings.finishPendingWork(target.x, target.z, distance);
   }
 
   /** Cars driving in the near ring. */

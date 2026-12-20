@@ -84,13 +84,16 @@ export class SurfaceBuilder {
     return this.positions.length === 0;
   }
 
-  /** Adds the mesh to `group` unless no quads were collected. */
-  addTo(group: THREE.Group, material: THREE.Material, castShadow = true): void {
+  /**
+   * Adds the mesh to `group` unless no quads were collected. Surfaces are double-sided unless
+   * `oneSided` is set (for flat ground whose quads all face up: double-sided ground shadows itself).
+   */
+  addTo(group: THREE.Group, material: THREE.Material, castShadow = true, oneSided = false): void {
     if (this.isEmpty) return;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, doubleSided(material));
+    const mesh = new THREE.Mesh(geometry, oneSided ? material : doubleSided(material));
     markOwnsGeometry(mesh);
     mesh.castShadow = castShadow;
     mesh.receiveShadow = true;

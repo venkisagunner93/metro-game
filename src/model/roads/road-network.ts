@@ -7,7 +7,8 @@ import type { CityMap } from '../map/city-map';
 import { EDGE_NEIGHBOR_OFFSETS, TILE_COUNT, columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampHeight } from '../freeways/ramp-geometry';
 import type { RampPlacement, Tile } from '../map/tile';
-import { junctionControlOf } from './junction-rules';
+import { junctionControlOf, type JunctionControl } from './junction-rules';
+import { junctionShapeAt, type JunctionShape, type RoadLookup } from './road-shapes';
 
 export const ELEVATED_NODE_OFFSET = TILE_COUNT;
 
@@ -20,7 +21,27 @@ export function tileIndexOfNode(node: number): number {
 }
 
 export class RoadNetwork {
-  constructor(private readonly map: CityMap) {}
+  /** Roads at a block, for shape analysis. */
+  readonly roadLookup: RoadLookup;
+
+  constructor(private readonly map: CityMap) {
+    this.roadLookup = (column, row) => {
+      const tile = this.map.tileAt(column, row);
+      return tile?.isRoad ? tile.roadAxes : undefined;
+    };
+  }
+
+  /** The junction square a block belongs to (crossing, T or bend), or null if it isn't one. */
+  junctionShapeAt(index: number): JunctionShape | null {
+    return junctionShapeAt(this.roadLookup, columnOf(index), rowOf(index));
+  }
+
+  /** How the junction at a block is controlled, or null where there is none (including bends). */
+  junctionControlAt(index: number): JunctionControl | null {
+    const control = junctionControlOf(this.map.tile(index));
+    if (!control) return null;
+    return this.junctionShapeAt(index)?.bend ? null : control;
+  }
 
   /** Ramps whose foot lands on this block or right beside it, in line with the ramp. */
   rampFeetTouching(index: number): RampPlacement[] {
@@ -80,7 +101,7 @@ export class RoadNetwork {
     const isBoulevardMiddle = [alongX, alongZ].some((road) => road?.tier === 'large' && road.lane === 1);
     tile.medianGap = this.hasRampFootWithinOneBlock(index) && isBoulevardMiddle && !tile.isJunction;
 
-    tile.hasSignals = junctionControlOf(tile) === 'signals' || this.isAtExitJunction(index);
+    tile.hasSignals = this.junctionControlAt(index) === 'signals' || this.isAtExitJunction(index);
   }
 
   /**
@@ -120,7 +141,7 @@ export class RoadNetwork {
     if (isElevatedNode(from) || isElevatedNode(to)) return false;
     const fromTile = this.map.tile(from);
     if (fromTile.isJunction || fromTile.mainRoadTier !== 'small') return false;
-    return junctionControlOf(this.map.tile(to)) === 'stop';
+    return this.junctionControlAt(to) === 'stop';
   }
 
   /** Blocks in a boulevard's or freeway's middle lane carry the median: cars never drive there. */

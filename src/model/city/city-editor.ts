@@ -4,8 +4,9 @@
 import type { CityMap } from '../map/city-map';
 import { EXIT_COST, type ExitPlan, type ExitPlanner, type RampCell } from '../freeways/exit-planner';
 import type { FreewayNetwork } from '../freeways/freeway-network';
-import { EDGE_NEIGHBOR_OFFSETS, columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
+import { columnOf, indexAt, isInsideGrid, rowOf, type Axis } from '../map/grid';
 import { junctionControl, type JunctionControl } from '../roads/junction-rules';
+import { junctionShapeAt, type RoadLookup } from '../roads/road-shapes';
 import type { LotPlanner } from '../buildings/lot-planner';
 import type { RandomSource } from '../shared/random';
 import { laneOffsets, ROAD_TIERS, type RoadTier } from '../roads/road-tiers';
@@ -123,50 +124,114 @@ export class CityEditor {
    * whichever direction the drag went further. (A corner is two strokes.) Wide roads centre on the
    * line drawn: a boulevard on its middle block, an avenue on the edge between its two blocks, on
    * the side of the start block's centre given by `avenueSide` (-1: the side with smaller
-   * coordinates, +1: the other). A stroke that ends (or starts) on an avenue or boulevard it crosses
-   * carries on across its full width, so the junction joins every lane.
+   * coordinates, +1: the other).
+   *
+   * Two snaps make joins come out right:
+   * - A stroke that starts or ends on the last blocks of a road of the same size running the other
+   *   way lines up with that road's lanes, so the two meet in a corner square drawn as a bend.
+   * - A stroke that ends (or starts) on an avenue or boulevard it crosses carries on across its full
+   *   width, so the junction joins every lane.
    */
   roadCells(startIndex: number, endIndex: number, tier: DrawableRoadTier, avenueSide: -1 | 1 = 1): Omit<RoadCell, 'status'>[] {
-    const startColumn = columnOf(startIndex);
-    const startRow = rowOf(startIndex);
-    const columnSteps = columnOf(endIndex) - startColumn;
-    const rowSteps = rowOf(endIndex) - startRow;
+    const columnSteps = columnOf(endIndex) - columnOf(startIndex);
+    const rowSteps = rowOf(endIndex) - rowOf(startIndex);
     const axis: Axis = Math.abs(columnSteps) >= Math.abs(rowSteps) ? 'x' : 'z';
-    const steps = axis === 'x' ? columnSteps : rowSteps;
+    const across: Axis = axis === 'x' ? 'z' : 'x';
+    const alongOf = (index: number) => (axis === 'x' ? columnOf(index) : rowOf(index));
+    const acrossOf = (index: number) => (axis === 'x' ? rowOf(index) : columnOf(index));
+    const blockAt = (along: number, acrossPosition: number) => (axis === 'x' ? this.map.tileAt(along, acrossPosition) : this.map.tileAt(acrossPosition, along));
     const width = ROAD_TIERS[tier].widthInBlocks;
     const offsets = width === 2 && avenueSide < 0 ? [-1, 0] : laneOffsets(tier);
 
-    // Run from `first` to `last` along the axis, measured from the start block.
-    const direction = steps < 0 ? -1 : 1;
-    let first = 0;
-    let last = steps;
-    const across: Axis = axis === 'x' ? 'z' : 'x';
+    let direction = Math.sign(axis === 'x' ? columnSteps : rowSteps) || 1;
+    let acrossPositions = offsets.map((offset) => acrossOf(startIndex) + offset);
+    let alongFrom = alongOf(startIndex);
+    let alongTo = alongOf(endIndex);
+
+    const startSnap = this.cornerSquareAt(startIndex, axis, tier);
+    const endSnap = startSnap ? null : this.cornerSquareAt(endIndex, axis, tier);
+    if (startSnap) {
+      acrossPositions = startSnap.acrossPositions;
+      // Begin at the square's far side, so the stroke covers the whole square on its way out.
+      if (alongTo === alongFrom) direction = startSnap.outward;
+      alongFrom = direction > 0 ? startSnap.alongFirst : startSnap.alongLast;
+      alongTo = direction > 0 ? Math.max(alongTo, startSnap.alongLast) : Math.min(alongTo, startSnap.alongFirst);
+    } else if (endSnap) {
+      acrossPositions = endSnap.acrossPositions;
+      alongTo = direction > 0 ? endSnap.alongLast : endSnap.alongFirst;
+    }
+
+    // Carry on across avenues and boulevards the stroke ends (or starts) on.
+    const centreAcross = acrossPositions[Math.floor(acrossPositions.length / 2)] ?? acrossOf(startIndex);
     const crossingRoadAt = (along: number) => {
-      const tile = this.map.tileAt(axis === 'x' ? startColumn + along : startColumn, axis === 'x' ? startRow : startRow + along);
+      const tile = blockAt(along, centreAcross);
       const crossing = tile?.isRoad ? tile.roadAxes[across] : undefined;
       return crossing && crossing.width > 1 ? crossing : undefined;
     };
-    for (const [end, outward] of [['last', direction], ['first', -direction]] as const) {
+    for (const end of ['to', 'from'] as const) {
+      const outward = end === 'to' ? direction : -direction;
       for (let extra = 0; extra < 2; extra++) {
-        const here = end === 'last' ? last : first;
+        const here = end === 'to' ? alongTo : alongFrom;
         const crossing = crossingRoadAt(here);
         const beyond = crossingRoadAt(here + outward);
         if (!crossing || !beyond || beyond.tier !== crossing.tier) break;
-        if (end === 'last') last += outward;
-        else first += outward;
+        if (end === 'to') alongTo += outward;
+        else alongFrom += outward;
       }
     }
 
     const cells: Omit<RoadCell, 'status'>[] = [];
-    for (let along = first; direction > 0 ? along <= last : along >= last; along += direction) {
-      offsets.forEach((offset, lane) => {
-        const column = axis === 'x' ? startColumn + along : startColumn + offset;
-        const row = axis === 'x' ? startRow + offset : startRow + along;
+    for (let along = alongFrom; direction > 0 ? along <= alongTo : along >= alongTo; along += direction) {
+      acrossPositions.forEach((acrossPosition, lane) => {
+        const column = axis === 'x' ? along : acrossPosition;
+        const row = axis === 'x' ? acrossPosition : along;
         if (!isInsideGrid(column, row)) return;
         cells.push({ index: indexAt(column, row), axes: { [axis]: { tier, lane, width } } });
       });
     }
     return cells.slice(0, MAXIMUM_DRAWN_BLOCKS);
+  }
+
+  /**
+   * If `index` lies on the last blocks of a road of `tier` running across a stroke along `axis`,
+   * the corner square a stroke should fill to turn that road's end into a bend: the positions across
+   * the stroke it should cover, and the square's extent along it. Null when it isn't such a block.
+   */
+  private cornerSquareAt(index: number, axis: Axis, tier: DrawableRoadTier): { acrossPositions: number[]; alongFirst: number; alongLast: number; outward: number } | null {
+    const tile = this.map.tile(index);
+    const roadAxis: Axis = axis === 'x' ? 'z' : 'x';
+    const road = tile.isRoad ? tile.roadAxes[roadAxis] : undefined;
+    if (!road || road.tier !== tier || tile.roadAxes[axis]) return null;
+    const width = road.width;
+    // Along the existing road (its axis), find how far it runs each way from here.
+    const column = columnOf(index);
+    const row = rowOf(index);
+    const sameRoadAt = (step: number) => {
+      const next = roadAxis === 'x' ? this.map.tileAt(column + step, row) : this.map.tileAt(column, row + step);
+      const nextRoad = next?.isRoad ? next.roadAxes[roadAxis] : undefined;
+      return nextRoad?.tier === tier && nextRoad.lane === road.lane && !next?.roadAxes[axis];
+    };
+    let towardsPlus = 0;
+    while (towardsPlus < width && sameRoadAt(towardsPlus + 1)) towardsPlus++;
+    let towardsMinus = 0;
+    while (towardsMinus < width && sameRoadAt(-(towardsMinus + 1))) towardsMinus++;
+    // A dead end within the road's width of here (the nearer one, if both ends are that close).
+    const plusEnds = towardsPlus < width;
+    const minusEnds = towardsMinus < width;
+    const endSide = plusEnds && (!minusEnds || towardsPlus <= towardsMinus) ? 1 : minusEnds ? -1 : 0;
+    if (endSide === 0) return null;
+    const distanceToEnd = endSide > 0 ? towardsPlus : towardsMinus;
+    const ownPosition = roadAxis === 'x' ? column : row;
+    const endPosition = ownPosition + endSide * distanceToEnd;
+    const beyondColumn = roadAxis === 'x' ? endPosition + endSide : column;
+    const beyondRow = roadAxis === 'x' ? row : endPosition + endSide;
+    if (this.map.tileAt(beyondColumn, beyondRow)?.isRoad) return null;
+
+    // The square: the existing road's last `width` positions along it, by its lanes across it.
+    const acrossPositions = Array.from({ length: width }, (_unused, step) => endPosition - endSide * (width - 1 - step)).sort((first, second) => first - second);
+    const laneOrigin = (roadAxis === 'x' ? row : column) - road.lane;
+    // The stroke leaves the square away from the existing road; with no drag yet, either way is fine.
+    return { acrossPositions, alongFirst: laneOrigin, alongLast: laneOrigin + width - 1, outward: 1 };
   }
 
   roadCellStatus(cell: Omit<RoadCell, 'status'>): RoadCellStatus {
@@ -201,32 +266,26 @@ export class CityEditor {
    */
   private junctionsOf(cells: readonly RoadCell[]): Record<JunctionControl, number> {
     const counts: Record<JunctionControl, number> = { open: 0, stop: 0, signals: 0 };
-    const controlAt = new Map<number, JunctionControl>();
+    // The roads as they would be with this one built.
+    const planned = new Map<number, RoadAxes>();
     for (const cell of cells) {
       if (cell.status === 'blocked') continue;
       const existing = this.map.tile(cell.index).isRoad ? this.map.tile(cell.index).roadAxes : {};
-      const alongX = cell.axes.x ?? existing.x;
-      const alongZ = cell.axes.z ?? existing.z;
-      if (alongX && alongZ) controlAt.set(cell.index, junctionControl(alongX.tier, alongZ.tier));
+      planned.set(cell.index, { ...existing, ...cell.axes });
     }
+    const lookup: RoadLookup = (column, row) => {
+      if (!isInsideGrid(column, row)) return undefined;
+      const index = indexAt(column, row);
+      const tile = this.map.tile(index);
+      return planned.get(index) ?? (tile.isRoad ? tile.roadAxes : undefined);
+    };
     const counted = new Set<number>();
-    for (const [index, control] of controlAt) {
-      if (counted.has(index)) continue;
-      counts[control]++;
-      // Mark every junction block joined to this one.
-      const waiting = [index];
-      while (waiting.length) {
-        const current = waiting.pop() ?? -1;
-        if (counted.has(current)) continue;
-        counted.add(current);
-        for (const [columnOffset, rowOffset] of EDGE_NEIGHBOR_OFFSETS) {
-          const column = columnOf(current) + columnOffset;
-          const row = rowOf(current) + rowOffset;
-          if (!isInsideGrid(column, row)) continue;
-          const neighbour = indexAt(column, row);
-          if (controlAt.has(neighbour) && !counted.has(neighbour)) waiting.push(neighbour);
-        }
-      }
+    for (const [index, roads] of planned) {
+      if (counted.has(index) || !roads.x || !roads.z) continue;
+      const shape = junctionShapeAt(lookup, columnOf(index), rowOf(index));
+      if (!shape) continue;
+      for (const [column, row] of shape.blocks) counted.add(indexAt(column, row));
+      if (!shape.bend) counts[junctionControl(roads.x.tier, roads.z.tier)]++;
     }
     return counts;
   }

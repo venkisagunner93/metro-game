@@ -39,7 +39,7 @@ interface ChunkSlot {
   visual: { level: DetailLevel; content: ChunkContent } | null;
   /** The level of the build in progress, if any. */
   building: DetailLevel | null;
-  /** Something in the chunk changed since its visual was built. */
+  /** Something in the chunk changed since its visual was built (true until a rebuild lands). */
   stale: boolean;
   /** Stand-alone buildings the build in progress includes: removed when it lands. */
   covering: LooseBuilding[];
@@ -336,7 +336,8 @@ export class ChunkRingRenderer {
 
   private startBuild(slot: ChunkSlot, level: DetailLevel, distance: number): void {
     slot.building = level;
-    slot.stale = false;
+    // The chunk stays marked out of date until the new meshes land: otherwise a plan made before then
+    // (the camera moved) would see an up-to-date chunk and cancel this build, losing the edit.
     slot.covering = [...this.loose.values()].filter((loose) => loose.chunkKey === slot.key && loose.grown);
     const land = (content: ChunkContent) => { this.landBuild(slot, level, content); };
     const steps = level === 'near'
@@ -355,6 +356,8 @@ export class ChunkRingRenderer {
     this.scene.add(content.group);
     slot.visual = { level, content };
     slot.building = null;
+    // Any change since this build started cancelled it, so what landed is current.
+    slot.stale = false;
     this.buildsLanded[level]++;
     for (const loose of slot.covering) if (this.loose.get(loose.key) === loose) this.removeLoose(loose);
     slot.covering = [];
@@ -444,6 +447,12 @@ export class ChunkRingRenderer {
     for (const slot of this.slots.values()) if (slot.visual) count += slot.visual.content.group.children.length;
     for (const loose of this.loose.values()) loose.built.group.traverse((child) => { if (child instanceof THREE.Mesh) count++; });
     return count;
+  }
+
+  /** What a chunk shows now, for tests: its level and triangle count, or null when nothing. */
+  chunkVisual(chunkKey: number): { level: DetailLevel; triangleCount: number } | null {
+    const visual = this.slots.get(chunkKey)?.visual;
+    return visual ? { level: visual.level, triangleCount: visual.content.triangleCount } : null;
   }
 
   /** Detail level per chunk on screen, for tests and the benchmark. */

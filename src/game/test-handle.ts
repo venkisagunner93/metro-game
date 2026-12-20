@@ -30,6 +30,8 @@ export interface MetroTestHandle {
   saveNow(): Promise<number>;
   /** Draw a road as the Roads tool would, from one block to another; returns the editor's message, if any. */
   drawRoad(from: readonly [number, number], to: readonly [number, number], tier: 'small' | 'medium' | 'large'): string | null;
+  /** Bring the 3D view fully up to date now: every change applied, every chunk in view built. */
+  settleRendering(): void;
   /** Plan a freeway through these points (in blocks) and finish building it at once. */
   buildFreeway(points: readonly (readonly [number, number])[]): void;
 }
@@ -65,10 +67,11 @@ export interface TestHandleSources {
   renderStats: () => RenderStats;
   saveNow: () => Promise<number>;
   buildFreeway: (points: readonly (readonly [number, number])[]) => void;
+  settleRendering: () => void;
 }
 
 export function installTestHandle(model: CityModel, session: GameSession, sources: TestHandleSources): void {
-  const { view, canvas, renderStats, saveNow, buildFreeway } = sources;
+  const { view, canvas, renderStats, saveNow, buildFreeway, settleRendering } = sources;
   const { camera } = view;
   const projected = new THREE.Vector3();
   window.metroTest = {
@@ -96,6 +99,7 @@ export function installTestHandle(model: CityModel, session: GameSession, source
     renderStats,
     saveNow,
     buildFreeway,
+    settleRendering,
     drawRoad(from, to, tier) {
       return model.editor.buildRoad(model.editor.planRoad(indexAt(from[0], from[1]), indexAt(to[0], to[1]), tier));
     },
