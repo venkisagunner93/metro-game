@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CITY_ORIGIN } from '../config';
 import { CityModel } from './city-model';
 import { indexAt } from './grid';
-import { DECK_HEIGHT, RAMP_BLOCKS, RAMP_LANE_WIDTH, isOffRamp, rampCentreAcross, rampHeight, rampKindOf, rampWidth, smoothStep } from './ramp-geometry';
+import { DECK_HEIGHT, RAMP_BLOCKS, RAMP_DIVIDER, RAMP_LANE_WIDTH, isOffRamp, rampCentreAcross, rampDividerDashes, rampHeight, rampKindOf, rampWidth, smoothStep } from './ramp-geometry';
 import { SeededRandom } from './random';
 import { ELEVATED_NODE_OFFSET, RoadNetwork } from './road-network';
 import type { RampPlacement } from './tile';
@@ -124,6 +124,49 @@ describe('exit ramps on the starting freeway', () => {
         expect((innerEdge - deckEdge) * ramp.side).toBeCloseTo(0);
       }
     }
+  });
+});
+
+describe('rampDividerDashes', () => {
+  it('draws eighth-of-a-block dashes with equal gaps once an exit is two lanes wide', () => {
+    const dashes = rampDividerDashes(5, 6, 'off');
+    expect(dashes).toEqual([[5, 5.125], [5.25, 5.375], [5.5, 5.625], [5.75, 5.875]]);
+    for (const [start, end] of dashes) expect(end - start).toBeCloseTo(RAMP_DIVIDER.dashLength);
+  });
+
+  it('gives the same dashes however a stretch is split into pieces', () => {
+    const whole = rampDividerDashes(2, 7, 'off');
+    const inHalfBlocks = Array.from({ length: 10 }, (_unused, piece) => rampDividerDashes(2 + piece / 2, 2.5 + piece / 2, 'off')).flat();
+    expect(inHalfBlocks.reduce((total, [start, end]) => total + end - start, 0)).toBeCloseTo(whole.reduce((total, [start, end]) => total + end - start, 0));
+  });
+
+  it('leaves single-lane stretches and entries without a divider', () => {
+    expect(rampDividerDashes(0, 1, 'off')).toEqual([]);
+    expect(rampDividerDashes(0, RAMP_BLOCKS, 'on')).toEqual([]);
+  });
+});
+
+describe('signals where an exit lands on the boulevard', () => {
+  const city = new CityModel(new SeededRandom(6));
+  city.newCity();
+  city.map.forEachTile((_tile, index) => { city.roads.updateRoadFeatures(index); });
+  const offRampFeet = city.map.findIndices((tile) => tile.ramp?.step === RAMP_BLOCKS - 1 && isOffRamp(tile.ramp))
+    .map((index) => city.map.tile(index).ramp?.footIndex ?? -1);
+
+  it('stops both directions of the boulevard, not just the lane the ramp lands on', () => {
+    expect(offRampFeet).toHaveLength(2);
+    for (const foot of offRampFeet) {
+      const row = Math.floor(foot / 96);
+      const boulevard = [CITY_ORIGIN + 12, CITY_ORIGIN + 13, CITY_ORIGIN + 14].map((column) => city.map.tile(indexAt(column, row)));
+      // The median opening is part of the junction too, so a car turning left through it doesn't stop twice.
+      expect(boulevard.map((tile) => tile.hasSignals)).toEqual([true, true, true]);
+    }
+  });
+
+  it('leaves the boulevard unsignalled away from the exit', () => {
+    const foot = offRampFeet[0] ?? -1;
+    const fourBlocksAway = indexAt(foot % 96, Math.floor(foot / 96) + 4);
+    expect(city.map.tile(fourBlocksAway).hasSignals).toBe(false);
   });
 });
 

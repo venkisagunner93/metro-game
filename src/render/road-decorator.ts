@@ -203,7 +203,43 @@ export class RoadDecorator {
         break;
     }
 
-    this.maybeAddStreetLamp(parts, index, tile, road, runsAlongZ, positionAlong, sides);
+    if (tile.hasSignals && road.tier === 'large' && road.lane !== 1) this.addCarriagewaySignal(parts, axis, road);
+    else this.maybeAddStreetLamp(parts, index, tile, road, runsAlongZ, positionAlong, sides);
+  }
+
+  /**
+   * Signals for one carriageway of a boulevard where an exit lands: a stop line, and a pole in the
+   * median with an arm over the carriageway's two lanes, a head above each, facing oncoming traffic.
+   * The pole stands in the median because the exit's mouth takes up the outer curb.
+   */
+  private addCarriagewaySignal(parts: PartBuilder, axis: Axis, road: RoadLane): void {
+    // Traffic keeps right: lane 0 of a road along x runs towards −x, along z towards +z.
+    const travel = axis === 'x' ? (road.lane === 0 ? -1 : 1) : (road.lane === 0 ? 1 : -1);
+    // The median lies across the road towards lane 1.
+    const towardsMedian = road.lane === 0 ? 1 : -1;
+    const alongZ = axis === 'z';
+    const place = (along: number, across: number): [number, number] => (alongZ ? [across, along] : [along, across]);
+    const lens = alongZ ? this.materials.signalAlongZ : this.materials.signalAlongX;
+    const paint = this.palette.whitePaint;
+
+    // Stop line across the carriageway, at the edge traffic arrives from.
+    const [stopX, stopZ] = place(-travel * 0.45, 0);
+    if (alongZ) parts.box(paint, 1, 0.004, 0.05, stopX, stopZ, 0.002);
+    else parts.box(paint, 0.05, 0.004, 1, stopX, stopZ, 0.002);
+
+    const [poleX, poleZ] = place(-travel * 0.4, towardsMedian * 0.46);
+    parts.centredBox(this.materials.pole, 0.045, MAST_ARM_HEIGHT, 0.045, poleX, MAST_ARM_HEIGHT / 2, poleZ);
+    const armLength = 0.82;
+    const [armX, armZ] = place(-travel * 0.4, towardsMedian * (0.46 - armLength / 2));
+    parts.centredBox(this.materials.pole, alongZ ? armLength : 0.032, 0.032, alongZ ? 0.032 : armLength, armX, MAST_ARM_HEIGHT, armZ);
+
+    // One head over each of the carriageway's two lanes, the lens on the face towards traffic.
+    for (const across of [towardsMedian * 0.3, -towardsMedian * 0.19]) {
+      const [headX, headZ] = place(-travel * 0.4, across);
+      parts.centredBox(this.palette.signalHousing, 0.08, 0.22, 0.08, headX, MAST_ARM_HEIGHT - 0.13, headZ);
+      const [lensX, lensZ] = place(-travel * (0.4 + 0.045), across);
+      parts.sphere(lens, alongZ ? 0.055 : 0.03, 0.055, alongZ ? 0.03 : 0.055, lensX, MAST_ARM_HEIGHT - 0.13, lensZ);
+    }
   }
 
   /** A double lamp on a boulevard's median, every other block. */

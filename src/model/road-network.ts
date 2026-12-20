@@ -79,9 +79,36 @@ export class RoadNetwork {
     tile.medianGap = this.hasRampFootWithinOneBlock(index) && isBoulevardMiddle && !tile.isJunction;
 
     const bigJunction = !!alongX && !!alongZ && (alongX.tier !== 'small' || alongZ.tier !== 'small');
-    const offRampLandsHere = this.rampFeetTouching(index).some(isOffRamp)
-      || this.map.freewayFeet.some((foot) => foot.isOffRamp && foot.tileIndex === index);
-    tile.hasSignals = bigJunction || offRampLandsHere;
+    tile.hasSignals = bigJunction || this.isAtExitJunction(index);
+  }
+
+  /**
+   * Whether an exit lands anywhere across this block's street, at this point along it. An exit's
+   * foot is a signalled junction for the whole street: traffic in both directions stops, since cars
+   * turning left off the ramp cross the far side. The ramp's own approach is handled by isRedLight.
+   */
+  isAtExitJunction(index: number): boolean {
+    const tile = this.map.tile(index);
+    if (tile.isJunction) return false;
+    const axis: Axis = tile.roadAxes.x ? 'x' : 'z';
+    const road = tile.roadAxes[axis];
+    if (!road) return false;
+    const column = columnOf(index);
+    const row = rowOf(index);
+    for (let lane = 0; lane < road.width; lane++) {
+      const offset = lane - road.lane;
+      const acrossColumn = axis === 'x' ? column : column + offset;
+      const acrossRow = axis === 'x' ? row + offset : row;
+      if (!isInsideGrid(acrossColumn, acrossRow)) continue;
+      if (this.isOffRampFoot(indexAt(acrossColumn, acrossRow))) return true;
+    }
+    return false;
+  }
+
+  /** Whether an off-ramp (on the starting freeway or a planned one) lands on this block. */
+  private isOffRampFoot(index: number): boolean {
+    if (this.map.freewayFeet.some((foot) => foot.isOffRamp && foot.tileIndex === index)) return true;
+    return this.lastRampBlocksNear(index).some((ramp) => isOffRamp(ramp) && ramp.footIndex === index);
   }
 
   /** Blocks in a boulevard's or freeway's middle lane carry the median: cars never drive there. */

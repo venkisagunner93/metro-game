@@ -74,3 +74,34 @@ export function rampPoint(ramp: RampPlacement, distance: number): { x: number; y
   const row = ramp.axis === 'x' ? across : along;
   return { x: column - HALF_GRID + 0.5, y: rampHeight(distance), z: row - HALF_GRID + 0.5 };
 }
+
+/**
+ * The dashed line between an exit's two lanes, shared by every renderer so all ramps match:
+ * dashes an eighth of a block long with equal gaps, drawn wherever the ramp is wide enough for two
+ * lanes, set slightly in towards the freeway.
+ */
+export const RAMP_DIVIDER = {
+  dashLength: 0.125,
+  period: 0.25,
+  halfWidth: 0.018,
+  /** How far the line sits in from the ramp's centre, towards the freeway. */
+  insetTowardsFreeway: 0.03,
+  /** Only ramps at least this wide get a divider. */
+  minimumRampWidth: 0.75,
+} as const;
+
+/** The stretches of divider dash between two distances along a ramp, as [from, to] distances. */
+export function rampDividerDashes(fromDistance: number, toDistance: number, kind: RampKind): [number, number][] {
+  const start = Math.min(fromDistance, toDistance);
+  const end = Math.max(fromDistance, toDistance);
+  const dashes: [number, number][] = [];
+  for (let dashStart = Math.floor(start / RAMP_DIVIDER.period) * RAMP_DIVIDER.period; dashStart < end; dashStart += RAMP_DIVIDER.period) {
+    const clippedStart = Math.max(start, dashStart);
+    const clippedEnd = Math.min(end, dashStart + RAMP_DIVIDER.dashLength);
+    if (clippedEnd - clippedStart < 1e-6) continue;
+    if (rampWidth((clippedStart + clippedEnd) / 2, kind) <= RAMP_DIVIDER.minimumRampWidth) continue;
+    dashes.push([clippedStart, clippedEnd]);
+  }
+  return dashes;
+}
+

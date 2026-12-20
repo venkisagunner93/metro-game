@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { CityMap } from '../model/city-map';
 import { columnOf, rowOf, worldX, worldZ, type Axis } from '../model/grid';
-import { DECK_HEIGHT, RAMP_BLOCKS, isOffRamp, rampKindOf, rampPoint, rampWidth } from '../model/ramp-geometry';
+import { DECK_HEIGHT, RAMP_BLOCKS, RAMP_DIVIDER, isOffRamp, rampDividerDashes, rampKindOf, rampPoint, rampWidth } from '../model/ramp-geometry';
 import type { FreewayDeck, RampPlacement, Tile } from '../model/tile';
 import { LampPoolMaker, PartBuilder, SurfaceBuilder, type Point3 } from './geometry-helpers';
 import type { MaterialLibrary, SharedGeometries } from './world-scene';
@@ -179,22 +179,23 @@ export class ElevatedDecorator {
         parapets.quad(near.parapetInside(near.height), near.parapetInside(near.height + near.parapet), far.parapetInside(far.height + far.parapet), far.parapetInside(far.height));
         parapets.quad(near.parapetInside(near.height + near.parapet), near.outer(near.height + near.parapet), far.outer(far.height + far.parapet), far.parapetInside(far.height + far.parapet));
       }
-      // A dashed line between the two lanes once the ramp is wide enough for two.
-      if (near.width > 0.75 && sample % 4 < 2) {
-        const lineStart = rampPoint(ramp, startDistance);
-        const lineEnd = rampPoint(ramp, endDistance);
-        const halfLine = 0.018;
-        const acrossX = ramp.axis === 'x' ? 0 : halfLine;
-        const acrossZ = ramp.axis === 'x' ? halfLine : 0;
-        const shiftX = ramp.axis === 'x' ? 0 : -ramp.side * 0.03;
-        const shiftZ = ramp.axis === 'x' ? -ramp.side * 0.03 : 0;
-        const startPoint: Point3 = [lineStart.x - originX + shiftX, Math.max(lineStart.y, 0.014) + 0.006, lineStart.z - originZ + shiftZ];
-        const endPoint: Point3 = [lineEnd.x - originX + shiftX, Math.max(lineEnd.y, 0.014) + 0.006, lineEnd.z - originZ + shiftZ];
-        paint.quad(
-          [startPoint[0] - acrossX, startPoint[1], startPoint[2] - acrossZ], [startPoint[0] + acrossX, startPoint[1], startPoint[2] + acrossZ],
-          [endPoint[0] + acrossX, endPoint[1], endPoint[2] + acrossZ], [endPoint[0] - acrossX, endPoint[1], endPoint[2] - acrossZ],
-        );
-      }
+    }
+    // The dashed line between an exit's two lanes, by the shared rule.
+    const acrossX = ramp.axis === 'x' ? 0 : RAMP_DIVIDER.halfWidth;
+    const acrossZ = ramp.axis === 'x' ? RAMP_DIVIDER.halfWidth : 0;
+    const insetX = ramp.axis === 'x' ? 0 : -ramp.side * RAMP_DIVIDER.insetTowardsFreeway;
+    const insetZ = ramp.axis === 'x' ? -ramp.side * RAMP_DIVIDER.insetTowardsFreeway : 0;
+    const dividerPoint = (distance: number): Point3 => {
+      const centre = rampPoint(ramp, distance);
+      return [centre.x - originX + insetX, Math.max(centre.y, 0.014) + 0.006, centre.z - originZ + insetZ];
+    };
+    for (const [dashStart, dashEnd] of rampDividerDashes(ramp.step, ramp.step + 1, rampKindOf(ramp))) {
+      const startPoint = dividerPoint(dashStart);
+      const endPoint = dividerPoint(dashEnd);
+      paint.quad(
+        [startPoint[0] - acrossX, startPoint[1], startPoint[2] - acrossZ], [startPoint[0] + acrossX, startPoint[1], startPoint[2] + acrossZ],
+        [endPoint[0] + acrossX, endPoint[1], endPoint[2] + acrossZ], [endPoint[0] - acrossX, endPoint[1], endPoint[2] - acrossZ],
+      );
     }
     top.addTo(parts.group, this.palette.asphalt);
     walls.addTo(parts.group, this.palette.wall);
@@ -225,7 +226,6 @@ export class ElevatedDecorator {
     else parts.box(paint, crosswalkWidth, 0.004, 0.04, stopX, stopZ, 0.02);
 
     const rampLens = alongX ? this.materials.signalAlongX : this.materials.signalAlongZ;
-    const streetLens = alongX ? this.materials.signalAlongZ : this.materials.signalAlongX;
     const footWidth = rampWidth(RAMP_BLOCKS, rampKindOf(ramp));
     const outward = ramp.side;
     const [poleX, poleZ] = pointAt(RAMP_BLOCKS - 0.25, outward * (footWidth / 2 + 0.1));
@@ -236,7 +236,8 @@ export class ElevatedDecorator {
     };
 
     parts.box(this.materials.pole, 0.045, SIGNAL_ARM_HEIGHT, 0.045, poleX, poleZ);
-    // The arm reaches inward across the ramp, with a head over each lane …
+    // The arm reaches inward across the ramp, with a head over each lane. (The street's own
+    // signals stand in its median: see RoadDecorator.)
     const armLength = footWidth / 2 + 0.1 + footWidth / 4 + 0.08;
     const armCentre = outward * (footWidth / 2 + 0.1) - outward * armLength / 2;
     const [armX, armZ] = pointAt(RAMP_BLOCKS - 0.25, armCentre);
@@ -246,7 +247,5 @@ export class ElevatedDecorator {
       const [headX, headZ] = pointAt(RAMP_BLOCKS - 0.25, laneOffset);
       addHead(headX, SIGNAL_ARM_HEIGHT - 0.02, headZ, rampLens, alongX, -ramp.direction);
     }
-    // … and one on the pole for the street's own traffic.
-    addHead(poleX, 0.62, poleZ, streetLens, !alongX, outward);
   }
 }

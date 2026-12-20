@@ -14,7 +14,7 @@ import {
   type RouteFrame,
 } from '../model/freeway-network';
 import { indexAtPoint } from '../model/grid';
-import { DECK_HEIGHT, rampHeight, rampWidth } from '../model/ramp-geometry';
+import { DECK_HEIGHT, RAMP_DIVIDER, rampDividerDashes, rampHeight, rampWidth } from '../model/ramp-geometry';
 import { createFreewayPalette, type FreewayPalette } from './elevated-decorator';
 import { disposeOwnGeometry, LampPoolMaker, markOwnsGeometry, SurfaceBuilder, type Point3 } from './geometry-helpers';
 import type { MaterialLibrary, SharedGeometries } from './world-scene';
@@ -219,14 +219,24 @@ export class FreewayRenderer {
         surfaces.parapets.quad(parapetInside(near, nearDistance, nearHeight), parapetInside(near, nearDistance, nearHeight + nearParapet), parapetInside(far, farDistance, farHeight + farParapet), parapetInside(far, farDistance, farHeight));
         surfaces.parapets.quad(parapetInside(near, nearDistance, nearHeight + nearParapet), edgePoint(near, nearDistance, 1, nearHeight + nearParapet), edgePoint(far, farDistance, 1, farHeight + farParapet), parapetInside(far, farDistance, farHeight + farParapet));
       }
-      // A dashed line between the two lanes once the ramp is wide enough for two.
-      if (rampWidth(nearDistance, exit.kind) > 0.75 && Math.abs(sampleNumber - exit.farSample) % 4 < 2) {
-        const nearCentre = exitRampOffset(exit, nearDistance);
-        const farCentre = exitRampOffset(exit, farDistance);
-        surfaces.paint.quad(at(near, nearCentre - 0.015, nearHeight + 0.006), at(near, nearCentre + 0.015, nearHeight + 0.006), at(far, farCentre + 0.015, farHeight + 0.006), at(far, farCentre - 0.015, farHeight + 0.006));
-      }
     }
+    this.buildExitDivider(route, exit, step, surfaces);
     this.buildExitFoot(group, route, exit, step);
+  }
+
+  /** The dashed line between an exit's two lanes, by the same rule as the starting freeway's ramps. */
+  private buildExitDivider(route: FreewayRoute, exit: FreewayExit, step: number, surfaces: RouteSurfaces): void {
+    // Distance d along the ramp sits at sample farSample + step × 2d; the ramp ends at its foot.
+    const footDistance = Math.abs(exit.footPosition - exit.farSample) / 2;
+    const pointAt = (distance: number, across: number) => {
+      const frame = route.frameAt(exit.farSample + step * 2 * distance);
+      const height = Math.max(rampHeight(distance), 0.014) + 0.006;
+      return at(frame, exitRampOffset(exit, distance) - exit.side * RAMP_DIVIDER.insetTowardsFreeway + across, height);
+    };
+    const halfWidth = RAMP_DIVIDER.halfWidth;
+    for (const [dashStart, dashEnd] of rampDividerDashes(0, footDistance, exit.kind)) {
+      surfaces.paint.quad(pointAt(dashStart, -halfWidth), pointAt(dashStart, halfWidth), pointAt(dashEnd, halfWidth), pointAt(dashEnd, -halfWidth));
+    }
   }
 
   /** Crosswalk at the foot; off-ramps also get a stop line and a signal. */
@@ -255,7 +265,6 @@ export class FreewayRenderer {
 
     flatMark(0.04, footWidth - 0.06, footX - travelX * 0.2, footZ - travelZ * 0.2, 0.026);
     const rampLens = exit.signalAxis === 'x' ? this.materials.signalAlongX : this.materials.signalAlongZ;
-    const streetLens = exit.signalAxis === 'x' ? this.materials.signalAlongZ : this.materials.signalAlongX;
     const poleX = footX - travelX * 0.3 + outwardX * (footWidth / 2 + 0.12);
     const poleZ = footZ - travelZ * 0.3 + outwardZ * (footWidth / 2 + 0.12);
 
@@ -287,7 +296,6 @@ export class FreewayRenderer {
     for (const laneOffset of [-footWidth / 4, footWidth / 4]) {
       addHead(footX - travelX * 0.3 + outwardX * laneOffset, SIGNAL_ARM_HEIGHT - 0.13, footZ - travelZ * 0.3 + outwardZ * laneOffset, rampLens, -travelX, -travelZ);
     }
-    addHead(poleX, 0.62, poleZ, streetLens, outwardX, outwardZ);
   }
 
   /** Amber bands on the ground for each plan's unbuilt stretch, with a dashed centre line. */
