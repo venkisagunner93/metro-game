@@ -9,7 +9,7 @@ import type { LotPlanner } from './lot-planner';
 import { RAMP_BLOCKS, rampCentreFromDeckEdge, rampHeight, rampWidth, type RampKind } from './ramp-geometry';
 
 export type { RampKind } from './ramp-geometry';
-import { Tile } from './tile';
+import { TileRecord } from './tile';
 import type { Treasury } from './treasury';
 
 /** Half the deck's width, in blocks. */
@@ -333,7 +333,7 @@ export class FreewayNetwork {
       return;
     }
     if (tile.lot) this.lotPlanner.removeLot(tile.lot);
-    const raised = new Tile('elevated', tile.seed);
+    const raised = new TileRecord('elevated', tile.seed);
     raised.freewayRouteId = route.id;
     this.map.setTile(index, raised);
     route.claimedTiles.add(index);
@@ -347,7 +347,7 @@ export class FreewayNetwork {
       const tile = this.map.tile(index);
       if (tile.freewayRouteId !== route.id) continue;
       if (tile.kind === 'elevated' && !tile.elevated) {
-        this.map.setTile(index, new Tile('grass', tile.seed));
+        this.map.setTile(index, new TileRecord('grass', tile.seed));
       } else {
         tile.freewayRouteId = null;
         this.map.markChanged(index);
@@ -444,7 +444,7 @@ export class FreewayNetwork {
         const tile = this.map.tile(index);
         if (tile.elevated || tile.freewayRouteId === route.id || tile.isRoad) continue;
         if (tile.lot) this.lotPlanner.removeLot(tile.lot);
-        const raised = new Tile('elevated', tile.seed);
+        const raised = new TileRecord('elevated', tile.seed);
         raised.freewayRouteId = route.id;
         this.map.setTile(index, raised);
         route.claimedTiles.add(index);

@@ -109,8 +109,8 @@ describe('FreewayNetwork', () => {
     expect(widthsByKind).toEqual(new Set(['off 1.000', 'on 0.500']));
   });
 
-  it('keeps the map size fixed', () => {
-    expect(() => new CityMap([])).toThrow();
+  it('refuses blocks off the map', () => {
+    expect(() => CityMap.empty().tile(-1)).toThrow();
   });
 });
 

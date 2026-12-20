@@ -152,11 +152,12 @@ export class FreewayPlannerPanel {
   }
 
   private largeRoadMap(): LargeRoadKind[] {
-    const kinds: LargeRoadKind[] = [];
-    this.model.map.forEachTile((tile) => {
+    // Untouched land has no roads, so start from 'none' and fill in built blocks.
+    const kinds = new Array<LargeRoadKind>(GRID_SIZE * GRID_SIZE).fill('none');
+    this.model.map.forEachTile((tile, index) => {
       const alongX = tile.isRoad && tile.hasLargeRoadAlong('x');
       const alongZ = tile.isRoad && tile.hasLargeRoadAlong('z');
-      kinds.push(alongX && alongZ ? 'junction' : alongX ? 'alongX' : alongZ ? 'alongZ' : 'none');
+      kinds[index] = alongX && alongZ ? 'junction' : alongX ? 'alongX' : alongZ ? 'alongZ' : 'none';
     });
     return kinds;
   }
@@ -167,6 +168,9 @@ export class FreewayPlannerPanel {
     canvas.width = canvas.height = GRID_SIZE;
     const context = canvas.getContext('2d');
     if (!context) return '';
+    // Untouched land is grass; then paint every built block.
+    context.fillStyle = MINI_MAP_COLORS.grass ?? '#6E8C5F';
+    context.fillRect(0, 0, GRID_SIZE, GRID_SIZE);
     this.model.map.forEachTile((tile, index) => {
       let color = MINI_MAP_COLORS[tile.kind] ?? '#b7b0d8';
       if (tile.elevated) color = '#d9d3c4';

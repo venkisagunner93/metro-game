@@ -8,7 +8,8 @@ import { indexAt, isInsideGrid, type Axis } from './grid';
 import type { LotPlanner } from './lot-planner';
 import { shuffled, type RandomSource } from './random';
 import { laneOffsets, ROAD_TIERS, type RoadTier } from './road-tiers';
-import { Tile, isZone, type ServiceKind, type TileKind } from './tile';
+import { TileRecord, isZone, type ServiceKind, type TileKind } from './tile';
+import { defaultSeed } from './world/tile-encoding';
 
 /** Streets run every STREET_SPACING blocks, offset by STREET_OFFSET. */
 const STREET_SPACING = 6;
@@ -37,7 +38,8 @@ export class CityGenerator {
   generate(): void {
     this.exitPlanner.reset();
     this.namer.reset();
-    this.map.replaceAll(this.zonedLand());
+    this.map.reset();
+    this.layZonedLand();
 
     for (const [kind, column, row, width, height] of STARTING_SERVICES) this.placeService(kind, column, row, width, height);
     this.placeCentralPark();
@@ -56,22 +58,21 @@ export class CityGenerator {
   /**
    * The base layer: a street grid, a strip of park, homes in the west, shops in the middle,
    * industry in the south-east. Each zoned block gets a starting level that rises towards the centre.
+   * Only the city's own blocks are written: the rest of the map stays untouched grass.
    */
-  private zonedLand(): Tile[] {
-    const tiles: Tile[] = [];
-    for (let row = 0; row < GRID_SIZE; row++) {
-      for (let column = 0; column < GRID_SIZE; column++) {
-        const hash = (column * 73 + row * 151 + column * row * 7) % 100;
-        const seed = ((hash * 9301 + 49297) % 233280) / 233280;
-        const cityColumn = column - CITY_ORIGIN;
-        const cityRow = row - CITY_ORIGIN;
+  private layZonedLand(): void {
+    for (let cityRow = 0; cityRow < CITY_SIZE; cityRow++) {
+      for (let cityColumn = 0; cityColumn < CITY_SIZE; cityColumn++) {
+        const column = CITY_ORIGIN + cityColumn;
+        const row = CITY_ORIGIN + cityRow;
         const kind = CityGenerator.startingKind(cityColumn, cityRow);
-        const tile = new Tile(kind, seed);
+        if (kind === 'grass') continue;
+        const hash = (column * 73 + row * 151 + column * row * 7) % 100;
+        const tile = new TileRecord(kind, defaultSeed(column, row));
         if (isZone(kind)) tile.level = CityGenerator.startingLevel(hash, cityColumn, cityRow);
-        tiles.push(tile);
+        this.map.setTile(indexAt(column, row), tile);
       }
     }
-    return tiles;
   }
 
   static startingKind(cityColumn: number, cityRow: number): TileKind {
@@ -97,7 +98,7 @@ export class CityGenerator {
     const row = CITY_ORIGIN + cityRow;
     for (let alongRow = row; alongRow < row + height; alongRow++) {
       for (let alongColumn = column; alongColumn < column + width; alongColumn++) {
-        const tile = new Tile(kind, 0.5, 1);
+        const tile = new TileRecord(kind, 0.5, 1);
         tile.serviceRole = alongColumn === column && alongRow === row ? 'anchor' : 'part';
         this.map.setTile(indexAt(alongColumn, alongRow), tile);
       }
@@ -106,7 +107,7 @@ export class CityGenerator {
 
   private placeCentralPark(): void {
     for (let row = CITY_ORIGIN + 9; row < CITY_ORIGIN + 11; row++) {
-      for (let column = CITY_ORIGIN + 9; column < CITY_ORIGIN + 11; column++) this.map.setTile(indexAt(column, row), new Tile('park', 0.3, 1));
+      for (let column = CITY_ORIGIN + 9; column < CITY_ORIGIN + 11; column++) this.map.setTile(indexAt(column, row), new TileRecord('park', 0.3, 1));
     }
   }
 
@@ -116,8 +117,8 @@ export class CityGenerator {
       if (!tile.isRoad) return;
       const cityColumn = (index % GRID_SIZE) - CITY_ORIGIN;
       const cityRow = Math.floor(index / GRID_SIZE) - CITY_ORIGIN;
-      if (cityRow % STREET_SPACING === STREET_OFFSET) tile.roadAxes.x = { tier: 'small', lane: 0, width: 1 };
-      if (cityColumn % STREET_SPACING === STREET_OFFSET) tile.roadAxes.z = { tier: 'small', lane: 0, width: 1 };
+      if (cityRow % STREET_SPACING === STREET_OFFSET) tile.setRoadAxis('x', { tier: 'small', lane: 0, width: 1 });
+      if (cityColumn % STREET_SPACING === STREET_OFFSET) tile.setRoadAxis('z', { tier: 'small', lane: 0, width: 1 });
     });
   }
 
@@ -131,11 +132,8 @@ export class CityGenerator {
         if (!isInsideGrid(column, row)) continue;
         const index = indexAt(column, row);
         let tile = this.map.tile(index);
-        if (!tile.isRoad) {
-          tile = new Tile('road', tile.seed);
-          this.map.setTile(index, tile);
-        }
-        tile.roadAxes[axis] = { tier, lane, width };
+        if (!tile.isRoad) tile = this.map.setTile(index, new TileRecord('road', tile.seed));
+        tile.setRoadAxis(axis, { tier, lane, width });
       }
     });
   }
@@ -146,10 +144,7 @@ export class CityGenerator {
       for (let column = 0; column < GRID_SIZE; column++) {
         const index = indexAt(column, centreRow + offset);
         let tile = this.map.tile(index);
-        if (!tile.isRoad) {
-          tile = new Tile('elevated', tile.seed);
-          this.map.setTile(index, tile);
-        }
+        if (!tile.isRoad) tile = this.map.setTile(index, new TileRecord('elevated', tile.seed));
         tile.elevated = { type: 'deck', axis: 'x', lane, droppedForExit: null, dropOpen: false };
       }
     });
@@ -157,7 +152,7 @@ export class CityGenerator {
 
   private giveEveryRoadAnAxis(): void {
     this.map.forEachTile((tile) => {
-      if (tile.isRoad && !tile.roadAxes.x && !tile.roadAxes.z) tile.roadAxes.x = { tier: 'small', lane: 0, width: 1 };
+      if (tile.isRoad && !tile.roadAxes.x && !tile.roadAxes.z) tile.setRoadAxis('x', { tier: 'small', lane: 0, width: 1 });
     });
   }
 

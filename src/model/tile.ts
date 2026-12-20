@@ -79,27 +79,39 @@ export type ElevatedStructure = FreewayDeck | RampSegment;
 /** Services drawn across several blocks: the anchor draws the building, the parts stay bare. */
 export type ServiceRole = 'single' | 'anchor' | 'part';
 
-export class Tile {
+/**
+ * One block of the map, as everything outside the map's storage sees it.
+ *
+ * Two kinds of object implement it:
+ * - a live view returned by CityMap.tile(), whose fields read and write the map's chunk arrays;
+ * - a TileRecord, a plain value used to build a block before CityMap.setTile() writes it.
+ */
+export abstract class Tile {
+  abstract readonly kind: TileKind;
+  /** Stable 0–1 value for this block's visual variety. */
+  abstract readonly seed: number;
   /** Development level 0 … 3 for zones; 1 for anything built. */
-  level: number;
-  serviceRole: ServiceRole = 'single';
-  roadAxes: RoadAxes = {};
-  lot: Lot | null = null;
-  elevated: ElevatedStructure | null = null;
+  abstract level: number;
+  abstract serviceRole: ServiceRole;
+  /** The roads through this block. Assign a whole new object to change them (or use setRoadAxis). */
+  abstract roadAxes: RoadAxes;
+  abstract lot: Lot | null;
+  abstract elevated: ElevatedStructure | null;
   /** The planned freeway that claimed this block, if any. */
-  freewayRouteId: number | null = null;
+  abstract freewayRouteId: number | null;
   /** Derived by the road network: traffic lights stand here. */
-  hasSignals = false;
+  abstract hasSignals: boolean;
   /** Derived by the road network: a boulevard's median opens here for turning traffic. */
-  medianGap = false;
+  abstract medianGap: boolean;
 
-  constructor(
-    public readonly kind: TileKind,
-    /** Stable 0–1 value for this block's visual variety. */
-    public readonly seed: number,
-    level?: number,
-  ) {
-    this.level = level ?? (isZone(kind) || kind === 'grass' ? 0 : 1);
+  /** Set or clear the road along one axis. */
+  setRoadAxis(axis: Axis, road: RoadLane | undefined): void {
+    const { x, z } = this.roadAxes;
+    const updated = { x: axis === 'x' ? road : x, z: axis === 'z' ? road : z };
+    const roads: RoadAxes = {};
+    if (updated.x) roads.x = updated.x;
+    if (updated.z) roads.z = updated.z;
+    this.roadAxes = roads;
   }
 
   get isRoad(): boolean {
@@ -107,7 +119,8 @@ export class Tile {
   }
 
   get isJunction(): boolean {
-    return this.isRoad && this.roadAxes.x !== undefined && this.roadAxes.z !== undefined;
+    const { x, z } = this.roadAxes;
+    return this.isRoad && x !== undefined && z !== undefined;
   }
 
   /** The biggest road through this block. */
@@ -123,11 +136,13 @@ export class Tile {
   }
 
   get deck(): FreewayDeck | null {
-    return this.elevated?.type === 'deck' ? this.elevated : null;
+    const elevated = this.elevated;
+    return elevated?.type === 'deck' ? elevated : null;
   }
 
   get ramp(): RampPlacement | null {
-    return this.elevated?.type === 'ramp' ? this.elevated.ramp : null;
+    const elevated = this.elevated;
+    return elevated?.type === 'ramp' ? elevated.ramp : null;
   }
 
   /** Whether a large road runs through along this axis. */
@@ -135,12 +150,33 @@ export class Tile {
     return this.roadAxes[axis]?.tier === 'large';
   }
 
-  /** A copy of this block's road and structure data on a new tile of another kind. */
-  convertTo(kind: TileKind, seed: number = this.seed): Tile {
-    const tile = new Tile(kind, seed);
+  /** A new block of another kind that keeps this one's freeway structure and claim (and its roads, if a road). */
+  convertTo(kind: TileKind, seed: number = this.seed): TileRecord {
+    const tile = new TileRecord(kind, seed);
     tile.elevated = this.elevated;
     tile.freewayRouteId = this.freewayRouteId;
     if (kind === 'road') tile.roadAxes = { ...this.roadAxes };
     return tile;
+  }
+}
+
+/** A block as a plain value: build one, then write it with CityMap.setTile(). */
+export class TileRecord extends Tile {
+  level: number;
+  serviceRole: ServiceRole = 'single';
+  roadAxes: RoadAxes = {};
+  lot: Lot | null = null;
+  elevated: ElevatedStructure | null = null;
+  freewayRouteId: number | null = null;
+  hasSignals = false;
+  medianGap = false;
+
+  constructor(
+    readonly kind: TileKind,
+    readonly seed: number,
+    level?: number,
+  ) {
+    super();
+    this.level = level ?? (isZone(kind) || kind === 'grass' ? 0 : 1);
   }
 }

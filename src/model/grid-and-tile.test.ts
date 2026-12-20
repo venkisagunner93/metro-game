@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GRID_SIZE } from '../config';
 import { columnOf, indexAt, indexAtPoint, indexIfInside, rowOf, worldX, worldZ } from './grid';
 import { laneOffsets } from './road-tiers';
-import { Tile } from './tile';
+import { TileRecord } from './tile';
 
 describe('grid coordinates', () => {
   it('converts between index and column/row', () => {
@@ -34,12 +34,12 @@ describe('road lanes', () => {
 
 describe('Tile', () => {
   it('starts zones empty and built things at level 1', () => {
-    expect(new Tile('R', 0.5).level).toBe(0);
-    expect(new Tile('park', 0.5).level).toBe(1);
+    expect(new TileRecord('R', 0.5).level).toBe(0);
+    expect(new TileRecord('park', 0.5).level).toBe(1);
   });
 
   it('knows its biggest road, and when it is a junction', () => {
-    const road = new Tile('road', 0.5);
+    const road = new TileRecord('road', 0.5);
     road.roadAxes = { x: { tier: 'small', lane: 0, width: 1 }, z: { tier: 'large', lane: 1, width: 3 } };
     expect(road.isJunction).toBe(true);
     expect(road.mainRoadTier).toBe('large');
@@ -48,7 +48,7 @@ describe('Tile', () => {
   });
 
   it('keeps the freeway above when converted', () => {
-    const ground = new Tile('elevated', 0.3);
+    const ground = new TileRecord('elevated', 0.3);
     ground.elevated = { type: 'deck', axis: 'x', lane: 0, droppedForExit: null, dropOpen: false };
     ground.freewayRouteId = 4;
     const road = ground.convertTo('road');

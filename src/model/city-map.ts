@@ -1,9 +1,27 @@
-/* The map: every block, plus a record of what changed since the renderer last looked. */
+/* The map: every block, plus a record of what changed since the renderer last looked.
+
+   Blocks are stored in chunks of typed arrays (see world/chunked-tile-store.ts); only land that
+   differs from untouched grass takes memory. Lots and freeway structures live in their own stores,
+   because they span blocks and chunks. Callers see blocks as Tile objects: map.tile(index) returns
+   a live view whose fields read and write the stores. */
 
 import { GRID_SIZE } from '../config';
 import { TILE_COUNT, columnOf, indexIfInside, isInsideGrid, rowOf } from './grid';
 import type { Lot } from './lot';
-import { Tile } from './tile';
+import { Tile, type ElevatedStructure, type RoadAxes, type ServiceRole, type TileKind } from './tile';
+import { ChunkedTileStore } from './world/chunked-tile-store';
+import { LotStore } from './world/lot-store';
+import {
+  MEDIAN_GAP_BIT,
+  SEED_SCALE,
+  SIGNALS_BIT,
+  decodeKind,
+  decodeRoadLane,
+  encodeKind,
+  encodeRoadLane,
+  readServiceRole,
+  writeServiceRole,
+} from './world/tile-encoding';
 
 /** Where a planned freeway's ramp meets the street, in world units. */
 export interface FreewayFoot {
@@ -29,9 +47,120 @@ export interface MapChanges {
   removedLots: ReadonlySet<Lot>;
 }
 
+/** The map's storage, as a TileView needs it. */
+interface MapStorage {
+  blocks: ChunkedTileStore;
+  lots: LotStore;
+  structures: Map<number, ElevatedStructure>;
+}
+
+/** A block of the map, read and written in place. */
+class TileView extends Tile {
+  constructor(
+    private readonly storage: MapStorage,
+    readonly index: number,
+  ) {
+    super();
+  }
+
+  private read(field: Parameters<ChunkedTileStore['read']>[0]): number {
+    return this.storage.blocks.read(field, this.index);
+  }
+
+  private write(field: Parameters<ChunkedTileStore['write']>[0], value: number): void {
+    this.storage.blocks.write(field, this.index, value);
+  }
+
+  get kind(): TileKind {
+    return decodeKind(this.read('kind'));
+  }
+
+  get seed(): number {
+    return this.read('seed') / SEED_SCALE;
+  }
+
+  get level(): number {
+    return this.read('level');
+  }
+
+  set level(level: number) {
+    this.write('level', level);
+  }
+
+  get serviceRole(): ServiceRole {
+    return readServiceRole(this.read('flags'));
+  }
+
+  set serviceRole(role: ServiceRole) {
+    this.write('flags', writeServiceRole(this.read('flags'), role));
+  }
+
+  get roadAxes(): RoadAxes {
+    const roads: RoadAxes = {};
+    const alongX = decodeRoadLane(this.read('roadX'));
+    const alongZ = decodeRoadLane(this.read('roadZ'));
+    if (alongX) roads.x = alongX;
+    if (alongZ) roads.z = alongZ;
+    return roads;
+  }
+
+  set roadAxes(roads: RoadAxes) {
+    this.write('roadX', encodeRoadLane(roads.x));
+    this.write('roadZ', encodeRoadLane(roads.z));
+  }
+
+  get lot(): Lot | null {
+    return this.storage.lots.get(this.read('lotId'));
+  }
+
+  set lot(lot: Lot | null) {
+    this.write('lotId', lot ? this.storage.lots.add(lot) : 0);
+  }
+
+  get elevated(): ElevatedStructure | null {
+    return this.storage.structures.get(this.index) ?? null;
+  }
+
+  set elevated(structure: ElevatedStructure | null) {
+    if (structure) this.storage.structures.set(this.index, structure);
+    else this.storage.structures.delete(this.index);
+  }
+
+  get freewayRouteId(): number | null {
+    const routeId = this.read('routeId');
+    return routeId === 0 ? null : routeId;
+  }
+
+  set freewayRouteId(routeId: number | null) {
+    this.write('routeId', routeId ?? 0);
+  }
+
+  get hasSignals(): boolean {
+    return (this.read('flags') & SIGNALS_BIT) !== 0;
+  }
+
+  set hasSignals(on: boolean) {
+    const flags = this.read('flags');
+    this.write('flags', on ? flags | SIGNALS_BIT : flags & ~SIGNALS_BIT);
+  }
+
+  get medianGap(): boolean {
+    return (this.read('flags') & MEDIAN_GAP_BIT) !== 0;
+  }
+
+  set medianGap(on: boolean) {
+    const flags = this.read('flags');
+    this.write('flags', on ? flags | MEDIAN_GAP_BIT : flags & ~MEDIAN_GAP_BIT);
+  }
+}
+
 export class CityMap {
   readonly size = GRID_SIZE;
-  private tiles: Tile[];
+  private readonly storage: MapStorage = {
+    blocks: new ChunkedTileStore(GRID_SIZE),
+    lots: new LotStore(),
+    structures: new Map(),
+  };
   private changedTiles = new Set<number>();
   private changedLots = new Set<Lot>();
   private removedLots = new Set<Lot>();
@@ -39,24 +168,31 @@ export class CityMap {
   /** Ramp feet of planned freeways; the road network shapes curbs and signals around them. */
   freewayFeet: FreewayFoot[] = [];
 
-  constructor(tiles: Tile[]) {
-    CityMap.assertFullGrid(tiles);
-    this.tiles = tiles;
-  }
-
   /** A map of open grass. */
   static empty(): CityMap {
-    return new CityMap(Array.from({ length: TILE_COUNT }, () => new Tile('grass', 0.5)));
+    return new CityMap();
   }
 
-  private static assertFullGrid(tiles: readonly Tile[]): void {
-    if (tiles.length !== TILE_COUNT) throw new Error(`A map needs ${String(TILE_COUNT)} blocks, got ${String(tiles.length)}`);
+  /** Every lot on the map. */
+  get lots(): LotStore {
+    return this.storage.lots;
   }
 
-  /** Replace every block, e.g. for a new city. */
-  replaceAll(tiles: Tile[]): void {
-    CityMap.assertFullGrid(tiles);
-    this.tiles = tiles;
+  /** Chunks holding anything but grass; the rest of the map takes no memory. */
+  get chunkCount(): number {
+    return this.storage.blocks.chunkCount;
+  }
+
+  /** Bytes held by block storage (lots and freeway structures not included). */
+  get blockBytes(): number {
+    return this.storage.blocks.bytes;
+  }
+
+  /** Back to open grass, e.g. for a new city. */
+  reset(): void {
+    this.storage.blocks.clear();
+    this.storage.lots.clear();
+    this.storage.structures.clear();
     this.freewayFeet = [];
     this.fullRebuild = true;
     this.changedTiles.clear();
@@ -64,10 +200,10 @@ export class CityMap {
     this.removedLots.clear();
   }
 
+  /** The block at `index`, as a live view: writing its fields changes the map. */
   tile(index: number): Tile {
-    const tile = this.tiles[index];
-    if (!tile) throw new RangeError(`No block at index ${String(index)}`);
-    return tile;
+    if (!Number.isInteger(index) || index < 0 || index >= TILE_COUNT) throw new RangeError(`No block at index ${String(index)}`);
+    return new TileView(this.storage, index);
   }
 
   /** The block at (column, row), or null off the map. */
@@ -76,20 +212,34 @@ export class CityMap {
     return index < 0 ? null : this.tile(index);
   }
 
-  setTile(index: number, tile: Tile): void {
-    this.tile(index); // range check
-    this.tiles[index] = tile;
+  /** Replace a block with `tile`'s contents; returns the live view of the new block. */
+  setTile(index: number, tile: Tile): Tile {
+    const view = this.tile(index);
+    const { blocks } = this.storage;
+    blocks.write('kind', index, encodeKind(tile.kind));
+    blocks.write('seed', index, Math.round(tile.seed * SEED_SCALE));
+    blocks.write('level', index, tile.level);
+    blocks.write('flags', index, 0);
+    view.serviceRole = tile.serviceRole;
+    view.hasSignals = tile.hasSignals;
+    view.medianGap = tile.medianGap;
+    view.roadAxes = tile.roadAxes;
+    view.lot = tile.lot;
+    view.elevated = tile.elevated;
+    view.freewayRouteId = tile.freewayRouteId;
     this.changedTiles.add(index);
+    return view;
   }
 
+  /** Visit every block of built land (any chunk that exists), in index order. Untouched grass is skipped. */
   forEachTile(visit: (tile: Tile, index: number) => void): void {
-    this.tiles.forEach(visit);
+    for (const index of this.storage.blocks.allocatedIndices()) visit(this.tile(index), index);
   }
 
-  /** Indices of every block matching a test. */
+  /** Indices of built blocks matching a test, ascending. */
   findIndices(test: (tile: Tile, index: number) => boolean): number[] {
     const found: number[] = [];
-    this.tiles.forEach((tile, index) => { if (test(tile, index)) found.push(index); });
+    this.forEachTile((tile, index) => { if (test(tile, index)) found.push(index); });
     return found;
   }
 
@@ -126,7 +276,9 @@ export class CityMap {
     this.changedLots.add(lot);
   }
 
+  /** A lot is gone: drop it from the store and tell the renderer. */
   markLotRemoved(lot: Lot): void {
+    this.storage.lots.remove(lot);
     this.changedLots.delete(lot);
     this.removedLots.add(lot);
   }

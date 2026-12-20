@@ -5,7 +5,7 @@ import { GRID_SIZE } from '../config';
 import type { CityMap } from './city-map';
 import { columnOf, indexAt, rowOf, type Axis } from './grid';
 import { RAMP_BLOCKS } from './ramp-geometry';
-import { Tile, isZone, type FreewayDeck } from './tile';
+import { TileRecord, isZone, type FreewayDeck, type Tile } from './tile';
 
 /** What placing a ramp does to each block it covers. */
 export type RampCellStatus = 'new' | 'same' | 'blocked';
@@ -200,7 +200,7 @@ export class ExitPlanner {
     for (const cell of plan.cells) {
       if (cell.step >= RAMP_BLOCKS || cell.status === 'same') continue;
       const previous = this.map.tile(cell.index);
-      const rampTile = new Tile('elevated', previous.seed);
+      const rampTile = new TileRecord('elevated', previous.seed);
       rampTile.elevated = {
         type: 'ramp',
         axis: plan.axis,
@@ -221,7 +221,7 @@ export class ExitPlanner {
       }
     });
     for (const index of this.map.findIndices((tile) => tile.ramp?.exitId === exitId)) {
-      this.map.setTile(index, new Tile('grass', this.map.tile(index).seed));
+      this.map.setTile(index, new TileRecord('grass', this.map.tile(index).seed));
       this.map.markChangedAround(index);
     }
   }

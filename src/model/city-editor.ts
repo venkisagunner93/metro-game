@@ -8,7 +8,7 @@ import { columnOf, indexAt, isInsideGrid, rowOf, type Axis } from './grid';
 import type { LotPlanner } from './lot-planner';
 import type { RandomSource } from './random';
 import { laneOffsets, ROAD_TIERS, type RoadTier } from './road-tiers';
-import { Tile, isZone, type RoadAxes, type ServiceKind, type TileKind, type ZoneKind } from './tile';
+import { TileRecord, isZone, type RoadAxes, type ServiceKind, type TileKind, type ZoneKind } from './tile';
 import { NOT_ENOUGH_MONEY, type Treasury } from './treasury';
 
 export type PaintTool = 'zone' | 'park' | 'service' | 'bulldoze';
@@ -98,7 +98,7 @@ export class CityEditor {
     if (!this.treasury.spend(cost)) return NOT_ENOUGH_MONEY;
     const previous = this.map.tile(index);
     if (previous.lot) this.lotPlanner.removeLot(previous.lot);
-    const replacement = new Tile(kind, this.random.next());
+    const replacement = new TileRecord(kind, this.random.next());
     if (options.keepStructures) {
       replacement.elevated = previous.elevated;
       replacement.freewayRouteId = previous.freewayRouteId;
@@ -191,8 +191,8 @@ export class CityEditor {
       if (cell.status === 'same') continue;
       let tile = this.map.tile(cell.index);
       if (!tile.isRoad) {
-        tile = tile.convertTo('road', this.random.next());
-        this.map.setTile(cell.index, tile);
+        // Keep the live block setTile returns: changes to a detached record wouldn't reach the map.
+        tile = this.map.setTile(cell.index, tile.convertTo('road', this.random.next()));
       }
       tile.roadAxes = { ...tile.roadAxes, ...cell.axes };
       this.map.markChangedAround(cell.index);

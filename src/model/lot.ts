@@ -20,6 +20,8 @@ export interface BuildingProperties {
 }
 
 export class Lot {
+  /** Given by the map's lot store when the lot is placed; 0 until then. */
+  id = 0;
   readonly tiles: readonly number[];
   frontage: Frontage = 'S';
   properties: BuildingProperties | null = null;

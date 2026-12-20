@@ -1,0 +1,111 @@
+/* Blocks stored in 32 × 32 chunks of typed arrays. A chunk exists only once something in it differs
+   from untouched grass; everywhere else reads as grass with its default look seed. */
+
+import { defaultSeed, SEED_SCALE } from './tile-encoding';
+
+export const CHUNK_SIZE = 32;
+const BLOCKS_PER_CHUNK = CHUNK_SIZE * CHUNK_SIZE;
+
+/** Per-block fields, one typed array each. */
+export type TileField = 'kind' | 'level' | 'seed' | 'roadX' | 'roadZ' | 'flags' | 'lotId' | 'routeId';
+
+export class TileChunk {
+  readonly kind = new Uint8Array(BLOCKS_PER_CHUNK);
+  readonly level = new Uint8Array(BLOCKS_PER_CHUNK);
+  readonly seed = new Uint16Array(BLOCKS_PER_CHUNK);
+  readonly roadX = new Uint8Array(BLOCKS_PER_CHUNK);
+  readonly roadZ = new Uint8Array(BLOCKS_PER_CHUNK);
+  readonly flags = new Uint8Array(BLOCKS_PER_CHUNK);
+  readonly lotId = new Uint32Array(BLOCKS_PER_CHUNK);
+  readonly routeId = new Uint32Array(BLOCKS_PER_CHUNK);
+  /** Set by every write; saving uses it to keep only chunks the player changed. */
+  modified = false;
+
+  constructor(
+    readonly chunkColumn: number,
+    readonly chunkRow: number,
+  ) {
+    for (let offset = 0; offset < BLOCKS_PER_CHUNK; offset++) {
+      const column = chunkColumn * CHUNK_SIZE + (offset % CHUNK_SIZE);
+      const row = chunkRow * CHUNK_SIZE + Math.floor(offset / CHUNK_SIZE);
+      this.seed[offset] = Math.round(defaultSeed(column, row) * SEED_SCALE);
+    }
+  }
+
+  /** Bytes this chunk holds: 15 per block (1+1+2+1+1+1+4+4). */
+  static get bytes(): number {
+    return BLOCKS_PER_CHUNK * (1 + 1 + 2 + 1 + 1 + 1 + 4 + 4);
+  }
+}
+
+export class ChunkedTileStore {
+  readonly chunksPerSide: number;
+  private readonly chunks = new Map<number, TileChunk>();
+
+  /** @param size blocks per side of the map */
+  constructor(readonly size: number) {
+    this.chunksPerSide = Math.ceil(size / CHUNK_SIZE);
+  }
+
+  private chunkKey(column: number, row: number): number {
+    return Math.floor(row / CHUNK_SIZE) * this.chunksPerSide + Math.floor(column / CHUNK_SIZE);
+  }
+
+  private static offsetIn(column: number, row: number): number {
+    return (row % CHUNK_SIZE) * CHUNK_SIZE + (column % CHUNK_SIZE);
+  }
+
+  /** A field of the block at `index`; untouched blocks give grass defaults. */
+  read(field: TileField, index: number): number {
+    const column = index % this.size;
+    const row = (index - column) / this.size;
+    const chunk = this.chunks.get(this.chunkKey(column, row));
+    if (chunk) return chunk[field][ChunkedTileStore.offsetIn(column, row)] ?? 0;
+    return field === 'seed' ? Math.round(defaultSeed(column, row) * SEED_SCALE) : 0;
+  }
+
+  /**
+   * Write a field. Writing a block's default value into a chunk that doesn't exist does nothing,
+   * so code that clears a flag on every block never fills the world with chunks.
+   */
+  write(field: TileField, index: number, value: number): void {
+    const column = index % this.size;
+    const row = (index - column) / this.size;
+    const key = this.chunkKey(column, row);
+    let chunk = this.chunks.get(key);
+    if (!chunk) {
+      if (value === this.read(field, index)) return;
+      chunk = new TileChunk(Math.floor(column / CHUNK_SIZE), Math.floor(row / CHUNK_SIZE));
+      this.chunks.set(key, chunk);
+    }
+    chunk[field][ChunkedTileStore.offsetIn(column, row)] = value;
+    chunk.modified = true;
+  }
+
+  /** How many chunks exist: the rest of the world is implicit grass. */
+  get chunkCount(): number {
+    return this.chunks.size;
+  }
+
+  /** Bytes held by block arrays. */
+  get bytes(): number {
+    return this.chunks.size * TileChunk.bytes;
+  }
+
+  /** Every block in an existing chunk, in index order. Untouched land is skipped. */
+  allocatedIndices(): number[] {
+    const indices: number[] = [];
+    for (const chunk of this.chunks.values()) {
+      for (let offset = 0; offset < BLOCKS_PER_CHUNK; offset++) {
+        const column = chunk.chunkColumn * CHUNK_SIZE + (offset % CHUNK_SIZE);
+        const row = chunk.chunkRow * CHUNK_SIZE + Math.floor(offset / CHUNK_SIZE);
+        if (column < this.size && row < this.size) indices.push(row * this.size + column);
+      }
+    }
+    return indices.sort((first, second) => first - second);
+  }
+
+  clear(): void {
+    this.chunks.clear();
+  }
+}

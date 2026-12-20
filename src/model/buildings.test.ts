@@ -7,16 +7,16 @@ import { districtOf } from './inspector';
 import { Lot } from './lot';
 import { LotPlanner } from './lot-planner';
 import { SeededRandom } from './random';
-import { Tile } from './tile';
+import { TileRecord } from './tile';
 
 /** A row of small street at row 10, with homes zoned on the row below it. */
 function streetWithHomes(): { map: CityMap; planner: LotPlanner } {
   const map = CityMap.empty();
   for (let column = 0; column < 20; column++) {
-    const road = new Tile('road', 0.5);
+    const road = new TileRecord('road', 0.5);
     road.roadAxes.x = { tier: 'small', lane: 0, width: 1 };
     map.setTile(indexAt(column, 10), road);
-    for (const row of [11, 12, 13]) map.setTile(indexAt(column, row), new Tile('R', 0.5));
+    for (const row of [11, 12, 13]) map.setTile(indexAt(column, row), new TileRecord('R', 0.5));
   }
   return { map, planner: new LotPlanner(map, new BuildingNamer(new SeededRandom(1)), new SeededRandom(2)) };
 }
@@ -35,7 +35,7 @@ describe('LotPlanner', () => {
     const { planner } = streetWithHomes();
     expect(planner.formLot(indexAt(5, 13), 1)?.row).not.toBe(13);
     const isolated = CityMap.empty();
-    isolated.setTile(indexAt(50, 50), new Tile('R', 0.5));
+    isolated.setTile(indexAt(50, 50), new TileRecord('R', 0.5));
     const isolatedPlanner = new LotPlanner(isolated, new BuildingNamer(new SeededRandom(1)), new SeededRandom(2));
     expect(isolatedPlanner.formLot(indexAt(50, 50), 1)).toBeNull();
   });
