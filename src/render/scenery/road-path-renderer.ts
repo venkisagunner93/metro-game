@@ -98,6 +98,20 @@ export class RoadPathRenderer {
       }
     }
 
+    // A dead end (nothing beyond it) gets a curb across.
+    if (!simple) {
+      for (const atStart of [true, false]) {
+        const sample = atStart ? 0 : path.lastSample;
+        if (sample < from || sample > to) continue;
+        if (this.continuesBeyond(path, atStart)) continue;
+        const frame = path.frame(sample);
+        const inward = atStart ? 1 : -1;
+        const inside: PathFrame = { ...frame, column: frame.column + frame.tangentColumn * inward * CURB_WIDTH, row: frame.row + frame.tangentRow * inward * CURB_WIDTH };
+        upQuad(curbs, at(frame, -halfWidth, CURB_HEIGHT), at(frame, halfWidth, CURB_HEIGHT), at(inside, halfWidth, CURB_HEIGHT), at(inside, -halfWidth, CURB_HEIGHT));
+        curbs.quad(at(inside, -halfWidth, 0), at(inside, halfWidth, 0), at(inside, halfWidth, CURB_HEIGHT), at(inside, -halfWidth, CURB_HEIGHT));
+      }
+    }
+
     asphalt.addTo(group, this.materials.solid(ROAD_TIERS[path.tier].colorHex), false, true);
     curbs.addTo(group, this.materials.solid(0xb6bac1), false);
     white.addTo(group, this.materials.solid(0xefeee8), false, true);
@@ -105,6 +119,16 @@ export class RoadPathRenderer {
     median.addTo(group, this.materials.solid(0x6fa75a), false, true);
     medianCurb.addTo(group, this.materials.solid(0xb6bac1), false, true);
     return group;
+  }
+
+  /** Whether a road carries on past this end of the path (another road block just beyond it). */
+  private continuesBeyond(path: RoadPath, atStart: boolean): boolean {
+    const frame = path.frame(atStart ? 0 : path.lastSample);
+    const outward = atStart ? -1 : 1;
+    const beyond = indexAtPoint(frame.column + frame.tangentColumn * outward * 0.6, frame.row + frame.tangentRow * outward * 0.6);
+    if (beyond < 0) return false;
+    const tile = this.map.tile(beyond);
+    return tile.isRoad && (!!tile.roadAxes.x || !!tile.roadAxes.z || this.map.paths.at(beyond).some((other) => other.id !== path.id));
   }
 
   /**

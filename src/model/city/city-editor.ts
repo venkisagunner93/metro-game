@@ -41,6 +41,22 @@ function snappedStroke(from: readonly [number, number], to: readonly [number, nu
   return steps > 0 ? { direction, steps } : null;
 }
 
+/** Centre lines of planned roads, for previews. */
+const RoadEditorLines = {
+  /** A straight stroke's centre line: along its blocks from first edge to last, through the middle of its lanes. */
+  gridCentreLine(cells: readonly { index: number; axes: RoadAxes }[]): [number, number][] {
+    const first = cells[0];
+    if (!first) return [];
+    const axis: Axis = first.axes.x ? 'x' : 'z';
+    const alongs = cells.map((cell) => (axis === 'x' ? columnOf(cell.index) : rowOf(cell.index)));
+    const acrosses = cells.map((cell) => (axis === 'x' ? rowOf(cell.index) : columnOf(cell.index)));
+    const from = Math.min(...alongs);
+    const to = Math.max(...alongs) + 1;
+    const across = (Math.min(...acrosses) + Math.max(...acrosses) + 1) / 2;
+    return axis === 'x' ? [[from, across], [to, across]] : [[across, from], [across, to]];
+  },
+};
+
 /** Whether going `outgoing` after `incoming` turns by 90° or less (straight on counts). */
 function turnsAtMostRightAngle(incoming: readonly [number, number], outgoing: readonly [number, number]): boolean {
   return incoming[0] * outgoing[0] + incoming[1] * outgoing[1] >= -1e-6 * Math.hypot(incoming[0], incoming[1]);
@@ -64,6 +80,8 @@ export interface RoadDrawPlan {
   blockedCount: number;
   /** Junctions the road makes or passes through, by control. */
   junctions: Record<JunctionControl, number>;
+  /** The road's centre line in blocks (curves already rounded), for drawing previews. */
+  centreLine: [number, number][];
   /**
    * For a road off the grid (a diagonal, or a curve from a road's end): its centre line, the path it
    * extends (if any), and grid blocks it takes over.
@@ -298,7 +316,7 @@ export class CityEditor {
       if (cell.status === 'blocked') blockedCount++;
       else if (cell.status !== 'same') buildCount++;
     }
-    return { tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount, junctions: this.junctionsOf(cells) };
+    return { tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount, junctions: this.junctionsOf(cells), centreLine: RoadEditorLines.gridCentreLine(cells) };
   }
 
   /**
@@ -426,6 +444,7 @@ export class CityEditor {
     return {
       tier, cells, cost: buildCount * ROAD_TIERS[tier].costPerBlock, buildCount, blockedCount,
       junctions: this.pathJunctions(path, joins.clearsGridBlocks ?? []), path: { points, ...joins },
+      centreLine: path.samples.map(([column, row]) => [column, row] as [number, number]),
     };
   }
 

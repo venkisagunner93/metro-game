@@ -1,5 +1,6 @@
 /* Turns pointer actions on map blocks into editor actions, with hover and drawing previews. */
 
+import { ROAD_TIERS } from '../../model/roads/road-tiers';
 import type { DrawableRoadTier, PaintTool } from '../../model/city/city-editor';
 import type { CityModel } from '../../model/city/city-model';
 import type { ExitPlan, RampCell } from '../../model/freeways/exit-planner';
@@ -15,6 +16,10 @@ export interface MapFeedback {
   showSelection(selection: { lot: Lot | null; index: number } | null): void;
   showGhost(cells: readonly { index: number; status: 'new' | 'change' | 'same' | 'blocked'; rampStep?: number }[]): void;
   clearGhost(): void;
+  /** A road being drawn, as a smooth band along its centre line (in blocks); null hides it. */
+  showRoadPreview(preview: { centreLine: readonly (readonly [number, number])[]; width: number; buildable: boolean } | null): void;
+  /** A round marker where a road would start (a point in blocks); null hides it. */
+  showCursor(point: readonly [number, number] | null, colorHex?: number): void;
 }
 
 export const HOVER_OK = 0xffffff;
@@ -85,12 +90,14 @@ export class ToolController {
 
   hideHover(): void {
     this.feedback.showHover(-1, HOVER_OK);
+    this.feedback.showCursor(null);
   }
 
   cancelDrawing(): void {
     if (!this.drag) return;
     this.drag = null;
     this.feedback.clearGhost();
+    this.feedback.showRoadPreview(null);
     this.session.setDrawSummary(null);
   }
 
@@ -109,7 +116,18 @@ export class ToolController {
   }
 
   private showHoverFor(index: number): void {
-    if (index < 0 || this.session.tool === 'look') { this.hideHover(); return; }
+    if (index < 0 || this.session.tool === 'look') {
+      this.hideHover();
+      this.feedback.showCursor(null);
+      return;
+    }
+    // Roads: a round marker where the road would start (hidden while dragging: the preview shows).
+    if (this.session.tool === 'road' && this.chosenRoad() !== 'exit') {
+      this.feedback.showHover(-1, HOVER_OK);
+      this.feedback.showCursor(this.drag ? null : [columnOf(index) + 0.5, rowOf(index) + 0.5], this.hoverColorAt(index) === HOVER_REFUSED && !this.model.map.tile(index).isRoad ? HOVER_REFUSED : HOVER_OK);
+      return;
+    }
+    this.feedback.showCursor(null);
     this.feedback.showHover(index, this.hoverColorAt(index));
   }
 
@@ -154,7 +172,13 @@ export class ToolController {
     const runsAlongX = Math.abs(columnOf(end) - columnOf(start)) >= Math.abs(rowOf(end) - rowOf(start));
     const across = runsAlongX ? drag.startWithin.row : drag.startWithin.column;
     const plan = this.model.editor.planRoad(start, end, road, across < 0.5 ? -1 : 1);
-    this.feedback.showGhost(plan.cells);
+    this.feedback.clearGhost();
+    this.feedback.showCursor(null);
+    this.feedback.showRoadPreview({
+      centreLine: plan.centreLine,
+      width: ROAD_TIERS[plan.tier].widthInBlocks,
+      buildable: plan.blockedCount === 0 && plan.cost <= this.model.treasury.balance,
+    });
     this.session.setDrawSummary({ kind: 'road', buildCount: plan.buildCount, cost: plan.cost, blockedCount: plan.blockedCount, junctions: plan.junctions });
     return { kind: 'road', plan };
   }
@@ -164,6 +188,7 @@ export class ToolController {
     if (!drag) return;
     this.drag = null;
     this.feedback.clearGhost();
+    this.feedback.showRoadPreview(null);
     const result = drag.plan.kind === 'exit' ? this.model.editor.buildExit(drag.plan.plan) : this.model.editor.buildRoad(drag.plan.plan);
     this.session.setDrawSummary(null);
     if (result) this.session.showNote(result);
