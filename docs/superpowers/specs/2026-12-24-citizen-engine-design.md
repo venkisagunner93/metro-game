@@ -1,6 +1,6 @@
 # Citizen engine: design
 
-Status: draft for approval. Nothing here is built yet.
+Status: an earlier draft, kept for its ideas (traits, peers, ages). What is being built, and in what order, is in `2026-12-24-people-engine-first-steps.md`.
 
 Sources: the citizen tick outline, the decisions made in the design conversation of 20–24 December 2026, and the earlier handoff document ("City builder game design handoff"). Where the two disagree, the conversation wins; each such place is listed under "Calls to confirm".
 
