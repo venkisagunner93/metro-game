@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SeededRandom } from '../shared/random';
+import { SeededRandom } from '../../model/shared/random';
 import { Citizens } from './citizens';
 import { PeopleEngine, type CitySupply, type MonthReport } from './people-engine';
 

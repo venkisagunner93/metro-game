@@ -15,7 +15,7 @@ People need services, and the same people work in them. When a service falls sho
 
 ## Steps
 
-1. **The engine, in the model, with tests. Done.** `src/model/people/`: `Citizens` (people stored compactly), `PeopleEngine` (one month), `PEOPLE_RULES` (every number in one place). It takes what the city offers (homes, posts per public service, shop and factory jobs) and returns the month's report. It handles 250,000 people.
+1. **The engine, with tests. Done.** `src/engine/people/` (its own folder, apart from the model): `Citizens` (people stored compactly), `PeopleEngine` (one month), `PEOPLE_RULES` (every number in one place). It takes what the city offers (homes, posts per public service, shop and factory jobs) and returns the month's report. It handles 250,000 people.
 2. **Connect it to the real city.** Homes set how many people there are; clinics, police stations, shops and industry set the posts and jobs; the engine runs once a game month. A People panel shows the key numbers, each need as a bar, and the chains, as the prototype does.
 3. **A water building.** The game has none, so until then the engine runs with water switched off.
 4. **Replace the old formulas.** City money, demand for homes, shops and industry, and building growth come from the engine instead of from building counts.

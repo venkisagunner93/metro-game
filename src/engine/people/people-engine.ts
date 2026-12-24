@@ -12,7 +12,7 @@
    Each month ends in a report: who got what, and chains from cause to effect. Nothing in here is
    scripted; the chains are read off what happened. */
 
-import type { RandomSource } from '../shared/random';
+import type { RandomSource } from '../../model/shared/random';
 import { Citizens, type Job } from './citizens';
 import { PEOPLE_RULES, type PeopleRules } from './people-rules';
 

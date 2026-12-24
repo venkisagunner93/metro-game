@@ -31,6 +31,11 @@ src/
     save/                saved-city snapshots: capture and restore
     shared/              seeded random numbers
 
+  engine/              the engines that run the city's life: plain TypeScript like the model,
+                       unit tested, kept apart from it
+    people/              the people engine: the citizens, one month of the city, and every
+                         number it uses (people-rules.ts)
+
   game/                the player's side: session, game speed, clock, saving, test handle
     tools/               the tool catalogue and the controller that applies tools to the map
     freeway-planning/    the planner's routes and its zoomable view
@@ -53,7 +58,7 @@ docker/                everything Docker: compose file, production and dev image
 .devcontainer/         VS Code's pointer to the dev image (it only looks here)
 ```
 
-Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing.
+Dependencies point one way: `ui` and `render` depend on `game`, `engine` and `model`; `engine` depends only on `model`; `model` depends on nothing.
 Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
 
 [← Documentation index](README.md)
