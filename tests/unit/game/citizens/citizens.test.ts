@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createCitizen } from '../../../../src/engines/citizen/citizen';
+import { createCitizen, EDUCATION_LEVELS } from '../../../../src/engines/citizen/citizen';
+import { desiresOf } from '../../../../src/engines/citizen/desires';
+import { statusFrom } from '../../../../src/engines/citizen/status';
 import { Citizens } from '../../../../src/game/citizens/citizens';
 import { ageText, citizenView, signedText } from '../../../../src/game/citizens/citizen-view';
 
@@ -17,6 +19,14 @@ describe('the starting citizens', () => {
       expect(citizen.address).toBeNull();
       expect(citizen.job).toBeNull();
       expect(citizen.experience).toEqual({});
+    }
+  });
+
+  it('have the status their desires give, or working if they have a job', () => {
+    for (const citizen of new Citizens().all) {
+      const finishedMiddleSchool = EDUCATION_LEVELS.indexOf(citizen.education) >= EDUCATION_LEVELS.indexOf('middle');
+      const expected = citizen.job ? 'working' : statusFrom(desiresOf(citizen.traits), finishedMiddleSchool);
+      expect(citizen.status, citizen.name).toBe(expected);
     }
   });
 
