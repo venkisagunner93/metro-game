@@ -10,7 +10,7 @@ src/
   pages/               the five pages, each an HTML file and the script that starts it;
                        Vite serves this folder as the site root (src/pages/city.html is /city.html)
     index.html + game.ts         the map editor: wires model, renderer, game and panels
-    people.html + people.ts      the People page: the city's citizens, read from the saved city
+    citizens.html + citizens.ts      the Citizens page: the city's citizens, read from the saved city
     district.html + district.ts  the District layer screen (not linked from the map for now)
     city.html + city.ts          the City layer screen (not linked from the map for now)
     benchmark.html + benchmark.ts  the large-world fly-through
@@ -42,9 +42,9 @@ src/
   game/                the player's side: session, game speed, clock, saving, test handle
     tools/               the tool catalogue and the controller that applies tools to the map
     freeway-planning/    the planner's routes and its zoomable view
-    people/              the city's citizens: the ten a new city starts with are data
-                         (starting-citizens.json), and person-view.ts turns a citizen into
-                         what the People page shows
+    citizens/              the city's citizens: the ten a new city starts with are data
+                         (starting-citizens.json), and citizen-view.ts turns a citizen into
+                         what the Citizens page shows
 
   render/              Three.js: draws the model, never changes it
     city-renderer.ts     front door: applies model changes, fog, per-frame work
@@ -56,7 +56,7 @@ src/
     animation/           things that move: cars and chimney smoke
 
   ui/                  DOM panels: tool rail, status bar, alerts, selection, planner, camera
-  people-screen/       the People page's content
+  citizens-screen/       the Citizens page's content
   layer-screens/       the District and City screens' content and widgets
   benchmark/           the benchmark's world (towns, freeways) and frame statistics
 tests/
@@ -70,7 +70,7 @@ docker/                everything Docker: compose file, production and dev image
 
 Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing; `engines` depends on nothing either.
 
-A new city is empty land with ten people. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
+A new city is empty land with ten citizens. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
 Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
 
 [← Documentation index](README.md)

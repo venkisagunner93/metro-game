@@ -40,7 +40,7 @@ export class StatusBar {
     /** "HH:MM" from the sky's day cycle. */
     private readonly clockTime: () => string,
     /** How many citizens the city has. */
-    private readonly peopleCount: () => number,
+    private readonly citizensCount: () => number,
   ) {
     this.speedButtons = new PillButtonGroup<GameSpeed>(requireElement('speed-buttons', HTMLElement), SPEED_OPTIONS, session.speed, (speed) => { session.speed = speed; });
     session.subscribe(() => { this.render(); });
@@ -59,7 +59,7 @@ export class StatusBar {
     this.flow.textContent = monthlyFlow ? `${monthlyFlow >= 0 ? '+' : '−'}$${Math.abs(monthlyFlow).toFixed(1)}M/mo` : '';
     this.flow.style.color = monthlyFlow >= 0 ? '#7FD6A4' : '#F19A8F';
 
-    this.population.textContent = formatCount(this.peopleCount());
+    this.population.textContent = formatCount(this.citizensCount());
     this.jobs.textContent = formatCount(stats.jobs);
     this.unemployment.textContent = `${stats.unemployment.toFixed(1)}%`;
 

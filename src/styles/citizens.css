@@ -1,0 +1,146 @@
+/* The Citizens page. Colours follow the game's panels (styles/game.css); sizes are set for reading:
+   nothing smaller than 13px, and room between things. */
+
+:root {
+  --page: #12161C;
+  --card: #171C23;
+  --card-raised: #1F252E;
+  --border: #2C333D;
+  --control-border: #3A424D;
+  --text: #E8EBF0;
+  --text-soft: #C9D0DA;
+  --text-muted: #9AA3B0;
+  --accent: #3D7BE0;
+  --focus-ring: #8FB6F5;
+  --good: #5CD68A;
+  --bad: #F2545B;
+  --neutral: #8A93A3;
+  --share-1: #4DA3FF;
+  --share-2: #F5B83D;
+  --share-3: #B48CF2;
+}
+
+html, body { margin: 0; background: var(--page); }
+button { font-family: inherit; cursor: pointer; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+
+/* On a computer screen the page is exactly as tall as the window: nothing scrolls. If the window
+   is too short for everything, the list and the citizen each scroll inside their own space. */
+.citizens-screen {
+  box-sizing: border-box; max-width: 1640px; height: 100vh; margin: 0 auto; padding: 16px 32px;
+  display: flex; flex-direction: column; gap: 12px;
+  font-family: 'Public Sans', system-ui, sans-serif; color: var(--text); font-size: 15px; line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+/* header */
+.citizens-header { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; }
+.citizens-back {
+  display: flex; align-items: center; height: 40px; padding: 0 18px; border-radius: 20px;
+  text-decoration: none; font-size: 14px; font-weight: 600; border: 1px solid var(--control-border); color: var(--text);
+}
+.citizens-page-title { margin: 0; font-size: 24px; font-weight: 800; }
+.citizens-summary { color: var(--text-muted); font-size: 15px; }
+
+/* body: the list, then the chosen citizen */
+.citizens-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; }
+.citizens-empty { color: var(--text-muted); }
+
+.citizens-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; padding: 2px; }
+.citizens-list-button {
+  flex: 1 0 auto; max-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px;
+  padding: 4px 14px; border-radius: 14px; border: 1px solid transparent; background: transparent; color: var(--text); text-align: left;
+}
+.citizens-list-button:hover { background: var(--card); }
+.citizens-list-button[aria-current="true"] { background: var(--card-raised); border-color: var(--accent); }
+.citizens-list-text { display: flex; flex-direction: column; }
+.citizens-list-name { font-size: 15px; }
+.citizens-list-age { font-size: 13px; color: var(--text-muted); }
+
+.status-tag { flex: none; font-size: 13px; font-weight: 700; border-radius: 12px; padding: 3px 10px; white-space: nowrap; }
+.status-studying { background: #26344A; color: #B9D0F7; }
+.status-lookingForWork { background: #46391B; color: #F5C46B; }
+.status-working { background: #1F3D29; color: #A9E3B4; }
+.status-idle { background: #3A3F48; color: var(--text-soft); }
+
+/* the chosen citizen */
+.citizen { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow-y: auto; }
+.citizen-heading { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.citizen-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.citizen-name { margin: 0; font-size: 28px; font-weight: 800; line-height: 1.1; }
+.citizen-age { font-size: 16px; color: var(--text-muted); }
+.citizen-heading .status-tag { font-size: 14px; padding: 5px 14px; border-radius: 16px; }
+
+.citizen-card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.citizen-section { display: flex; flex-direction: column; gap: 12px; }
+.citizen-section-title { margin: 0; font-size: 16px; font-weight: 700; }
+
+/* about: one strip, six facts across */
+.about-card { flex: none; flex-direction: row; align-items: center; gap: 28px; padding: 12px 22px; }
+.about-card .citizen-section { flex: none; }
+.citizen-facts { flex: 1; margin: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px 20px; }
+.citizen-fact { display: flex; flex-direction: column; gap: 1px; }
+.citizen-fact-label { font-size: 13px; color: var(--text-muted); }
+.citizen-fact-value { margin: 0; font-size: 16px; font-weight: 600; }
+
+/* study, work and traits side by side */
+.citizen-columns { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.desire-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.desire-value { font-size: 30px; font-weight: 800; line-height: 1; }
+.sign-positive { color: var(--good); }
+.sign-negative { color: var(--bad); }
+.sign-zero { color: var(--neutral); }
+.desire-scale { display: flex; flex-direction: column; gap: 6px; }
+.desire-track { position: relative; height: 8px; border-radius: 4px; background: #262C35; margin: 6px 8px; }
+.desire-centre { position: absolute; left: 50%; top: -5px; width: 2px; height: 18px; margin-left: -1px; background: #6E7888; }
+.desire-marker { position: absolute; top: -5px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: currentColor; border: 3px solid var(--card); box-sizing: border-box; }
+.desire-ends { display: flex; justify-content: space-between; font-size: 13px; color: var(--text-muted); }
+
+/* each trait's part in a desire: score, a bar split between helps and hurts, and what is on each side */
+.reasons { display: flex; flex-direction: column; gap: 8px; }
+.reason { display: flex; flex-direction: column; gap: 5px; padding-top: 8px; border-top: 1px solid var(--border); }
+.reason-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.reason-trait { font-weight: 600; font-size: 15px; }
+.reason-score { font-size: 16px; font-weight: 800; white-space: nowrap; }
+.reason-bar { display: flex; gap: 3px; height: 8px; border-radius: 4px; overflow: hidden; }
+.reason-helps, .reason-hurts { display: block; flex-basis: 0; min-width: 3px; }
+.reason-helps { background: var(--good); }
+.reason-hurts { background: var(--bad); }
+.reason-sides { display: flex; justify-content: space-between; gap: 12px; }
+.reason-side { display: flex; flex-direction: column; min-width: 0; }
+.reason-side:last-child { text-align: right; }
+.reason-side-heading { font-size: 13px; color: var(--text-soft); }
+.reason-settings { font-size: 13px; line-height: 1.3; color: var(--text-muted); }
+
+/* traits: a bar split three ways */
+.trait-row { display: flex; flex-direction: column; gap: 5px; }
+.trait-label { font-weight: 600; font-size: 15px; }
+.trait-bar { display: flex; gap: 3px; height: 12px; border-radius: 6px; overflow: hidden; }
+.trait-segment { display: block; flex-basis: 0; min-width: 3px; }
+.trait-segment-1 { background: var(--share-1); }
+.trait-segment-2 { background: var(--share-2); }
+.trait-segment-3 { background: var(--share-3); }
+.trait-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--text-soft); }
+.trait-setting { white-space: nowrap; }
+.trait-share-1 { color: var(--share-1); }
+.trait-share-2 { color: var(--share-2); }
+.trait-share-3 { color: var(--share-3); }
+
+/* a narrower computer window: the traits drop under the two desires */
+@media (max-width: 1180px) {
+  .citizen-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .citizen-columns > :last-child { grid-column: 1 / -1; }
+  .citizen-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* a phone: the list becomes a strip to swipe along, everything stacks, and the page scrolls */
+@media (max-width: 760px) {
+  .citizens-screen { height: auto; padding: 16px 16px 40px; }
+  .citizens-body { display: flex; flex-direction: column; gap: 16px; }
+  .citizens-list { flex: none; flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 8px; padding-bottom: 6px; }
+  .citizens-list-button { width: auto; flex: none; border-color: var(--border); }
+  .citizen { overflow: visible; }
+  .about-card { flex-direction: column; align-items: stretch; gap: 14px; }
+  .citizen-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .citizen-columns { display: flex; flex-direction: column; }
+}

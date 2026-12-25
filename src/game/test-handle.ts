@@ -6,7 +6,7 @@ import { createCitizen, type Citizen } from '../engines/citizen/citizen';
 import type { CityModel } from '../model/city/city-model';
 import { indexAt, worldX, worldZ } from '../model/map/grid';
 import type { GameSession } from './game-session';
-import type { People } from './people/people';
+import type { Citizens } from './citizens/citizens';
 
 export interface BlockReport {
   kind: string;
@@ -76,7 +76,7 @@ export interface TestHandleSources {
   settleRendering: () => void;
 }
 
-export function installTestHandle(model: CityModel, session: GameSession, people: People, sources: TestHandleSources): void {
+export function installTestHandle(model: CityModel, session: GameSession, citizens: Citizens, sources: TestHandleSources): void {
   const { view, canvas, renderStats, saveNow, buildFreeway, settleRendering } = sources;
   const { camera } = view;
   const projected = new THREE.Vector3();
@@ -109,9 +109,9 @@ export function installTestHandle(model: CityModel, session: GameSession, people
     drawRoad(from, to, tier) {
       return model.editor.buildRoad(model.editor.planRoad(indexAt(from[0], from[1]), indexAt(to[0], to[1]), tier));
     },
-    citizens: () => people.citizens.map(createCitizen),
+    citizens: () => citizens.all.map(createCitizen),
     changeCitizen(id, changes) {
-      const citizen = people.find(id);
+      const citizen = citizens.find(id);
       if (!citizen) throw new Error(`No citizen has the id ${id}`);
       Object.assign(citizen, createCitizen({ ...citizen, ...changes }));
       session.notifyChanged();

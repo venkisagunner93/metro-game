@@ -28,7 +28,7 @@ export function cityAlerts({ stats, balance, paused, recentNote }: AlertInputs):
   if (paused) alerts.push({ title: 'Time is paused', detail: 'Press 1× in the bottom bar to bring the city to life.', tone: 'info' });
   if (balance < LOW_TREASURY) alerts.push({ title: 'Treasury running low', detail: 'Raise taxes or stop building services.', tone: 'warning' });
   if (stats.unemployment > 9) alerts.push({ title: `Unemployment at ${stats.unemployment.toFixed(1)}%`, detail: 'Zone shops or industry to create jobs.', tone: 'warning' });
-  if (stats.demandHomes > 0.75) alerts.push({ title: 'People want to move here', detail: 'Zone more homes in front of roads.', tone: 'good' });
+  if (stats.demandHomes > 0.75) alerts.push({ title: 'Citizens want to move here', detail: 'Zone more homes in front of roads.', tone: 'good' });
   if (stats.demandIndustry > 0.75) alerts.push({ title: 'Workers need jobs', detail: 'Zone industry, away from homes.', tone: 'caution' });
   return alerts.slice(0, MAXIMUM_ALERTS);
 }

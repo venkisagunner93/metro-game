@@ -19,19 +19,19 @@ export interface PlannerSave {
 export interface SavedGame extends CitySnapshot {
   planner: PlannerSave;
   /** The citizens. Cities saved before there were any have none. */
-  people?: unknown;
+  citizens?: unknown;
 }
 
-/** The little the People page needs of a saved city, read without its map. */
-export interface SavedPeople {
+/** The little the Citizens page needs of a saved city, read without its map. */
+export interface SavedCitizens {
   day: number;
-  people: unknown;
+  citizens: unknown;
 }
 
 export interface SaveUpdate {
   state: SavedCityState;
   planner: PlannerSave;
-  people: Citizen[];
+  citizens: Citizen[];
   chunks: SavedChunk[];
   replaceAll: boolean;
 }
@@ -40,7 +40,7 @@ export interface SaveUpdate {
 export interface SaveBackend {
   load(): Promise<SavedGame | null>;
   /** The saved day and citizens only: quick, however big the map. */
-  loadPeople(): Promise<SavedPeople | null>;
+  loadCitizens(): Promise<SavedCitizens | null>;
   /** Write the state and these chunks; with `replaceAll`, chunks not listed are deleted first. */
   write(update: SaveUpdate): Promise<void>;
   clear(): Promise<void>;
@@ -53,7 +53,7 @@ export interface PlannerRecord {
 }
 
 /** The citizens, as saving sees them. */
-export interface PeopleRecord {
+export interface CitizensRecord {
   snapshot(): Citizen[];
   restore(saved: unknown): void;
 }
@@ -69,7 +69,7 @@ export class SaveGame {
   constructor(
     private readonly model: CityModel,
     private readonly planner: PlannerRecord,
-    private readonly people: PeopleRecord,
+    private readonly citizens: CitizensRecord,
     private readonly backend: SaveBackend,
     private readonly gridSize: number,
   ) {}
@@ -80,7 +80,7 @@ export class SaveGame {
     if (!saved || !isLoadable(saved, this.gridSize)) return false;
     restoreCity(this.model, saved);
     this.planner.restore(saved.planner);
-    if (saved.people !== undefined) this.people.restore(saved.people);
+    if (saved.citizens !== undefined) this.citizens.restore(saved.citizens);
     // What was just loaded is what's stored.
     this.replaceAll = false;
     this.savedVersions = new WeakMap();
@@ -115,7 +115,7 @@ export class SaveGame {
     await this.backend.write({
       state: captureState(this.model, this.gridSize),
       planner: this.planner.snapshot(),
-      people: this.people.snapshot(),
+      citizens: this.citizens.snapshot(),
       chunks: changed.map(({ chunk }) => captureChunk(this.model, chunk)),
       replaceAll,
     });
@@ -168,7 +168,7 @@ export class SaveGame {
 
 /** Keeps saves in memory: for tests, and when the browser offers no storage. */
 export class MemorySaveBackend implements SaveBackend {
-  private state: { state: SavedCityState; planner: PlannerSave; people: Citizen[] } | null = null;
+  private state: { state: SavedCityState; planner: PlannerSave; citizens: Citizen[] } | null = null;
   private readonly chunks = new Map<number, SavedChunk>();
   writes = 0;
 
@@ -178,15 +178,15 @@ export class MemorySaveBackend implements SaveBackend {
     return Promise.resolve(structuredClone({ ...stored, chunks: [...this.chunks.values()] }));
   }
 
-  loadPeople(): Promise<SavedPeople | null> {
+  loadCitizens(): Promise<SavedCitizens | null> {
     const stored = this.state;
-    return Promise.resolve(stored ? structuredClone({ day: stored.state.day, people: stored.people }) : null);
+    return Promise.resolve(stored ? structuredClone({ day: stored.state.day, citizens: stored.citizens }) : null);
   }
 
   write(update: SaveUpdate): Promise<void> {
     this.writes++;
     if (update.replaceAll) this.chunks.clear();
-    this.state = structuredClone({ state: update.state, planner: update.planner, people: update.people });
+    this.state = structuredClone({ state: update.state, planner: update.planner, citizens: update.citizens });
     for (const chunk of update.chunks) this.chunks.set(chunk.key, structuredClone(chunk));
     return Promise.resolve();
   }
@@ -213,7 +213,7 @@ const STATE_KEY = 'city';
 interface StoredState {
   state: SavedCityState;
   planner: PlannerSave;
-  people?: unknown;
+  citizens?: unknown;
 }
 
 /** Turn an IndexedDB request into a promise. */
@@ -260,10 +260,10 @@ export class IndexedDbSaveBackend implements SaveBackend {
     return stored ? { ...stored, chunks } : null;
   }
 
-  async loadPeople(): Promise<SavedPeople | null> {
+  async loadCitizens(): Promise<SavedCitizens | null> {
     const transaction = this.database.transaction([STATE_STORE], 'readonly');
     const stored = await completed(transaction.objectStore(STATE_STORE).get(STATE_KEY)) as StoredState | undefined;
-    return stored ? { day: stored.state.day, people: stored.people } : null;
+    return stored ? { day: stored.state.day, citizens: stored.citizens } : null;
   }
 
   async write(update: SaveUpdate): Promise<void> {
@@ -271,7 +271,7 @@ export class IndexedDbSaveBackend implements SaveBackend {
     const chunkStore = transaction.objectStore(CHUNK_STORE);
     if (update.replaceAll) chunkStore.clear();
     for (const chunk of update.chunks) chunkStore.put(chunk);
-    transaction.objectStore(STATE_STORE).put({ state: update.state, planner: update.planner, people: update.people }, STATE_KEY);
+    transaction.objectStore(STATE_STORE).put({ state: update.state, planner: update.planner, citizens: update.citizens }, STATE_KEY);
     await transactionDone(transaction);
   }
 

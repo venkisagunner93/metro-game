@@ -1,12 +1,12 @@
-/* The city's people. A new city starts with the ten citizens in starting-citizens.json. */
+/* The city's citizens. A new city starts with the ten citizens in starting-citizens.json. */
 
 import { citizensFrom, createCitizen, type Citizen } from '../../engines/citizen/citizen';
 import startingCitizensFile from './starting-citizens.json';
 
-export class People {
+export class Citizens {
   private current: Citizen[] = citizensFrom(startingCitizensFile);
 
-  get citizens(): readonly Citizen[] {
+  get all(): readonly Citizen[] {
     return this.current;
   }
 

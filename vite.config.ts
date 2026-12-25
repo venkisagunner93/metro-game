@@ -6,7 +6,7 @@ const projectFolder = decodeURIComponent(new URL('.', import.meta.url).pathname)
     so the dev server (running as the node user) never finds its cache owned by someone else. */
 declare const process: { env: Record<string, string | undefined> };
 
-/** The five pages (index, people, district, city, benchmark) sit in src/pages, next to their scripts. */
+/** The five pages (index, citizens, district, city, benchmark) sit in src/pages, next to their scripts. */
 const pagesFolder = `${projectFolder}src/pages/`;
 
 export default defineConfig({
@@ -23,10 +23,10 @@ export default defineConfig({
     outDir: `${projectFolder}dist`,
     emptyOutDir: true,
     rolldownOptions: {
-      // The game, the People page, the District and City layer screens, and the large-world benchmark.
+      // The game, the Citizens page, the District and City layer screens, and the large-world benchmark.
       input: {
         main: `${pagesFolder}index.html`,
-        people: `${pagesFolder}people.html`,
+        citizens: `${pagesFolder}citizens.html`,
         district: `${pagesFolder}district.html`,
         city: `${pagesFolder}city.html`,
         benchmark: `${pagesFolder}benchmark.html`,

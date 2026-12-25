@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-/* The map no longer links to these screens (the People page took the Graph button's place);
+/* The map no longer links to these screens (the Citizens page took the Graph button's place);
    they are still there by address. */
 test('moves between the District and City layers and back to the map', async ({ page }) => {
   const errors: string[] = [];

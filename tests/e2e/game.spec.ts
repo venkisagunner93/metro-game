@@ -60,7 +60,7 @@ test('loads Port Ashford without errors and shows live city numbers', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('a new city is empty land with ten people, and the People page shows them as they are now', async ({ page }) => {
+test('a new city is empty land with ten citizens, and the Citizens page shows them as they are now', async ({ page }) => {
   const errors = await openGame(page, '/');
   // Nothing is built.
   expect(await page.evaluate(() => window.metroTest?.firstBuildingBlock() ?? null)).toBeNull();
@@ -71,11 +71,11 @@ test('a new city is empty land with ten people, and the People page shows them a
   await page.getByRole('button', { name: 'Fastest' }).click();
   await page.waitForFunction(() => (window.metroTest?.day() ?? 0) > 90);
 
-  // The People page: everyone listed, the first person chosen.
-  await page.getByRole('link', { name: 'People' }).click();
-  await page.waitForURL(/people/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('People');
-  await expect(page.locator('.people-summary')).toContainText('10 people');
+  // The Citizens page: everyone listed, the first citizen chosen.
+  await page.getByRole('link', { name: 'Citizens' }).click();
+  await page.waitForURL(/citizens/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Citizens');
+  await expect(page.locator('.citizens-summary')).toContainText('10 citizens');
   const list = page.getByRole('navigation', { name: 'Everyone in the city' });
   await expect(list.getByRole('button')).toHaveCount(10);
   const maya = page.getByRole('article', { name: 'Maya' });
@@ -84,9 +84,16 @@ test('a new city is empty land with ten people, and the People page shows them a
   await expect(maya).toContainText('No home');
   const study = maya.getByRole('region', { name: 'Desire to study' });
   await expect(study.locator('.desire-value')).toHaveText('−27.5');
-  await expect(study.getByRole('row', { name: /Drive/ })).toContainText('−60');
+  await expect(study.getByRole('group', { name: 'Drive' })).toContainText('−60');
+  await expect(study.getByRole('group', { name: 'Drive' })).toContainText('content, risk taker');
   await expect(maya.getByRole('region', { name: 'Desire to work' }).locator('.desire-value')).toHaveText('+42.5');
   await expect(maya.getByRole('img', { name: 'Drive: content 10%, measured 20%, risk taker 70%' })).toBeVisible();
+  // Everything fits on the screen: the page does not scroll, and neither does anything in it.
+  const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.citizen, .citizens-list')].every((box) => box.scrollHeight <= box.clientHeight + 1));
+  expect(await fits()).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect(await fits()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 940 });
 
   // Choosing someone else shows them.
   await list.getByRole('button', { name: /Omar/ }).click();
@@ -94,7 +101,7 @@ test('a new city is empty land with ten people, and the People page shows them a
   await expect(omar).toContainText('Studying');
   await expect(omar.getByRole('region', { name: 'Desire to study' }).locator('.desire-value')).toHaveText('+37.5');
 
-  // Back on the map, a citizen changes; the People page then shows the change.
+  // Back on the map, a citizen changes; the Citizens page then shows the change.
   await page.getByRole('link', { name: 'Back to the map' }).click();
   await expect(page.locator('#loading-message')).toBeHidden();
   await page.waitForFunction(() => window.metroTest !== undefined);
@@ -111,8 +118,8 @@ test('a new city is empty land with ten people, and the People page shows them a
       },
     });
   });
-  await page.getByRole('link', { name: 'People' }).click();
-  await page.waitForURL(/people/);
+  await page.getByRole('link', { name: 'Citizens' }).click();
+  await page.waitForURL(/citizens/);
   await expect(maya).toContainText('14 years, 3 months');
   await expect(maya).toContainText('55 of 100');
   await expect(maya.getByRole('region', { name: 'Desire to study' }).locator('.desire-value')).toHaveText('+5');
@@ -166,7 +173,7 @@ test('keeps the city between visits, and forgets it for a new city', async ({ pa
   expect(errors).toEqual([]);
 });
 
-test('keeps the city when going to the People page and back', async ({ page }) => {
+test('keeps the city when going to the Citizens page and back', async ({ page }) => {
   const errors = await openGame(page);
   await layRoadBesideZoneBlock(page);
   await chooseToolOption(page, 'Zones', 'Industry');
@@ -177,8 +184,8 @@ test('keeps the city when going to the People page and back', async ({ page }) =
   const day = await page.evaluate(() => window.metroTest?.day() ?? 0);
 
   // No manual save: following the link saves the city before leaving.
-  await page.locator('a[href="people.html"]').click();
-  await page.waitForURL(/people/);
+  await page.locator('a[href="citizens.html"]').click();
+  await page.waitForURL(/citizens/);
   await page.getByRole('link', { name: 'Back to the map' }).click();
   await expect(page.locator('#loading-message')).toBeHidden();
   await page.waitForFunction(() => window.metroTest !== undefined);

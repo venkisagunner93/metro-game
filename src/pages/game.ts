@@ -5,7 +5,7 @@ import '../styles/game.css';
 import { GRID_SIZE, HALF_GRID } from '../config';
 import { FreewayPlanBook } from '../game/freeway-planning/freeway-plan-book';
 import { GameSession } from '../game/game-session';
-import { People } from '../game/people/people';
+import { Citizens } from '../game/citizens/citizens';
 import { IndexedDbSaveBackend, MemorySaveBackend, SaveGame } from '../game/save-game';
 import { SimulationClock, streetCarsFor } from '../game/simulation-clock';
 import { applyCameraViewFromAddress, installTestHandle } from '../game/test-handle';
@@ -60,17 +60,17 @@ async function startGame(): Promise<void> {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const random = new SystemRandom();
 
-  // A city starts as empty land with ten people. Port Ashford, ready built, is still there for
+  // A city starts as empty land with ten citizens. Port Ashford, ready built, is still there for
   // tests and comparisons: add ?start=port-ashford to the address.
   const startsBuilt = new URLSearchParams(window.location.search).get('start') === 'port-ashford';
 
   // Model: the simulated city; renderer: draws it.
   const model = new CityModel(random);
-  const people = new People();
+  const citizens = new Citizens();
   const startCity = () => {
     if (startsBuilt) model.newCity();
     else model.startEmpty();
-    people.reset();
+    citizens.reset();
   };
   const renderer = new CityRenderer(world, model, random, reducedMotion);
   const skyCycle = new SkyCycle(world, stage, reducedMotion);
@@ -83,7 +83,7 @@ async function startGame(): Promise<void> {
   const planBook = new FreewayPlanBook(model, renderer, session);
 
   // Carry on with the saved city, or start a new one.
-  const saveGame = new SaveGame(model, planBook, people, (await IndexedDbSaveBackend.open()) ?? new MemorySaveBackend(), GRID_SIZE);
+  const saveGame = new SaveGame(model, planBook, citizens, (await IndexedDbSaveBackend.open()) ?? new MemorySaveBackend(), GRID_SIZE);
   const slowLoadNotice = setTimeout(() => {
     loadingMessage.textContent = 'Still loading your saved city… If this doesn\u2019t finish, close other tabs of the game and reload.';
   }, SLOW_LOAD_NOTICE_MS);
@@ -114,7 +114,7 @@ async function startGame(): Promise<void> {
     model.treasury,
     () => { planner.open(); },
   );
-  new StatusBar(model, session, () => skyCycle.clockTime, () => people.count);
+  new StatusBar(model, session, () => skyCycle.clockTime, () => citizens.count);
   new AlertsPanel(requireElement('alerts', HTMLElement), model, session);
   new SelectionPanel(requireElement('selection-panels', HTMLElement), model, session);
 
@@ -135,7 +135,7 @@ async function startGame(): Promise<void> {
 
   // End-to-end tests read the game through this handle; it exists in development builds only.
   if (import.meta.env.DEV) {
-    installTestHandle(model, session, people, {
+    installTestHandle(model, session, citizens, {
       view: { camera: world.camera, target: world.controls.target },
       canvas,
       renderStats: () => ({
@@ -210,7 +210,7 @@ async function startGame(): Promise<void> {
 }
 
 /**
- * Links to other pages of the game (the People page) save the city first, then go.
+ * Links to other pages of the game (the Citizens page) save the city first, then go.
  * Without this, the save started as the page leaves would be cut off, or left half done and locking
  * the saved city while the page sits in the back/forward cache.
  */

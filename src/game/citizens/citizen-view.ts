@@ -1,4 +1,4 @@
-/* Turns a citizen into what the People page shows: words, numbers and bar sizes. Pure functions,
+/* Turns a citizen into what the Citizens page shows: words, numbers and bar sizes. Pure functions,
    so they are unit tested. The desires are worked out here from the traits each time: they are
    never stored. */
 
@@ -58,6 +58,8 @@ export interface ReasonView {
   /** The settings pulling towards the desire ("measured"), or "" when there are none. */
   helps: string;
   helpsTotal: string;
+  /** How much of the trait helps, 0 to 100: the rest hurts. For the bar. */
+  helpsShare: number;
   /** The settings pulling away from it ("content, risk taker"), or "". */
   hurts: string;
   hurtsTotal: string;
@@ -75,7 +77,7 @@ export interface DesireView {
   reasons: ReasonView[];
 }
 
-export interface PersonView {
+export interface CitizenView {
   id: string;
   name: string;
   age: string;
@@ -87,7 +89,7 @@ export interface PersonView {
   desires: DesireView[];
 }
 
-export function personView(citizen: Citizen): PersonView {
+export function citizenView(citizen: Citizen): CitizenView {
   const desires = desiresOf(citizen.traits);
   return {
     id: citizen.id,
@@ -145,6 +147,7 @@ function reasonView(traitScore: TraitScore): ReasonView {
     trait: TRAIT_LABELS[traitScore.trait],
     helps: traitScore.helpingSettings.map(settingLabel).join(', '),
     helpsTotal: numberText(traitScore.helpsTotal),
+    helpsShare: traitScore.helpsTotal,
     hurts: traitScore.hurtingSettings.map(settingLabel).join(', '),
     hurtsTotal: numberText(traitScore.hurtsTotal),
     score: signedText(traitScore.score),
