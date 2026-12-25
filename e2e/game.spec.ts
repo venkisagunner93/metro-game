@@ -60,35 +60,44 @@ test('loads Port Ashford without errors and shows live city numbers', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('a new city is empty land with ten people, and the People panel follows them as they change', async ({ page }) => {
+test('a new city is empty land with ten people, and the People page shows them as they are now', async ({ page }) => {
   const errors = await openGame(page, '/');
   // Nothing is built.
   expect(await page.evaluate(() => window.metroTest?.firstBuildingBlock() ?? null)).toBeNull();
   expect(await blockAt(page, { column: CITY_ORIGIN + 13, row: CITY_ORIGIN + 13 })).toMatchObject({ kind: 'grass' });
   await expect(page.locator('#population-value')).toHaveText('10');
 
-  const rows = page.locator('.person');
-  await expect(rows).toHaveCount(10);
-  const maya = rows.nth(0);
-  await expect(maya).toContainText('Maya');
-  await expect(maya).toContainText('14 years');
-  await expect(maya).toContainText('Looking for work');
-  await expect(maya).toContainText('Study −27.5');
-  await expect(maya).toContainText('Work +42.5');
-  await expect(rows.nth(1)).toContainText('Omar');
-  await expect(rows.nth(1)).toContainText('Study +37.5');
-
-  // Opening a person shows the reason behind each desire.
-  await maya.locator('summary').click();
-  await expect(maya).toContainText('Drive −60: measured helps (20); content, risk taker hurt (80)');
-  await expect(maya).toContainText('No home');
-
-  // Time runs without errors on empty land, and the people are still there.
+  // Time runs without errors on empty land.
   await page.getByRole('button', { name: 'Fastest' }).click();
   await page.waitForFunction(() => (window.metroTest?.day() ?? 0) > 90);
-  await expect(rows).toHaveCount(10);
 
-  // When a citizen changes, the row changes with it, and stays open.
+  // The People page: everyone listed, the first person chosen.
+  await page.getByRole('link', { name: 'People' }).click();
+  await page.waitForURL(/people/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('People');
+  await expect(page.locator('.people-summary')).toContainText('10 people');
+  const list = page.getByRole('navigation', { name: 'Everyone in the city' });
+  await expect(list.getByRole('button')).toHaveCount(10);
+  const maya = page.getByRole('article', { name: 'Maya' });
+  await expect(maya).toContainText('14 years');
+  await expect(maya).toContainText('Looking for work');
+  await expect(maya).toContainText('No home');
+  const study = maya.getByRole('region', { name: 'Desire to study' });
+  await expect(study.locator('.desire-value')).toHaveText('−27.5');
+  await expect(study.getByRole('row', { name: /Drive/ })).toContainText('−60');
+  await expect(maya.getByRole('region', { name: 'Desire to work' }).locator('.desire-value')).toHaveText('+42.5');
+  await expect(maya.getByRole('img', { name: 'Drive: content 10%, measured 20%, risk taker 70%' })).toBeVisible();
+
+  // Choosing someone else shows them.
+  await list.getByRole('button', { name: /Omar/ }).click();
+  const omar = page.getByRole('article', { name: 'Omar' });
+  await expect(omar).toContainText('Studying');
+  await expect(omar.getByRole('region', { name: 'Desire to study' }).locator('.desire-value')).toHaveText('+37.5');
+
+  // Back on the map, a citizen changes; the People page then shows the change.
+  await page.getByRole('link', { name: 'Back to the map' }).click();
+  await expect(page.locator('#loading-message')).toBeHidden();
+  await page.waitForFunction(() => window.metroTest !== undefined);
   await page.evaluate(() => {
     window.metroTest?.changeCitizen('citizen-1', {
       ageMonths: 171,
@@ -102,14 +111,17 @@ test('a new city is empty land with ten people, and the People panel follows the
       },
     });
   });
+  await page.getByRole('link', { name: 'People' }).click();
+  await page.waitForURL(/people/);
   await expect(maya).toContainText('14 years, 3 months');
-  await expect(maya).toContainText('Study +5');
-  await expect(maya.locator('.person-fact', { hasText: 'Health' })).toContainText('55');
-  await expect(maya).toHaveAttribute('open', '');
+  await expect(maya).toContainText('55 of 100');
+  await expect(maya.getByRole('region', { name: 'Desire to study' }).locator('.desire-value')).toHaveText('+5');
 
   // A new city starts the ten again.
+  await page.getByRole('link', { name: 'Back to the map' }).click();
+  await page.waitForFunction(() => window.metroTest !== undefined);
   await page.getByRole('button', { name: 'New city' }).click();
-  await expect(rows.nth(0)).toContainText('Study −27.5');
+  expect(await page.evaluate(() => window.metroTest?.citizens()[0]?.health)).toBe(80);
   expect(errors).toEqual([]);
 });
 
@@ -154,7 +166,7 @@ test('keeps the city between visits, and forgets it for a new city', async ({ pa
   expect(errors).toEqual([]);
 });
 
-test('keeps the city when going to the District layer and back', async ({ page }) => {
+test('keeps the city when going to the People page and back', async ({ page }) => {
   const errors = await openGame(page);
   await layRoadBesideZoneBlock(page);
   await chooseToolOption(page, 'Zones', 'Industry');
@@ -165,8 +177,8 @@ test('keeps the city when going to the District layer and back', async ({ page }
   const day = await page.evaluate(() => window.metroTest?.day() ?? 0);
 
   // No manual save: following the link saves the city before leaving.
-  await page.locator('a[href="district.html"]').click();
-  await page.waitForURL(/district/);
+  await page.locator('a[href="people.html"]').click();
+  await page.waitForURL(/people/);
   await page.getByRole('link', { name: 'Back to the map' }).click();
   await expect(page.locator('#loading-message')).toBeHidden();
   await page.waitForFunction(() => window.metroTest !== undefined);

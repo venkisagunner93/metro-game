@@ -3,6 +3,7 @@ import { CITY_ORIGIN, GRID_SIZE } from '../config';
 import { CityModel } from '../model/city/city-model';
 import { indexAt } from '../model/map/grid';
 import { SeededRandom } from '../model/shared/random';
+import { People } from './people/people';
 import { MemorySaveBackend, SaveGame, type PlannerRecord, type PlannerSave } from './save-game';
 
 class PlannerStub implements PlannerRecord {
@@ -15,13 +16,38 @@ class PlannerStub implements PlannerRecord {
   }
 }
 
-function newGame(backend: MemorySaveBackend, seed = 1): { city: CityModel; saves: SaveGame; planner: PlannerStub } {
+function newGame(backend: MemorySaveBackend, seed = 1): { city: CityModel; saves: SaveGame; planner: PlannerStub; people: People } {
   const city = new CityModel(new SeededRandom(seed));
   const planner = new PlannerStub();
-  return { city, planner, saves: new SaveGame(city, planner, backend, GRID_SIZE) };
+  const people = new People();
+  return { city, planner, people, saves: new SaveGame(city, planner, people, backend, GRID_SIZE) };
 }
 
 describe('SaveGame', () => {
+  it('saves the citizens with the city, and brings them back as they were', async () => {
+    const backend = new MemorySaveBackend();
+    const first = newGame(backend);
+    first.city.startEmpty();
+    const maya = first.people.find('citizen-1');
+    if (!maya) throw new Error('expected Maya');
+    maya.health = 55;
+    maya.ageMonths = 171;
+    await first.saves.save();
+
+    const second = newGame(backend, 2);
+    expect(second.people.find('citizen-1')?.health).toBe(80);
+    expect(await second.saves.load()).toBe(true);
+    expect(second.people.citizens).toEqual(first.people.citizens);
+    expect(second.people.find('citizen-1')).toMatchObject({ health: 55, ageMonths: 171 });
+
+    // The People page reads the day and the citizens without the map.
+    expect(await backend.loadPeople()).toEqual({ day: first.city.simulation.day, people: first.people.citizens });
+  });
+
+  it('has no citizens to read before anything is saved', async () => {
+    expect(await new MemorySaveBackend().loadPeople()).toBeNull();
+  });
+
   it('finds nothing to load at first, and loads what it saved', async () => {
     const backend = new MemorySaveBackend();
     const first = newGame(backend);

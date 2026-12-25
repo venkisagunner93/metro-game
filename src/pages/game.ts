@@ -22,7 +22,6 @@ import { AlertsPanel } from '../ui/alerts-panel';
 import { CameraPanel, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR } from '../ui/camera-panel';
 import { isTypingTarget, requireElement } from '../ui/dom-helpers';
 import { FreewayPlannerPanel } from '../ui/freeway-planner-panel';
-import { PeoplePanel } from '../ui/people-panel';
 import { SelectionPanel } from '../ui/selection-panel';
 import { StatusBar } from '../ui/status-bar';
 import { ToolRail } from '../ui/tool-rail';
@@ -84,7 +83,7 @@ async function startGame(): Promise<void> {
   const planBook = new FreewayPlanBook(model, renderer, session);
 
   // Carry on with the saved city, or start a new one.
-  const saveGame = new SaveGame(model, planBook, (await IndexedDbSaveBackend.open()) ?? new MemorySaveBackend(), GRID_SIZE);
+  const saveGame = new SaveGame(model, planBook, people, (await IndexedDbSaveBackend.open()) ?? new MemorySaveBackend(), GRID_SIZE);
   const slowLoadNotice = setTimeout(() => {
     loadingMessage.textContent = 'Still loading your saved city… If this doesn\u2019t finish, close other tabs of the game and reload.';
   }, SLOW_LOAD_NOTICE_MS);
@@ -116,7 +115,6 @@ async function startGame(): Promise<void> {
     () => { planner.open(); },
   );
   new StatusBar(model, session, () => skyCycle.clockTime, () => people.count);
-  new PeoplePanel(requireElement('people-panel', HTMLElement), people, session);
   new AlertsPanel(requireElement('alerts', HTMLElement), model, session);
   new SelectionPanel(requireElement('selection-panels', HTMLElement), model, session);
 
@@ -212,7 +210,7 @@ async function startGame(): Promise<void> {
 }
 
 /**
- * Links to other pages of the game (the District and City layers) save the city first, then go.
+ * Links to other pages of the game (the People page) save the city first, then go.
  * Without this, the save started as the page leaves would be cut off, or left half done and locking
  * the saved city while the page sits in the back/forward cache.
  */

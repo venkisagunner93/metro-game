@@ -20,6 +20,19 @@ describe('the starting people', () => {
     }
   });
 
+  it('are copied for saving, and come back from a save', () => {
+    const people = new People();
+    const saved = people.snapshot();
+    expect(saved).toEqual(people.citizens);
+    expect(saved[0]).not.toBe(people.citizens[0]);
+    const first = saved[0];
+    if (!first) throw new Error('expected a citizen');
+    first.health = 12;
+    people.restore(saved);
+    expect(people.find('citizen-1')?.health).toBe(12);
+    expect(() => { people.restore([{ ...first, health: 400 }]); }).toThrow(/^health:/);
+  });
+
   it('come back as they started on reset', () => {
     const people = new People();
     const maya = people.find('citizen-1');
@@ -31,11 +44,11 @@ describe('the starting people', () => {
   });
 });
 
-describe('what the panel shows for a person', () => {
+describe('what the People page shows for a person', () => {
   const maya = new People().find('citizen-1');
   if (!maya) throw new Error('expected Maya');
 
-  it('names, age, status and facts in plain words', () => {
+  it('name, age, status and facts in plain words', () => {
     const view = personView(maya);
     expect(view).toMatchObject({ id: 'citizen-1', name: 'Maya', age: '14 years', status: 'Looking for work', statusKey: 'lookingForWork' });
     expect(view.facts).toEqual([
@@ -43,36 +56,34 @@ describe('what the panel shows for a person', () => {
       { label: 'Home', value: 'No home' },
       { label: 'Job', value: 'None' },
       { label: 'Wealth', value: '$0' },
-      { label: 'Health', value: '80' },
+      { label: 'Health', value: '80 of 100' },
       { label: 'Experience', value: 'None' },
     ]);
   });
 
-  it('the five traits with their percentages', () => {
-    expect(personView(maya).traits).toEqual([
-      { label: 'Drive', mix: 'content 10 · measured 20 · risk taker 70' },
-      { label: 'Money habit', mix: 'stingy 5 · balanced 25 · lavish 70' },
-      { label: 'Lifestyle', mix: 'lazy 10 · social 60 · party-animal 30' },
-      { label: 'Politics', mix: 'left 60 · center 30 · right 10' },
-      { label: 'Temperament', mix: 'calm 20 · anxious 15 · hot-headed 65' },
+  it('the five traits, each as three shares', () => {
+    const traits = personView(maya).traits;
+    expect(traits.map((trait) => trait.label)).toEqual(['Drive', 'Money habit', 'Lifestyle', 'Politics', 'Temperament']);
+    expect(traits[0]?.settings).toEqual([
+      { label: 'content', percentage: 10, text: '10%' },
+      { label: 'measured', percentage: 20, text: '20%' },
+      { label: 'risk taker', percentage: 70, text: '70%' },
     ]);
+    expect(traits[2]?.settings.map((setting) => setting.label)).toEqual(['lazy', 'social', 'party-animal']);
+    expect(traits[4]?.settings.map((setting) => setting.label)).toEqual(['calm', 'anxious', 'hot-headed']);
   });
 
-  it('both desires, with the reason trait by trait', () => {
+  it('both desires, with where they sit on the scale and the reason trait by trait', () => {
     const [study, work] = personView(maya).desires;
-    expect(study).toEqual({
-      label: 'Study',
-      value: '−27.5',
-      isPositive: false,
-      reasons: [
-        'Drive −60: measured helps (20); content, risk taker hurt (80)',
-        'Money habit −40: stingy, balanced help (30); lavish hurts (70)',
-        'Lifestyle +20: social helps (60); lazy, party-animal hurt (40)',
-        'Temperament −30: calm, anxious help (35); hot-headed hurts (65)',
-      ],
-    });
-    expect(work).toMatchObject({ label: 'Work', value: '+42.5', isPositive: true });
-    expect(work?.reasons[1]).toBe('Money habit +100: stingy, balanced, lavish help (100)');
+    expect(study).toMatchObject({ label: 'Study', value: '−27.5', sign: 'negative', position: 36.25 });
+    expect(study?.reasons).toEqual([
+      { trait: 'Drive', helps: 'measured', helpsTotal: '20', hurts: 'content, risk taker', hurtsTotal: '80', score: '−60', sign: 'negative' },
+      { trait: 'Money habit', helps: 'stingy, balanced', helpsTotal: '30', hurts: 'lavish', hurtsTotal: '70', score: '−40', sign: 'negative' },
+      { trait: 'Lifestyle', helps: 'social', helpsTotal: '60', hurts: 'lazy, party-animal', hurtsTotal: '40', score: '+20', sign: 'positive' },
+      { trait: 'Temperament', helps: 'calm, anxious', helpsTotal: '35', hurts: 'hot-headed', hurtsTotal: '65', score: '−30', sign: 'negative' },
+    ]);
+    expect(work).toMatchObject({ label: 'Work', value: '+42.5', sign: 'positive', position: 71.25 });
+    expect(work?.reasons[1]).toEqual({ trait: 'Money habit', helps: 'stingy, balanced, lavish', helpsTotal: '100', hurts: '', hurtsTotal: '0', score: '+100', sign: 'positive' });
   });
 
   it('follows the citizen as it changes: nothing is remembered', () => {
@@ -86,7 +97,7 @@ describe('what the panel shows for a person', () => {
     expect(view.desires[0]?.value).toBe('+5');
     expect(view.age).toBe('14 years, 3 months');
     expect(view.facts[1]).toEqual({ label: 'Home', value: 'building-1, old-town' });
-    expect(view.facts[4]).toEqual({ label: 'Health', value: '55' });
+    expect(view.facts[4]).toEqual({ label: 'Health', value: '55 of 100' });
   });
 
   it('writes ages and signed numbers plainly', () => {

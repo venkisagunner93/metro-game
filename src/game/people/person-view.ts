@@ -1,5 +1,6 @@
-/* Turns a citizen into the words and numbers the People panel shows. Pure functions, so they are
-   unit tested. The desires are worked out here from the traits each time: they are never stored. */
+/* Turns a citizen into what the People page shows: words, numbers and bar sizes. Pure functions,
+   so they are unit tested. The desires are worked out here from the traits each time: they are
+   never stored. */
 
 import type { Citizen, Education, Status } from '../../engines/citizen/citizen';
 import { DESIRES, desiresOf, type Desire, type TraitScore } from '../../engines/citizen/desires';
@@ -37,19 +38,41 @@ const EDUCATION_LABELS: Readonly<Record<Education, string>> = {
 
 const DESIRE_LABELS: Readonly<Record<Desire, string>> = { study: 'Study', work: 'Work' };
 
-export interface TraitLine {
+export type Sign = 'positive' | 'negative' | 'zero';
+
+export interface SettingShare {
   label: string;
-  /** "content 10 · measured 20 · risk taker 70" */
-  mix: string;
+  percentage: number;
+  /** "70%" */
+  text: string;
+}
+
+export interface TraitView {
+  label: string;
+  settings: SettingShare[];
+}
+
+/** One trait's part in a desire. */
+export interface ReasonView {
+  trait: string;
+  /** The settings pulling towards the desire ("measured"), or "" when there are none. */
+  helps: string;
+  helpsTotal: string;
+  /** The settings pulling away from it ("content, risk taker"), or "". */
+  hurts: string;
+  hurtsTotal: string;
+  score: string;
+  sign: Sign;
 }
 
 export interface DesireView {
   label: string;
-  /** "−27.5" or "+42.5" */
+  /** "−27.5", "+42.5" or "0" */
   value: string;
-  isPositive: boolean;
-  /** One line per trait used: "Drive −60: measured helps (20); content, risk taker hurt (80)" */
-  reasons: string[];
+  sign: Sign;
+  /** Where the value sits on a scale from −100 (0) to +100 (100), as a percentage. */
+  position: number;
+  reasons: ReasonView[];
 }
 
 export interface PersonView {
@@ -60,7 +83,7 @@ export interface PersonView {
   /** The status as kept on the citizen, for colouring. */
   statusKey: Status;
   facts: { label: string; value: string }[];
-  traits: TraitLine[];
+  traits: TraitView[];
   desires: DesireView[];
 }
 
@@ -77,18 +100,22 @@ export function personView(citizen: Citizen): PersonView {
       { label: 'Home', value: citizen.address ? `${citizen.address.buildingId}, ${citizen.address.districtId}` : 'No home' },
       { label: 'Job', value: citizen.job ? `${citizen.job.roleId} at ${citizen.job.companyId}` : 'None' },
       { label: 'Wealth', value: moneyText(citizen.wealth) },
-      { label: 'Health', value: String(citizen.health) },
+      { label: 'Health', value: `${numberText(citizen.health)} of 100` },
       { label: 'Experience', value: experienceText(citizen.experience) },
     ],
     traits: TRAIT_NAMES.map((trait) => ({
       label: TRAIT_LABELS[trait],
-      mix: settingsOf(trait).map((setting) => `${settingLabel(setting)} ${numberText(percentageIn(citizen, trait, setting))}`).join(' · '),
+      settings: settingsOf(trait).map((setting) => {
+        const percentage = percentageIn(citizen, trait, setting);
+        return { label: settingLabel(setting), percentage, text: `${numberText(percentage)}%` };
+      }),
     })),
     desires: DESIRES.map((desire) => ({
       label: DESIRE_LABELS[desire],
       value: signedText(desires[desire].value),
-      isPositive: desires[desire].value > 0,
-      reasons: desires[desire].traits.map(reasonText),
+      sign: signOf(desires[desire].value),
+      position: (desires[desire].value + 100) / 2,
+      reasons: desires[desire].traits.map(reasonView),
     })),
   };
 }
@@ -108,11 +135,21 @@ export function signedText(value: number): string {
   return '0';
 }
 
-function reasonText(traitScore: TraitScore): string {
-  const sides: string[] = [];
-  if (traitScore.helpingSettings.length) sides.push(`${traitScore.helpingSettings.map(settingLabel).join(', ')} ${traitScore.helpingSettings.length === 1 ? 'helps' : 'help'} (${numberText(traitScore.helpsTotal)})`);
-  if (traitScore.hurtingSettings.length) sides.push(`${traitScore.hurtingSettings.map(settingLabel).join(', ')} ${traitScore.hurtingSettings.length === 1 ? 'hurts' : 'hurt'} (${numberText(traitScore.hurtsTotal)})`);
-  return `${TRAIT_LABELS[traitScore.trait]} ${signedText(traitScore.score)}: ${sides.join('; ')}`;
+function signOf(value: number): Sign {
+  if (value > 0) return 'positive';
+  return value < 0 ? 'negative' : 'zero';
+}
+
+function reasonView(traitScore: TraitScore): ReasonView {
+  return {
+    trait: TRAIT_LABELS[traitScore.trait],
+    helps: traitScore.helpingSettings.map(settingLabel).join(', '),
+    helpsTotal: numberText(traitScore.helpsTotal),
+    hurts: traitScore.hurtingSettings.map(settingLabel).join(', '),
+    hurtsTotal: numberText(traitScore.hurtsTotal),
+    score: signedText(traitScore.score),
+    sign: signOf(traitScore.score),
+  };
 }
 
 function percentageIn(citizen: Citizen, trait: TraitName, setting: string): number {

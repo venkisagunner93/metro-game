@@ -7,11 +7,12 @@ Folders are named after what they're about. Each test sits next to the file it t
 ```
 src/
   config.ts            numbers the whole game shares: map size, city origin, camera start
-  pages/               the four pages, each an HTML file and the script that starts it;
+  pages/               the five pages, each an HTML file and the script that starts it;
                        Vite serves this folder as the site root (src/pages/city.html is /city.html)
     index.html + game.ts         the map editor: wires model, renderer, game and panels
-    district.html + district.ts  the District layer screen
-    city.html + city.ts          the City layer screen
+    people.html + people.ts      the People page: the city's citizens, read from the saved city
+    district.html + district.ts  the District layer screen (not linked from the map for now)
+    city.html + city.ts          the City layer screen (not linked from the map for now)
     benchmark.html + benchmark.ts  the large-world fly-through
   styles/              each page's stylesheet, imported by its script
 
@@ -43,7 +44,7 @@ src/
     freeway-planning/    the planner's routes and its zoomable view
     people/              the city's citizens: the ten a new city starts with are data
                          (starting-citizens.json), and person-view.ts turns a citizen into
-                         the words the People panel shows
+                         what the People page shows
 
   render/              Three.js: draws the model, never changes it
     city-renderer.ts     front door: applies model changes, fog, per-frame work
@@ -54,7 +55,8 @@ src/
                          ramps, freeways
     animation/           things that move: cars and chimney smoke
 
-  ui/                  DOM panels: tool rail, status bar, alerts, selection, people, planner, camera
+  ui/                  DOM panels: tool rail, status bar, alerts, selection, planner, camera
+  people-screen/       the People page's content
   layer-screens/       the District and City screens' content and widgets
   benchmark/           the benchmark's world (towns, freeways) and frame statistics
 e2e/                   Playwright browser tests
