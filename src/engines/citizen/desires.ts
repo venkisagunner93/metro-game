@@ -65,7 +65,8 @@ export type CitizenDesires = Record<Desire, DesireResult>;
 /** A citizen's desire to study and to work, each with the trait-by-trait working behind it.
     Refuses traits whose percentages are negative or do not add up to 100. */
 export function desiresOf(traits: CitizenTraits, traitFlags: TraitFlags = TRAIT_FLAGS): CitizenDesires {
-  checkTraits(traits);
+  const unchecked: unknown = traits;
+  checkTraits(unchecked);
   return {
     study: desireFor('study', traits, traitFlags),
     work: desireFor('work', traits, traitFlags),
