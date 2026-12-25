@@ -169,7 +169,8 @@ export class MemorySaveBackend implements SaveBackend {
   }
 }
 
-const DATABASE_NAME = 'metro-game';
+/** Cities saved before a new city started as empty land sit under the old name, 'metro-game', untouched. */
+const DATABASE_NAME = 'metro-game-2';
 const DATABASE_VERSION = 1;
 const STATE_STORE = 'state';
 const CHUNK_STORE = 'chunks';

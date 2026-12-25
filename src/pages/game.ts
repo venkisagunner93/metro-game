@@ -5,6 +5,7 @@ import '../styles/game.css';
 import { GRID_SIZE, HALF_GRID } from '../config';
 import { FreewayPlanBook } from '../game/freeway-planning/freeway-plan-book';
 import { GameSession } from '../game/game-session';
+import { People } from '../game/people/people';
 import { IndexedDbSaveBackend, MemorySaveBackend, SaveGame } from '../game/save-game';
 import { SimulationClock, streetCarsFor } from '../game/simulation-clock';
 import { applyCameraViewFromAddress, installTestHandle } from '../game/test-handle';
@@ -21,6 +22,7 @@ import { AlertsPanel } from '../ui/alerts-panel';
 import { CameraPanel, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR } from '../ui/camera-panel';
 import { isTypingTarget, requireElement } from '../ui/dom-helpers';
 import { FreewayPlannerPanel } from '../ui/freeway-planner-panel';
+import { PeoplePanel } from '../ui/people-panel';
 import { SelectionPanel } from '../ui/selection-panel';
 import { StatusBar } from '../ui/status-bar';
 import { ToolRail } from '../ui/tool-rail';
@@ -59,8 +61,18 @@ async function startGame(): Promise<void> {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const random = new SystemRandom();
 
+  // A city starts as empty land with ten people. Port Ashford, ready built, is still there for
+  // tests and comparisons: add ?start=port-ashford to the address.
+  const startsBuilt = new URLSearchParams(window.location.search).get('start') === 'port-ashford';
+
   // Model: the simulated city; renderer: draws it.
   const model = new CityModel(random);
+  const people = new People();
+  const startCity = () => {
+    if (startsBuilt) model.newCity();
+    else model.startEmpty();
+    people.reset();
+  };
   const renderer = new CityRenderer(world, model, random, reducedMotion);
   const skyCycle = new SkyCycle(world, stage, reducedMotion);
   const cameraRig = new CameraRig(world);
@@ -71,7 +83,7 @@ async function startGame(): Promise<void> {
   const mapPointer = new MapPointer(canvas, world.camera, toolController);
   const planBook = new FreewayPlanBook(model, renderer, session);
 
-  // Carry on with the saved city, or start Port Ashford.
+  // Carry on with the saved city, or start a new one.
   const saveGame = new SaveGame(model, planBook, (await IndexedDbSaveBackend.open()) ?? new MemorySaveBackend(), GRID_SIZE);
   const slowLoadNotice = setTimeout(() => {
     loadingMessage.textContent = 'Still loading your saved city… If this doesn\u2019t finish, close other tabs of the game and reload.';
@@ -80,7 +92,7 @@ async function startGame(): Promise<void> {
     console.warn('The saved city could not be loaded; starting a new one', error);
     return false;
   });
-  if (!loaded) model.newCity();
+  if (!loaded) startCity();
   renderer.sync();
   renderer.syncTraffic(loaded ? streetCarsFor(model.simulation.statistics().population) : STARTING_STREET_CARS);
   loadingMessage.hidden = true;
@@ -103,13 +115,14 @@ async function startGame(): Promise<void> {
     model.treasury,
     () => { planner.open(); },
   );
-  new StatusBar(model, session, () => skyCycle.clockTime);
+  new StatusBar(model, session, () => skyCycle.clockTime, () => people.count);
+  new PeoplePanel(requireElement('people-panel', HTMLElement), people, session);
   new AlertsPanel(requireElement('alerts', HTMLElement), model, session);
   new SelectionPanel(requireElement('selection-panels', HTMLElement), model, session);
 
   requireElement('new-city-button', HTMLButtonElement).addEventListener('click', () => {
     toolController.cancelDrawing();
-    model.newCity();
+    startCity();
     saveGame.startNewCity();
     void saveGame.save();
     session.clearSelection();
@@ -124,7 +137,7 @@ async function startGame(): Promise<void> {
 
   // End-to-end tests read the game through this handle; it exists in development builds only.
   if (import.meta.env.DEV) {
-    installTestHandle(model, session, {
+    installTestHandle(model, session, people, {
       view: { camera: world.camera, target: world.controls.target },
       canvas,
       renderStats: () => ({

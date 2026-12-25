@@ -51,6 +51,16 @@ export class CityModel {
     this.simulation.onEndOfDay(() => { this.freeways.buildForOneDay(); });
   }
 
+  /** Replace the map with empty land: no roads, no buildings, no freeway. */
+  startEmpty(): void {
+    this.exitPlanner.reset();
+    this.namer.reset();
+    this.map.reset();
+    this.treasury.reset();
+    this.simulation.reset();
+    this.freeways.resetConstruction();
+  }
+
   /** Replace the map with a fresh Port Ashford. Freeway plans survive; their construction restarts. */
   newCity(): void {
     this.generator.generate();

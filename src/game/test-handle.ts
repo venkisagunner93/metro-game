@@ -1,10 +1,12 @@
-/* A read-only window into the running game for end-to-end tests. Installed in development
+/* A window into the running game for end-to-end tests. Installed in development
    builds only (see pages/game.ts), so production players never get it. */
 
 import * as THREE from 'three';
+import { createCitizen, type Citizen } from '../engines/citizen/citizen';
 import type { CityModel } from '../model/city/city-model';
 import { indexAt, worldX, worldZ } from '../model/map/grid';
 import type { GameSession } from './game-session';
+import type { People } from './people/people';
 
 export interface BlockReport {
   kind: string;
@@ -34,6 +36,10 @@ export interface MetroTestHandle {
   settleRendering(): void;
   /** Plan a freeway through these points (in blocks) and finish building it at once. */
   buildFreeway(points: readonly (readonly [number, number])[]): void;
+  /** The city's citizens, as copies. */
+  citizens(): Citizen[];
+  /** Change some of a citizen's attributes, as a game rule would. Invalid data is refused. */
+  changeCitizen(id: string, changes: Partial<Omit<Citizen, 'id'>>): void;
 }
 
 /** Numbers from the renderer, for budget checks. */
@@ -70,7 +76,7 @@ export interface TestHandleSources {
   settleRendering: () => void;
 }
 
-export function installTestHandle(model: CityModel, session: GameSession, sources: TestHandleSources): void {
+export function installTestHandle(model: CityModel, session: GameSession, people: People, sources: TestHandleSources): void {
   const { view, canvas, renderStats, saveNow, buildFreeway, settleRendering } = sources;
   const { camera } = view;
   const projected = new THREE.Vector3();
@@ -102,6 +108,13 @@ export function installTestHandle(model: CityModel, session: GameSession, source
     settleRendering,
     drawRoad(from, to, tier) {
       return model.editor.buildRoad(model.editor.planRoad(indexAt(from[0], from[1]), indexAt(to[0], to[1]), tier));
+    },
+    citizens: () => people.citizens.map(createCitizen),
+    changeCitizen(id, changes) {
+      const citizen = people.find(id);
+      if (!citizen) throw new Error(`No citizen has the id ${id}`);
+      Object.assign(citizen, createCitizen({ ...citizen, ...changes }));
+      session.notifyChanged();
     },
   };
 }

@@ -25,7 +25,7 @@
     <!-- The 3D map. The canvas fills it; every panel floats on top. -->
     <main id="map-stage" class="map-stage" tabindex="0" aria-label="3D city map. W A S D or arrow keys move, Q and E turn.">
       <canvas id="map-canvas" class="map-canvas" aria-label="3D city map"></canvas>
-      <div id="loading-message" class="loading-message">Building Port Ashford…</div>
+      <div id="loading-message" class="loading-message">Loading the city…</div>
 
       <div class="map-top-left">
         <div class="tool-chip">
@@ -35,6 +35,8 @@
         </div>
         <!-- Building properties or a block summary, while the Select tool is active -->
         <div id="selection-panels" class="selection-panels"></div>
+        <!-- The city's people, one row each. Filled in by ui/people-panel.ts -->
+        <div id="people-panel" class="people-panel-holder"></div>
       </div>
 
       <div class="controls-hint">

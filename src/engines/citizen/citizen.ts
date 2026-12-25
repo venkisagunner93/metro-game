@@ -62,6 +62,11 @@ export function saveCitizens(citizens: readonly Citizen[]): string {
 /** Citizens back from JSON text, each one checked. Refuses two citizens with the same id. */
 export function loadCitizens(json: string): Citizen[] {
   const saved: unknown = JSON.parse(json);
+  return citizensFrom(saved);
+}
+
+/** Citizens from data already read (a data file, say), each one checked. */
+export function citizensFrom(saved: unknown): Citizen[] {
   if (!Array.isArray(saved)) throw new Error('The saved citizens must be a list');
   const citizens = saved.map(readCitizen);
   const seen = new Set<string>();

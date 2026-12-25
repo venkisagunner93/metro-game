@@ -7,12 +7,15 @@ const OPEN_ROAD_START = { column: CITY_ORIGIN + 30, row: CITY_ORIGIN + 18 };
 const OPEN_ROAD_END = { column: CITY_ORIGIN + 34, row: CITY_ORIGIN + 18 };
 const OPEN_ZONE_BLOCK = { column: CITY_ORIGIN + 32, row: CITY_ORIGIN + 21 };
 
+/** Port Ashford, ready built: most tests here need its roads and buildings. */
+const PORT_ASHFORD = '/?start=port-ashford';
+
 /** Load the game and fail the test on any script error. */
-async function openGame(page: Page): Promise<string[]> {
+async function openGame(page: Page, address = PORT_ASHFORD): Promise<string[]> {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
-  await page.goto('/');
+  await page.goto(address);
   await expect(page.locator('#loading-message')).toBeHidden();
   await page.waitForFunction(() => window.metroTest !== undefined);
   return errors;
@@ -57,6 +60,59 @@ test('loads Port Ashford without errors and shows live city numbers', async ({ p
   expect(errors).toEqual([]);
 });
 
+test('a new city is empty land with ten people, and the People panel follows them as they change', async ({ page }) => {
+  const errors = await openGame(page, '/');
+  // Nothing is built.
+  expect(await page.evaluate(() => window.metroTest?.firstBuildingBlock() ?? null)).toBeNull();
+  expect(await blockAt(page, { column: CITY_ORIGIN + 13, row: CITY_ORIGIN + 13 })).toMatchObject({ kind: 'grass' });
+  await expect(page.locator('#population-value')).toHaveText('10');
+
+  const rows = page.locator('.person');
+  await expect(rows).toHaveCount(10);
+  const maya = rows.nth(0);
+  await expect(maya).toContainText('Maya');
+  await expect(maya).toContainText('14 years');
+  await expect(maya).toContainText('Looking for work');
+  await expect(maya).toContainText('Study −27.5');
+  await expect(maya).toContainText('Work +42.5');
+  await expect(rows.nth(1)).toContainText('Omar');
+  await expect(rows.nth(1)).toContainText('Study +37.5');
+
+  // Opening a person shows the reason behind each desire.
+  await maya.locator('summary').click();
+  await expect(maya).toContainText('Drive −60: measured helps (20); content, risk taker hurt (80)');
+  await expect(maya).toContainText('No home');
+
+  // Time runs without errors on empty land, and the people are still there.
+  await page.getByRole('button', { name: 'Fastest' }).click();
+  await page.waitForFunction(() => (window.metroTest?.day() ?? 0) > 90);
+  await expect(rows).toHaveCount(10);
+
+  // When a citizen changes, the row changes with it, and stays open.
+  await page.evaluate(() => {
+    window.metroTest?.changeCitizen('citizen-1', {
+      ageMonths: 171,
+      health: 55,
+      traits: {
+        drive: { content: 10, measured: 20, riskTaker: 70 },
+        moneyHabit: { stingy: 5, balanced: 25, lavish: 70 },
+        lifestyle: { lazy: 10, social: 60, partyAnimal: 30 },
+        politics: { left: 60, center: 30, right: 10 },
+        temperament: { calm: 85, anxious: 15, hotHeaded: 0 },
+      },
+    });
+  });
+  await expect(maya).toContainText('14 years, 3 months');
+  await expect(maya).toContainText('Study +5');
+  await expect(maya.locator('.person-fact', { hasText: 'Health' })).toContainText('55');
+  await expect(maya).toHaveAttribute('open', '');
+
+  // A new city starts the ten again.
+  await page.getByRole('button', { name: 'New city' }).click();
+  await expect(rows.nth(0)).toContainText('Study −27.5');
+  expect(errors).toEqual([]);
+});
+
 test('stays within the draw-call budget on a 2,560-block map', async ({ page }) => {
   const errors = await openGame(page);
   // Pulled right back, the widest set of chunks is on screen.
@@ -88,6 +144,7 @@ test('keeps the city between visits, and forgets it for a new city', async ({ pa
   await page.waitForFunction(() => window.metroTest !== undefined);
   expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'I' });
   expect(await page.evaluate(() => window.metroTest?.balance())).toBe(balance);
+  await expect(page.locator('#population-value')).toHaveText('10');
 
   await page.getByRole('button', { name: 'New city' }).click();
   await page.evaluate(() => window.metroTest?.saveNow());

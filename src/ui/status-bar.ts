@@ -1,5 +1,5 @@
-/* The bottom bar: date and time, game speed, treasury, population, jobs, unemployment,
-   demand bars and the two approval rings. */
+/* The bottom bar: date and time, game speed, treasury, population (the number of citizens), jobs,
+   unemployment, demand bars and the two approval rings. */
 
 import type { GameSession } from '../game/game-session';
 import { SPEED_OPTIONS, type GameSpeed } from '../game/game-speed';
@@ -39,6 +39,8 @@ export class StatusBar {
     private readonly session: GameSession,
     /** "HH:MM" from the sky's day cycle. */
     private readonly clockTime: () => string,
+    /** How many citizens the city has. */
+    private readonly peopleCount: () => number,
   ) {
     this.speedButtons = new PillButtonGroup<GameSpeed>(requireElement('speed-buttons', HTMLElement), SPEED_OPTIONS, session.speed, (speed) => { session.speed = speed; });
     session.subscribe(() => { this.render(); });
@@ -57,7 +59,7 @@ export class StatusBar {
     this.flow.textContent = monthlyFlow ? `${monthlyFlow >= 0 ? '+' : '−'}$${Math.abs(monthlyFlow).toFixed(1)}M/mo` : '';
     this.flow.style.color = monthlyFlow >= 0 ? '#7FD6A4' : '#F19A8F';
 
-    this.population.textContent = formatCount(stats.population);
+    this.population.textContent = formatCount(this.peopleCount());
     this.jobs.textContent = formatCount(stats.jobs);
     this.unemployment.textContent = `${stats.unemployment.toFixed(1)}%`;
 

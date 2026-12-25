@@ -41,6 +41,9 @@ src/
   game/                the player's side: session, game speed, clock, saving, test handle
     tools/               the tool catalogue and the controller that applies tools to the map
     freeway-planning/    the planner's routes and its zoomable view
+    people/              the city's citizens: the ten a new city starts with are data
+                         (starting-citizens.json), and person-view.ts turns a citizen into
+                         the words the People panel shows
 
   render/              Three.js: draws the model, never changes it
     city-renderer.ts     front door: applies model changes, fog, per-frame work
@@ -51,7 +54,7 @@ src/
                          ramps, freeways
     animation/           things that move: cars and chimney smoke
 
-  ui/                  DOM panels: tool rail, status bar, alerts, selection, planner, camera
+  ui/                  DOM panels: tool rail, status bar, alerts, selection, people, planner, camera
   layer-screens/       the District and City screens' content and widgets
   benchmark/           the benchmark's world (towns, freeways) and frame statistics
 e2e/                   Playwright browser tests
@@ -61,6 +64,8 @@ docker/                everything Docker: compose file, production and dev image
 ```
 
 Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing; `engines` depends on nothing either.
+
+A new city is empty land with ten people. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
 Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
 
 [← Documentation index](README.md)
