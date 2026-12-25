@@ -1,12 +1,13 @@
 /* A citizen's personality: five traits, each a mix of three settings.
-   The citizen holds a percentage for each setting, and the three percentages of a trait add up to 100. */
+   The citizen holds a percentage for each setting, and the three percentages of a trait add up to 100.
+   Traits change during the game, so nothing worked out from them is ever kept: ask again each time. */
 
 /** Every trait and its three settings, in the order they are always listed. */
 export const TRAIT_SETTINGS = {
   drive: ['content', 'measured', 'riskTaker'],
   moneyHabit: ['stingy', 'balanced', 'lavish'],
   lifestyle: ['lazy', 'social', 'partyAnimal'],
-  political: ['left', 'center', 'right'],
+  politics: ['left', 'center', 'right'],
   temperament: ['calm', 'anxious', 'hotHeaded'],
 } as const;
 
@@ -21,9 +22,8 @@ export type CitizenTraits = { readonly [Trait in TraitName]: TraitMix<Trait> };
 
 export const TRAIT_NAMES = Object.keys(TRAIT_SETTINGS) as TraitName[];
 
-/** A trait's percentages must add up to 100. Three values each written to one decimal place
-    (33.3 / 33.3 / 33.3) can be off by this much together, so that much is let through. */
-export const SUM_TOLERANCE = 0.15;
+/** A trait's percentages must add up to 100; this much is let through for rounding. */
+export const SUM_TOLERANCE = 0.01;
 
 /** The settings of one trait, in order. */
 export function settingsOf(trait: TraitName): readonly string[] {

@@ -8,14 +8,14 @@ function citizen(
   drive: [number, number, number],
   moneyHabit: [number, number, number],
   lifestyle: [number, number, number],
-  political: [number, number, number],
+  politics: [number, number, number],
   temperament: [number, number, number],
 ): CitizenTraits {
   return {
     drive: { content: drive[0], measured: drive[1], riskTaker: drive[2] },
     moneyHabit: { stingy: moneyHabit[0], balanced: moneyHabit[1], lavish: moneyHabit[2] },
     lifestyle: { lazy: lifestyle[0], social: lifestyle[1], partyAnimal: lifestyle[2] },
-    political: { left: political[0], center: political[1], right: political[2] },
+    politics: { left: politics[0], center: politics[1], right: politics[2] },
     temperament: { calm: temperament[0], anxious: temperament[1], hotHeaded: temperament[2] },
   };
 }
@@ -32,20 +32,16 @@ describe('desires from traits', () => {
     const desires = desiresOf(MAYA);
     expect(scores(desires, 'study')).toEqual([-60, -40, 20, -30]);
     expect(desires.study.value).toBe(-27.5);
-    expect(desires.study.wanted).toBe(false);
     expect(scores(desires, 'work')).toEqual([80, 100, 20, -30]);
     expect(desires.work.value).toBe(42.5);
-    expect(desires.work.wanted).toBe(true);
   });
 
   it('Omar wants to study and wants to work', () => {
     const desires = desiresOf(OMAR);
     expect(scores(desires, 'study')).toEqual([-50, 90, 20, 90]);
     expect(desires.study.value).toBe(37.5);
-    expect(desires.study.wanted).toBe(true);
     expect(scores(desires, 'work')).toEqual([-40, 100, 20, 90]);
     expect(desires.work.value).toBe(42.5);
-    expect(desires.work.wanted).toBe(true);
   });
 
   it('explains each trait: what helps, what hurts, and the score', () => {
@@ -63,7 +59,7 @@ describe('desires from traits', () => {
     expect(temperament).toMatchObject({ trait: 'temperament', helpsTotal: 35, hurtsTotal: 65, hurtingSettings: ['hotHeaded'] });
   });
 
-  it('uses four traits and leaves political out', () => {
+  it('uses four traits and leaves politics out', () => {
     const desires = desiresOf(MAYA);
     const used = ['drive', 'moneyHabit', 'lifestyle', 'temperament'];
     expect(desires.study.traits.map((traitScore) => traitScore.trait)).toEqual(used);
@@ -71,10 +67,11 @@ describe('desires from traits', () => {
   });
 
   it('works out an even mix', () => {
-    const even: [number, number, number] = [33.3, 33.3, 33.3];
+    const third = 100 / 3;
+    const even: [number, number, number] = [third, third, third];
     const desires = desiresOf(citizen(even, even, even, even, even));
-    const expectedStudy = [-33.3, 33.3, -33.3, 33.3];
-    const expectedWork = [33.3, 99.9, -33.3, 33.3];
+    const expectedStudy = [-third, third, -third, third];
+    const expectedWork = [third, 100, -third, third];
     scores(desires, 'study').forEach((score, position) => {
       expect(score).toBeCloseTo(expectedStudy[position] ?? Number.NaN, 6);
     });
@@ -82,8 +79,7 @@ describe('desires from traits', () => {
       expect(score).toBeCloseTo(expectedWork[position] ?? Number.NaN, 6);
     });
     expect(desires.study.value).toBeCloseTo(0, 6);
-    expect(desires.study.wanted).toBe(false);
-    expect(desires.work.value).toBeCloseTo(33.3, 6);
+    expect(desires.work.value).toBeCloseTo(third, 6);
   });
 
   it('gives the same answer every time', () => {
@@ -136,17 +132,28 @@ describe('signs from the flags', () => {
   });
 });
 
-describe('political', () => {
+describe('politics', () => {
   it('never changes either desire', () => {
     const baseline = desiresOf(MAYA);
-    for (const political of [[100, 0, 0], [0, 100, 0], [0, 0, 100], [20, 30, 50]] as [number, number, number][]) {
-      const sameButPolitical: CitizenTraits = { ...MAYA, political: { left: political[0], center: political[1], right: political[2] } };
-      expect(desiresOf(sameButPolitical)).toEqual(baseline);
+    for (const politics of [[100, 0, 0], [0, 100, 0], [0, 0, 100], [20, 30, 50]] as [number, number, number][]) {
+      const sameButPolitics: CitizenTraits = { ...MAYA, politics: { left: politics[0], center: politics[1], right: politics[2] } };
+      expect(desiresOf(sameButPolitics)).toEqual(baseline);
     }
   });
 
   it('stays on the citizen', () => {
-    expect(MAYA.political).toEqual({ left: 60, center: 30, right: 10 });
+    expect(MAYA.politics).toEqual({ left: 60, center: 30, right: 10 });
+  });
+});
+
+describe('traits that change', () => {
+  it('a desire follows the traits as they are now', () => {
+    const before = desiresOf(MAYA);
+    const calmer: CitizenTraits = { ...MAYA, temperament: { calm: 70, anxious: 15, hotHeaded: 15 } };
+    const after = desiresOf(calmer);
+    expect(before.study.value).toBe(-27.5);
+    expect(after.study.value).toBe(-2.5);
+    expect(desiresOf(MAYA).study.value).toBe(-27.5);
   });
 });
 
@@ -160,8 +167,13 @@ describe('invalid percentages', () => {
     expect(() => desiresOf({ ...MAYA, moneyHabit: { stingy: -10, balanced: 40, lavish: 70 } })).toThrow(/moneyHabit: stingy.*negative/);
   });
 
-  it('rejects a bad political mix too, though no desire uses it', () => {
-    expect(() => desiresOf({ ...MAYA, political: { left: 60, center: 30, right: 30 } })).toThrow(/political/);
+  it('rejects a bad politics mix too, though no desire uses it', () => {
+    expect(() => desiresOf({ ...MAYA, politics: { left: 60, center: 30, right: 30 } })).toThrow(/politics/);
+  });
+
+  it('allows 0.01 for rounding and no more', () => {
+    expect(() => desiresOf({ ...MAYA, drive: { content: 10, measured: 20, riskTaker: 69.995 } })).not.toThrow();
+    expect(() => desiresOf({ ...MAYA, drive: { content: 10, measured: 20, riskTaker: 69.9 } })).toThrow(/drive/);
   });
 
   it('rejects a missing or not-a-number percentage', () => {

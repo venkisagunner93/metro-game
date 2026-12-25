@@ -33,9 +33,9 @@ src/
 
   engines/             the engines behind the city's life: headless (no screen, no renderer,
                        no map), unit tested; ESLint stops them importing UI or map code
-    citizen/             a citizen's five traits (traits.ts), and the desire to study and to
-                         work that follows from them (desires.ts); the yes/no flags behind
-                         the maths are data (trait-flags.json)
+    citizen/             a citizen's five traits (traits.ts), the desire to study and to
+                         work that follows from them (desires.ts), and what they then do (activity.ts);
+                         the yes/no flags behind the maths are data (trait-flags.json)
 
   game/                the player's side: session, game speed, clock, saving, test handle
     tools/               the tool catalogue and the controller that applies tools to the map

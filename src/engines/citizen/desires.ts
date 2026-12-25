@@ -7,7 +7,8 @@
 
    For one trait: score = the percentages pulling towards, minus the percentages pulling away.
    The desire is the average of the scores of the traits that have flags, from -100 to +100.
-   Above 0 the citizen wants it. Nothing here is random. */
+   Nothing here is random, and nothing is remembered: traits change during the game, so a desire
+   is worked out afresh from the traits as they are now. */
 
 import traitFlagsFile from './trait-flags.json';
 import { checkTraits, percentageOf, settingsOf, TRAIT_NAMES, type CitizenTraits, type SettingOf, type TraitName } from './traits';
@@ -22,7 +23,7 @@ export interface SettingFlags {
   readonly patience: boolean;
 }
 
-/** The flags of every setting, trait by trait. A trait left out (political) plays no part in any desire. */
+/** The flags of every setting, trait by trait. A trait left out (politics) plays no part in any desire. */
 export type TraitFlags = { readonly [Trait in TraitName]?: Readonly<Record<SettingOf<Trait>, SettingFlags>> };
 
 /** The flags the game uses, read from trait-flags.json. */
@@ -55,8 +56,6 @@ export interface TraitScore {
 export interface DesireResult {
   /** The average of the trait scores: -100 to +100. */
   value: number;
-  /** Above 0: the citizen wants it. */
-  wanted: boolean;
   /** One entry for each trait that has flags, so the value can be explained. */
   traits: TraitScore[];
 }
@@ -82,7 +81,7 @@ function desireFor(desire: Desire, traits: CitizenTraits, traitFlags: TraitFlags
   let sumOfScores = 0;
   for (const traitScore of traitScores) sumOfScores += traitScore.score;
   const value = traitScores.length > 0 ? sumOfScores / traitScores.length : 0;
-  return { value, wanted: value > 0, traits: traitScores };
+  return { value, traits: traitScores };
 }
 
 function scoreTrait(
