@@ -1,0 +1,22 @@
+{
+  "drive": {
+    "content": { "effort": false, "patience": true },
+    "measured": { "effort": true, "patience": true },
+    "riskTaker": { "effort": true, "patience": false }
+  },
+  "moneyHabit": {
+    "stingy": { "effort": true, "patience": true },
+    "balanced": { "effort": true, "patience": true },
+    "lavish": { "effort": true, "patience": false }
+  },
+  "lifestyle": {
+    "lazy": { "effort": false, "patience": true },
+    "social": { "effort": true, "patience": true },
+    "partyAnimal": { "effort": false, "patience": false }
+  },
+  "temperament": {
+    "calm": { "effort": true, "patience": true },
+    "anxious": { "effort": true, "patience": true },
+    "hotHeaded": { "effort": false, "patience": false }
+  }
+}

@@ -31,6 +31,12 @@ src/
     save/                saved-city snapshots: capture and restore
     shared/              seeded random numbers
 
+  engines/             the engines behind the city's life: headless (no screen, no renderer,
+                       no map), unit tested; ESLint stops them importing UI or map code
+    citizen/             a citizen's five traits (traits.ts), and the desire to study and to
+                         work that follows from them (desires.ts); the yes/no flags behind
+                         the maths are data (trait-flags.json)
+
   game/                the player's side: session, game speed, clock, saving, test handle
     tools/               the tool catalogue and the controller that applies tools to the map
     freeway-planning/    the planner's routes and its zoomable view
@@ -53,7 +59,7 @@ docker/                everything Docker: compose file, production and dev image
 .devcontainer/         VS Code's pointer to the dev image (it only looks here)
 ```
 
-Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing.
+Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing; `engines` depends on nothing either.
 Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
 
 [← Documentation index](README.md)
