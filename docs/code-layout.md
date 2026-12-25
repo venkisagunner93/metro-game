@@ -2,7 +2,7 @@
 
 Where everything lives, and which way dependencies point.
 
-Folders are named after what they're about. Each test sits next to the file it tests.
+Folders are named after what they're about. Tests live outside `src`, in `tests/`.
 
 ```
 src/
@@ -59,7 +59,10 @@ src/
   people-screen/       the People page's content
   layer-screens/       the District and City screens' content and widgets
   benchmark/           the benchmark's world (towns, freeways) and frame statistics
-e2e/                   Playwright browser tests
+tests/
+  unit/                Vitest unit tests, in the same folders as the files they test
+                       (src/model/roads/road-path.ts is tested by tests/unit/model/roads/road-path.test.ts)
+  e2e/                 Playwright browser tests
 docs/                  this documentation
 docker/                everything Docker: compose file, production and dev images, nginx settings
 .devcontainer/         VS Code's pointer to the dev image (it only looks here)

@@ -28,7 +28,7 @@ camera over them, and reports frame rate, frame times, draw calls and memory aga
 in `window.benchmarkResult`. `?seconds=N` sets the flight's length.
 
 With the dev server running, open http://localhost:5173/benchmark.html on the machine you want to
-measure. The end-to-end suite runs a short flight too (`e2e/benchmark.spec.ts`); it uses a software
+measure. The end-to-end suite runs a short flight too (`tests/e2e/benchmark.spec.ts`); it uses a software
 renderer, so there it checks the world's size, draw calls and memory, and only reports frame rate.
 
 [← Documentation index](README.md)

@@ -41,7 +41,7 @@ export default defineConfig({
   },
   test: {
     root: projectFolder,
-    include: ['src/**/*.test.ts'],
+    include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
   },
 });

@@ -17,7 +17,7 @@ Run these in the dev container's terminal (see [Getting started](getting-started
 
 ## Unit tests
 
-Tests sit next to the file they test (`city-map.ts` and `city-map.test.ts`). Anything that can be
+Tests live in `tests/unit/`, in the same folders as the files they test (`src/model/map/city-map.ts` is tested under `tests/unit/model/map/`). Anything that can be
 computed without a renderer or a DOM lives in `src/model/` and is unit tested.
 
 ## End-to-end tests
