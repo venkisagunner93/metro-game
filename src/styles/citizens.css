@@ -130,6 +130,7 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
 .status-studying { background: #26344A; color: #B9D0F7; }
 .status-lookingForWork { background: #46391B; color: #F5C46B; }
 .status-working { background: #1F3D29; color: #A9E3B4; }
+.status-retired { background: #3A2F4D; color: #D6C2F5; }
 .status-idle, .status-died { background: #3A3F48; color: var(--text-soft); }
 
 /* a phone: the graph first, everything under it, and the panel from the bottom */

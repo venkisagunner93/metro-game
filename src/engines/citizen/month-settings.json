@@ -5,6 +5,7 @@
   "foodPerMonth": 600,
   "extrasPercent": { "stingy": 20, "balanced": 60, "lavish": 100 },
   "finishingAge": { "elementary": 11, "middle": 14, "high": 18, "university": 22 },
+  "retirementAge": 60,
   "healthLostPerMonth": { "under40": 0.02, "from40To64": 0.05, "from65": 0.1 },
   "extraHealthLostIfUnpaid": 1,
   "newFaceChancePercent": 10,

@@ -13,7 +13,7 @@ export const EDUCATION_LEVELS = ['none', 'elementary', 'middle', 'high', 'univer
 /** The highest level finished. */
 export type Education = (typeof EDUCATION_LEVELS)[number];
 
-export const STATUSES = ['studying', 'lookingForWork', 'working', 'idle'] as const;
+export const STATUSES = ['studying', 'lookingForWork', 'working', 'idle', 'retired'] as const;
 export type Status = (typeof STATUSES)[number];
 
 export const SEXES = ['female', 'male'] as const;

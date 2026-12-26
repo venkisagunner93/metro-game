@@ -19,6 +19,8 @@ export interface MonthSettings {
   readonly extrasPercent: Readonly<Record<SettingOf<'moneyHabit'>, number>>;
   /** The age, in years, at which each school level is finished. */
   readonly finishingAge: Readonly<Record<Exclude<Education, 'none'>, number>>;
+  /** In years. From then on nobody works, studies or looks for work. */
+  readonly retirementAge: number;
   /** By age in years. */
   readonly healthLostPerMonth: { readonly under40: number; readonly from40To64: number; readonly from65: number };
   /** On top of the loss for their age, in a month when food or rent was not fully paid. */

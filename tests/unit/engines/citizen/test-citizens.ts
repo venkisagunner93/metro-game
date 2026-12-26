@@ -1,7 +1,9 @@
 /* Citizens for the engine's tests: Maya, Omar, someone idle, and cities made of them. */
 
+import type { MoneyRecord } from '../../../../src/engines/citizen/bills';
 import { createCitizen, type Citizen } from '../../../../src/engines/citizen/citizen';
-import type { CitizensState } from '../../../../src/engines/citizen/living-citizens';
+import { LivingCitizens, type CitizensState } from '../../../../src/engines/citizen/living-citizens';
+import type { MonthResult } from '../../../../src/engines/citizen/month';
 import { MONTH_SETTINGS, type MonthSettings } from '../../../../src/engines/citizen/month-settings';
 import type { CitizenTraits } from '../../../../src/engines/citizen/traits';
 
@@ -47,6 +49,11 @@ export const IDLE = createCitizen({ ...MAYA, id: 'idle', firstName: 'Idle', addr
 /** The game's numbers, but nobody moves to the city. */
 export const NOBODY_ARRIVES: MonthSettings = { ...MONTH_SETTINGS, newcomersPerYear: 0 };
 
+/** Nothing happens by chance (no births or newcomers, meetings that lead nowhere, nobody loses touch), and nobody's traits move. */
+export const NO_CHANCE: MonthSettings = {
+  ...NOBODY_ARRIVES, childChancePercent: 0, coupleChancePercent: { manAndWoman: 0, sameSex: 0 }, friendsCoupleChancePercent: { manAndWoman: 0, sameSex: 0 }, losesTouchPercent: 0, alikeForFriendsPercent: 101, influenceSpeedPercent: 0,
+};
+
 /** What someone working has. */
 export const WORKING = { status: 'working', job: { roleId: 'helper', companyId: 'placeholder' } } as const;
 
@@ -57,4 +64,25 @@ export function citizenLike(citizen: Citizen, changes: Partial<Citizen> = {}): C
 
 export function cityOf(citizens: readonly Citizen[], changes: Partial<CitizensState> = {}): CitizensState {
   return { seed: 1, monthsLived: 0, nextId: 1000, citizens: citizens.map((citizen) => createCitizen(citizen)), births: {}, ...changes };
+}
+
+/** The city once these children are born to these parents. */
+export function withChildren(citizens: readonly Citizen[], births: readonly { child: Citizen; parents: readonly string[] }[]): CitizensState {
+  const before = cityOf(citizens);
+  const living = new LivingCitizens(before);
+  for (const { child: born, parents } of births) living.addNewborn(born, living.living(parents));
+  return { ...living.stateAfter(before), monthsLived: 0 };
+}
+
+export function find(result: MonthResult | CitizensState, id: string): Citizen {
+  const citizens = 'state' in result ? result.state.citizens : result.citizens;
+  const citizen = citizens.find((candidate) => candidate.id === id);
+  if (!citizen) throw new Error(`${id} is not in the city`);
+  return citizen;
+}
+
+export function moneyOf(result: MonthResult, id: string): MoneyRecord {
+  const record = result.money.find((candidate) => candidate.citizenId === id);
+  if (!record) throw new Error(`${id} has no money record`);
+  return record;
 }

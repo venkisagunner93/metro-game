@@ -39,10 +39,11 @@ src/
                          from the traits (desires.ts); the yes/no flags behind the maths are
                          data (trait-flags.json). status.ts decides what they do from their
                          desires, and month.ts lives one month, step by step: bills.ts (money,
-                         home by home), deaths.ts, meetings.ts (friends and couples),
-                         births.ts, influence.ts (citizens changing each other's traits, with
-                         who listens to whom in listening.json) and newcomers.ts (who moves
-                         here), with their numbers in month-settings.json. random-citizen.ts
+                         home by home), help-for-parents.ts (children paying for retired
+                         parents who ran out of money), deaths.ts, meetings.ts (friends and
+                         couples), births.ts, influence.ts (citizens changing each other's
+                         traits, with who listens to whom in listening.json) and newcomers.ts
+                         (who moves here), with their numbers in month-settings.json. random-citizen.ts
                          makes a citizen by chance, and last-names.ts says who takes
                          their partner's name. relatives.ts works out who is related from the birth
                          record, which never forgets anyone, living-citizens.ts knows

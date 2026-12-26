@@ -6,9 +6,12 @@
                       is split in half, and each spends their own share of it on extras
      anyone else      the same, on their own
    Rent is charged once per home. When the salaries do not cover the bills, savings do, each partner
-   paying in proportion to what they have. Savings never go below 0: what is missing goes unpaid. */
+   paying in proportion to what they have. Savings never go below 0: what is missing goes unpaid,
+   except that the children of retired citizens help them out (help-for-parents.ts), before spending
+   anything on extras. */
 
 import type { Citizen } from './citizen';
+import { helpFromChildren, type ShortOfMoney } from './help-for-parents';
 import { shareHome, type LivingCitizens } from './living-citizens';
 import { cents, dollars, splitEvenly } from './money';
 import { rentFor, salaryFor, type MonthSettings } from './month-settings';
@@ -24,12 +27,16 @@ export interface MoneyRecord {
   rent: number;
   childCosts: number;
   extras: number;
+  /** What they gave retired parents who had run out of money. */
+  toParents: number;
+  /** What their children gave them, for the same reason. */
+  fromChildren: number;
   /** What the partner put in for them, or less than 0 when they put in more than their half. */
   fromPartner: number;
   inherited: number;
   /** Bills that could not be paid. They are not owed later. */
   unpaid: number;
-  /** Income, fromPartner and inherited, less tax, food, rent, childCosts and extras. */
+  /** Income, fromChildren, fromPartner and inherited, less tax, food, rent, childCosts, extras and toParents. */
   wealthChange: number;
 }
 
@@ -38,7 +45,7 @@ export interface PaidBills {
   records: Map<string, MoneyRecord>;
   /** Everyone living in a home where a bill went unpaid. */
   inUnpaidHomes: Set<Citizen>;
-  /** Cents left this month after all bills and before extras, by citizen id: half each for a couple. Below 0 when short. */
+  /** Cents left this month after all bills and help for parents, and before extras, by citizen id: half each for a couple. Below 0 when short. */
   leftOver: Map<string, number>;
 }
 
@@ -49,16 +56,42 @@ interface Payers {
   rentCost: number;
 }
 
+/** What a month costs them, and what they have to pay it with. Cents. */
+interface Budget extends Payers {
+  people: { citizen: Citizen; income: number; tax: number; savings: number }[];
+  foodCost: number;
+  childCost: number;
+  allCosts: number;
+  /** After tax. */
+  salaries: number;
+  savings: number;
+}
+
 /** Everyone's money for the month: changes their wealth, and says where it went. */
 export function payBills(living: LivingCitizens, settings: MonthSettings): PaidBills {
   const bills: PaidBills = { records: new Map(), inUnpaidHomes: new Set(), leftOver: new Map() };
   for (const { id } of living.all) bills.records.set(id, emptyRecord(id));
-  for (const payers of everyoneWhoPays(living, settings)) pay(payers, living, settings, bills);
+  const budgets = [...everyoneWhoPays(living, settings)].map((payers) => budgetOf(payers, settings));
+
+  const canSpare = new Map<string, number>();
+  const short = new Map<Budget, ShortOfMoney>();
+  for (const budget of budgets) {
+    const { members, allCosts, salaries, savings } = budget;
+    afterOwnBills(budget).forEach((amount, position) => { canSpare.set(members[position]?.id ?? '', amount); });
+    const missing = allCosts - salaries - savings;
+    if (missing > 0 && members.some(({ status }) => status === 'retired')) short.set(budget, { members, missing });
+  }
+  const { received, given } = helpFromChildren([...short.values()], canSpare, living);
+
+  for (const budget of budgets) {
+    const shortOfMoney = short.get(budget);
+    pay(budget, (shortOfMoney && received.get(shortOfMoney)) ?? 0, given, living, settings, bills);
+  }
   return bills;
 }
 
 function emptyRecord(citizenId: string): MoneyRecord {
-  return { citizenId, income: 0, tax: 0, food: 0, rent: 0, childCosts: 0, extras: 0, fromPartner: 0, inherited: 0, unpaid: 0, wealthChange: 0 };
+  return { citizenId, income: 0, tax: 0, food: 0, rent: 0, childCosts: 0, extras: 0, toParents: 0, fromChildren: 0, fromPartner: 0, inherited: 0, unpaid: 0, wealthChange: 0 };
 }
 
 function everyoneWhoPays(living: LivingCitizens, settings: MonthSettings): Set<Payers> {
@@ -96,34 +129,53 @@ function everyoneWhoPays(living: LivingCitizens, settings: MonthSettings): Set<P
   return everyone;
 }
 
-function pay({ members, dependents, rentCost }: Payers, living: LivingCitizens, settings: MonthSettings, bills: PaidBills): void {
+function budgetOf(payers: Payers, settings: MonthSettings): Budget {
+  const { members, dependents, rentCost } = payers;
   const people = members.map((citizen) => {
     const income = cents(salaryFor(citizen.job, settings));
     return { citizen, income, tax: Math.round(income * settings.taxPercent / 100), savings: Math.max(0, cents(citizen.wealth)) };
   });
   const foodCost = cents(settings.foodPerMonth) * members.length;
   const childCost = cents(settings.childCostPerMonth) * dependents.length;
-  const allCosts = foodCost + rentCost + childCost;
-  const salaries = people.reduce((sum, { income, tax }) => sum + income - tax, 0);
-  const savings = people.reduce((sum, person) => sum + person.savings, 0);
+  return {
+    ...payers,
+    people,
+    foodCost,
+    childCost,
+    allCosts: foodCost + rentCost + childCost,
+    salaries: people.reduce((sum, { income, tax }) => sum + income - tax, 0),
+    savings: people.reduce((sum, person) => sum + person.savings, 0),
+  };
+}
 
-  // Food first, then rent, then the children, from the salaries and then from savings.
-  const available = salaries + savings;
+/** What each of them has once their own bills are paid: savings, and their half of what is left of the salaries. */
+function afterOwnBills({ people, allCosts, salaries, savings }: Budget): number[] {
+  const left = splitEvenly(Math.max(0, salaries - allCosts), people.length);
+  const fromSavings = splitBySavings(Math.min(savings, Math.max(0, allCosts - salaries)), people.map((person) => person.savings));
+  return people.map((person, position) => person.savings + (left[position] ?? 0) - (fromSavings[position] ?? 0));
+}
+
+/** `help` is what their children give them, and `given` what each citizen gives their own parents. */
+function pay(budget: Budget, help: number, given: ReadonlyMap<string, number>, living: LivingCitizens, settings: MonthSettings, bills: PaidBills): void {
+  const { members, dependents, people, foodCost, rentCost, childCost, allCosts, salaries, savings } = budget;
+  // Food first, then rent, then the children: from the salaries, then from savings, then from their children's help.
+  const available = salaries + savings + help;
   const food = Math.min(foodCost, available);
   const rent = Math.min(rentCost, available - food);
   const childCosts = Math.min(childCost, available - food - rent);
   const paid = food + rent + childCosts;
 
   const left = splitEvenly(salaries - allCosts, members.length);
-  const fromSavings = splitBySavings(Math.max(0, paid - salaries), people.map((person) => person.savings));
+  const fromSavings = splitBySavings(Math.max(0, paid - help - salaries), people.map((person) => person.savings));
   const half = (amount: number, position: number) => splitEvenly(amount, members.length)[position] ?? 0;
 
   people.forEach(({ citizen, income, tax }, position) => {
-    const leftHere = left[position] ?? 0;
+    const toParents = given.get(citizen.id) ?? 0;
+    const leftHere = (left[position] ?? 0) - toParents;
     // Extras come only out of what is left of this month's salaries, never out of savings.
-    const extras = salaries > allCosts ? Math.min(leftHere, Math.round(leftHere * extrasPercentOf(citizen, settings) / 100)) : 0;
-    const change = salaries > allCosts ? leftHere - extras : -(fromSavings[position] ?? 0);
-    const ownPart = income - tax - half(food, position) - half(rent, position) - half(childCosts, position) - extras;
+    const extras = leftHere > 0 ? Math.min(leftHere, Math.round(leftHere * extrasPercentOf(citizen, settings) / 100)) : 0;
+    const change = salaries > allCosts ? leftHere - extras : -(fromSavings[position] ?? 0) - toParents;
+    const ownPart = income - tax + half(help, position) - half(food, position) - half(rent, position) - half(childCosts, position) - extras - toParents;
     citizen.wealth = dollars(cents(citizen.wealth) + change);
     bills.leftOver.set(citizen.id, leftHere);
     bills.records.set(citizen.id, {
@@ -134,6 +186,8 @@ function pay({ members, dependents, rentCost }: Payers, living: LivingCitizens, 
       rent: dollars(half(rent, position)),
       childCosts: dollars(half(childCosts, position)),
       extras: dollars(extras),
+      toParents: dollars(toParents),
+      fromChildren: dollars(half(help, position)),
       fromPartner: dollars(change - ownPart),
       inherited: 0,
       unpaid: dollars(half(allCosts - paid, position)),

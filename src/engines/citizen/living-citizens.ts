@@ -58,9 +58,9 @@ export class LivingCitizens {
     ];
   }
 
-  /** Someone without a job or a partner who has a living parent, at any age. */
+  /** Someone without a job or a partner who has a living parent, at any age until they retire. */
   isDependent(citizen: Citizen): boolean {
-    return !citizen.job && citizen.partner === null && this.parentsOf(citizen).length > 0;
+    return !citizen.job && citizen.status !== 'retired' && citizen.partner === null && this.parentsOf(citizen).length > 0;
   }
 
   /** The parent who pays for a dependent. If that parent is a dependent too, it is the parent's parent who pays. */

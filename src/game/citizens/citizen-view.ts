@@ -33,6 +33,7 @@ const STATUS_LABELS: Readonly<Record<Status, string>> = {
   lookingForWork: 'Looking for work',
   working: 'Working',
   idle: 'Idle',
+  retired: 'Retired',
 };
 
 const EDUCATION_LABELS: Readonly<Record<Education, string>> = {
@@ -216,7 +217,9 @@ function moneyLines(money: MoneyRecord): LabelledValue[] {
     { label: 'Food', value: moneyText(-money.food) },
     { label: 'Rent', value: moneyText(-money.rent) },
     ...whenAny('Child costs', -money.childCosts),
+    ...whenAny('To parents', -money.toParents),
     { label: 'Extras', value: moneyText(-money.extras) },
+    ...whenAny('From children', money.fromChildren),
     ...whenAny('From partner', money.fromPartner),
     ...whenAny('Inherited', money.inherited),
     { label: 'Added to wealth', value: moneyText(money.wealthChange) },

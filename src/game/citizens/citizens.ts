@@ -199,7 +199,8 @@ function moneyFrom(saved: unknown, defaults: Partial<MoneyRecord> = {}): MoneyRe
   if (!Array.isArray(saved)) throw new Error('lastMonth: must be a list');
   return saved.map((item: unknown) => {
     if (!isRecord(item) || typeof item.citizenId !== 'string') throw new Error('lastMonth: every record needs a citizenId');
-    const record = { ...defaults, ...item };
+    // Nobody retired in a month saved before there was retiring.
+    const record = { toParents: 0, fromChildren: 0, ...defaults, ...item };
     const amount = (name: string) => amountIn(record, name, 'lastMonth.');
     return {
       citizenId: item.citizenId,
@@ -209,6 +210,8 @@ function moneyFrom(saved: unknown, defaults: Partial<MoneyRecord> = {}): MoneyRe
       rent: amount('rent'),
       childCosts: amount('childCosts'),
       extras: amount('extras'),
+      toParents: amount('toParents'),
+      fromChildren: amount('fromChildren'),
       fromPartner: amount('fromPartner'),
       inherited: amount('inherited'),
       unpaid: amount('unpaid'),

@@ -196,7 +196,7 @@ describe('invalid data is rejected, naming the attribute', () => {
 
   it('an education or status that is not on the list', () => {
     expect(() => createCitizen(mayaWith({ education: 'college' }))).toThrow(/^education: is "college"/);
-    expect(() => createCitizen(mayaWith({ status: 'retired' }))).toThrow(/^status: is "retired"/);
+    expect(() => createCitizen(mayaWith({ status: 'sleeping' }))).toThrow(/^status: is "sleeping"/);
   });
 
   it('a missing id or name, a broken address, bad experience, or wealth that is not a number', () => {

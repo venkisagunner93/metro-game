@@ -56,14 +56,14 @@ describe('the starting citizens', () => {
     expect(new Citizens().find('citizen-2')?.sex).toBe('male');
   });
 
-  it('have the status their desires give, or working if they have a job', () => {
+  it('have the status their desires give, or working if they have a job, or retired from 60', () => {
     for (const citizen of new Citizens(() => 5).all) {
       const finishedMiddleSchool = EDUCATION_LEVELS.indexOf(citizen.education) >= EDUCATION_LEVELS.indexOf('middle');
       const desires = desiresOf(citizen.traits);
       const afterUniversity = desires.work.value > 0 ? 'lookingForWork' : 'idle';
       const withoutJob = citizen.education === 'university' ? afterUniversity : statusFrom(desires, finishedMiddleSchool);
       const expected = citizen.job ? 'working' : withoutJob;
-      expect(citizen.status, citizen.id).toBe(expected);
+      expect(citizen.status, citizen.id).toBe(citizen.ageMonths >= 60 * 12 ? 'retired' : expected);
     }
   });
 
@@ -116,7 +116,7 @@ describe('the starting citizens', () => {
       });
       expect(citizens.find('citizen-2')).toMatchObject({ firstName: 'Omar', sex: 'male', address: elsewhere });
       expect(new Set(citizens.all.map((citizen) => citizen.address?.buildingId)).size).toBe(200);
-      expect(citizens.lastMonthOf('citizen-1')).toEqual({ ...money, childCosts: 0, fromPartner: 0, inherited: 0 });
+      expect(citizens.lastMonthOf('citizen-1')).toEqual({ ...money, childCosts: 0, toParents: 0, fromChildren: 0, fromPartner: 0, inherited: 0 });
       expect(() => { citizens.live(12); }).not.toThrow();
     });
 
@@ -279,6 +279,15 @@ describe('what the Citizens page shows for a citizen', () => {
       { label: 'Extras', value: '−$258' },
       { label: 'Added to wealth', value: '$42' },
     ]);
+  });
+
+  it('Retired, and the money between retired parents and their children in a month when there was some', () => {
+    const money = { citizenId: maya.id, income: 0, tax: 0, food: 600, rent: 900, childCosts: 0, extras: 0, toParents: 0, fromChildren: 1400, fromPartner: 0, inherited: 0, unpaid: 0, wealthChange: -100 };
+    const linesOf = (record: typeof money) => citizenView({ ...maya, status: 'retired' }, { find: () => undefined, relativesOf: () => [], lastMonthOf: () => record });
+    expect(linesOf(money)).toMatchObject({ status: 'Retired', statusKey: 'retired' });
+    expect(linesOf(money).lastMonth).toContainEqual({ label: 'From children', value: '$1,400' });
+    expect(linesOf(money).lastMonth.map(({ label }) => label)).not.toContain('To parents');
+    expect(linesOf({ ...money, toParents: 300, fromChildren: 0 }).lastMonth).toContainEqual({ label: 'To parents', value: '−$300' });
   });
 
   it('the five traits, each as three shares', () => {

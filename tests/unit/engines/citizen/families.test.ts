@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { MoneyRecord } from '../../../../src/engines/citizen/bills';
 import { childChancePercent } from '../../../../src/engines/citizen/births';
 import type { Citizen } from '../../../../src/engines/citizen/citizen';
 import { LivingCitizens, type CitizensState } from '../../../../src/engines/citizen/living-citizens';
-import { liveOneMonth, type MonthResult } from '../../../../src/engines/citizen/month';
+import { liveOneMonth } from '../../../../src/engines/citizen/month';
 import { MONTH_SETTINGS, type MonthSettings } from '../../../../src/engines/citizen/month-settings';
 import { relationOf, relativesOf } from '../../../../src/engines/citizen/relatives';
-import { citizenLike, cityOf, homeOf, IDLE, IDLE_TRAITS, MAYA, NOBODY_ARRIVES, OMAR, WORKING } from './test-citizens';
-
-/** Nothing happens by chance (no births or newcomers, meetings that lead nowhere, nobody loses touch), and nobody's traits move. */
-const NO_CHANCE: MonthSettings = {
-  ...NOBODY_ARRIVES, childChancePercent: 0, coupleChancePercent: { manAndWoman: 0, sameSex: 0 }, friendsCoupleChancePercent: { manAndWoman: 0, sameSex: 0 }, losesTouchPercent: 0, alikeForFriendsPercent: 101, influenceSpeedPercent: 0,
-};
+import { citizenLike, cityOf, find, homeOf, IDLE, IDLE_TRAITS, MAYA, moneyOf, NO_CHANCE, OMAR, withChildren, WORKING } from './test-citizens';
 
 const YEARS = 12;
 const OUR_HOME = homeOf('maya-and-omar');
@@ -29,33 +23,12 @@ function child(id: string, changes: Partial<Citizen> = {}): Citizen {
   return citizenLike(OMAR, { id, firstName: id, ageMonths: 5 * YEARS, education: 'none', status: 'studying', address: OUR_HOME, health: 100, ...changes });
 }
 
-/** The city once these children are born to these parents. */
-function withChildren(citizens: readonly Citizen[], births: readonly { child: Citizen; parents: readonly string[] }[]): CitizensState {
-  const before = cityOf(citizens);
-  const living = new LivingCitizens(before);
-  for (const { child: born, parents } of births) living.addNewborn(born, living.living(parents));
-  return { ...living.stateAfter(before), monthsLived: 0 };
-}
-
 const BOTH = ['maya', 'omar'];
-
-function find(result: MonthResult | CitizensState, id: string): Citizen {
-  const citizens = 'state' in result ? result.state.citizens : result.citizens;
-  const citizen = citizens.find((candidate) => candidate.id === id);
-  if (!citizen) throw new Error(`${id} is not in the city`);
-  return citizen;
-}
-
-function moneyOf(result: MonthResult, id: string): MoneyRecord {
-  const record = result.money.find((candidate) => candidate.citizenId === id);
-  if (!record) throw new Error(`${id} has no money record`);
-  return record;
-}
 
 describe('a family\u2019s money', () => {
   it('Maya and Omar with one child have 1200 left: 600 each, then their own extras', () => {
     const result = liveOneMonth(withChildren(couple(), [{ child: child('kid'), parents: BOTH }]), NO_CHANCE);
-    expect(moneyOf(result, 'maya')).toEqual({ citizenId: 'maya', income: 2000, tax: 200, food: 600, rent: 450, childCosts: 150, extras: 516, fromPartner: 0, inherited: 0, unpaid: 0, wealthChange: 84 });
+    expect(moneyOf(result, 'maya')).toEqual({ citizenId: 'maya', income: 2000, tax: 200, food: 600, rent: 450, childCosts: 150, extras: 516, toParents: 0, fromChildren: 0, fromPartner: 0, inherited: 0, unpaid: 0, wealthChange: 84 });
     expect(moneyOf(result, 'omar')).toMatchObject({ extras: 228, fromPartner: 0, wealthChange: 372 });
     expect(find(result, 'maya').wealth).toBe(84);
     expect(find(result, 'omar').wealth).toBe(372);

@@ -4,7 +4,7 @@
    In this order, each step for everyone before the next one starts:
      1. age, and learn or work   one month older; someone looking for work gets a job and starts at
                                  once; someone working gains a month of experience; someone
-                                 studying may finish a school level
+                                 studying may finish a school level; at 60 everyone retires, for good
      2. wealth                   salaries, bills and extras, home by home (bills.ts)
      3. health                   wears down with age, and faster in a home with unpaid bills
      4. deaths                   (deaths.ts)
@@ -14,7 +14,8 @@
      8. influence                traits move towards the people close to them, and back towards the
                                  traits they were born with (influence.ts)
      9. status                   what they do next, from the desires their new traits give
-                                 (status.ts); someone with a job keeps it
+                                 (status.ts); someone with a job keeps it, and
+                                 someone retired stays retired
     10. newcomers                citizens who move here (newcomers.ts) */
 
 import { payBills, type MoneyRecord } from './bills';
@@ -27,7 +28,7 @@ import { LivingCitizens, type CitizensState } from './living-citizens';
 import { driftApart, meet } from './meetings';
 import { MONTH_SETTINGS, type MonthSettings } from './month-settings';
 import { letArrive } from './newcomers';
-import { nextLevelAfter, statusWithoutJob } from './status';
+import { isRetirementAge, nextLevelAfter, statusWithoutJob } from './status';
 
 /** The one job there is until there are companies. */
 export const PLACEHOLDER_JOB: Readonly<Job> = { roleId: 'helper', companyId: 'placeholder' };
@@ -62,7 +63,10 @@ export function liveOneMonth(before: CitizensState, settings: MonthSettings = MO
   meet(living, settings, random);
   const births = haveChildren(living, bills.leftOver, settings, random);
   influence(living, settings);
-  for (const citizen of living.all) citizen.status = citizen.job ? 'working' : statusWithoutJob(citizen.traits, citizen.education);
+  for (const citizen of living.all) {
+    if (citizen.status === 'retired') continue;
+    citizen.status = citizen.job ? 'working' : statusWithoutJob(citizen.traits, citizen.education);
+  }
   const newcomers = letArrive(living, before.monthsLived + 1, settings, random);
 
   return {
@@ -83,6 +87,11 @@ export function professionOf(job: Job): string {
 }
 
 function learnOrWork(citizen: Citizen, living: LivingCitizens, settings: MonthSettings): void {
+  if (isRetirementAge(citizen.ageMonths, settings)) {
+    citizen.job = null;
+    citizen.status = 'retired';
+    return;
+  }
   if (citizen.status === 'lookingForWork') {
     citizen.job = { ...PLACEHOLDER_JOB };
     citizen.status = 'working';

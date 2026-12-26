@@ -4,10 +4,12 @@
    After it:
      study is 0 or more                 studying, even if work is higher
      study below 0, work above 0        looking for work
-     study below 0, work 0 or less      idle */
+     study below 0, work 0 or less      idle
+   At retirement age they retire, whatever they did or wanted until then. */
 
 import { EDUCATION_LEVELS, type Education, type Status } from './citizen';
 import { desiresOf, type CitizenDesires } from './desires';
+import type { MonthSettings } from './month-settings';
 import type { CitizenTraits } from './traits';
 
 export function statusFrom(desires: CitizenDesires, finishedMiddleSchool: boolean): Status {
@@ -25,6 +27,10 @@ export function statusWithoutJob(traits: CitizenTraits, education: Education): S
   // Before that, what they want makes no difference.
   if (!finishedMiddleSchool) return 'studying';
   return statusFrom(desiresOf(traits), finishedMiddleSchool);
+}
+
+export function isRetirementAge(ageMonths: number, settings: MonthSettings): boolean {
+  return ageMonths >= settings.retirementAge * 12;
 }
 
 /** The school level after this one, or null after university. */

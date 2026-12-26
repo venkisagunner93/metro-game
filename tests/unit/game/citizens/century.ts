@@ -41,16 +41,17 @@ function brokenLinks(citizens: readonly Citizen[]): string[] {
 /** Everything wrong with the money: for each citizen, and for the city as a whole. */
 function brokenMoney(before: CitizensState, { state, money, wealthWithoutHeir }: MonthResult): string[] {
   const problems: string[] = [];
-  const spent = (record: MoneyRecord) => record.tax + record.food + record.rent + record.childCosts + record.extras;
+  const spent = (record: MoneyRecord) => record.tax + record.food + record.rent + record.childCosts + record.extras + record.toParents;
   const wealthBefore = new Map(before.citizens.map((citizen) => [citizen.id, citizen.wealth]));
   const records = new Map(money.map((record) => [record.citizenId, record]));
   for (const { id, wealth } of state.citizens) {
     const record = records.get(id);
-    const change = record ? record.income - spent(record) + record.fromPartner + record.inherited : 0;
+    const change = record ? record.income - spent(record) + record.fromChildren + record.fromPartner + record.inherited : 0;
     if (wealth < 0 || inCents(wealth) !== inCents(wealthBefore.get(id) ?? 0) + inCents(change)) problems.push(`${id}: wealth`);
   }
   if (total(money, (record) => record.fromPartner) !== 0) problems.push('partners gave and got different amounts');
-  const expected = total(before.citizens, ({ wealth }) => wealth) + total(money, ({ income }) => income) - total(money, spent) - inCents(wealthWithoutHeir);
+  if (total(money, (record) => record.toParents - record.fromChildren) !== 0) problems.push('children gave and parents got different amounts');
+  const expected = total(before.citizens, ({ wealth }) => wealth) + total(money, ({ income, fromChildren }) => income + fromChildren) - total(money, spent) - inCents(wealthWithoutHeir);
   if (total(state.citizens, ({ wealth }) => wealth) !== expected) problems.push('the city\u2019s wealth does not add up');
   return problems;
 }

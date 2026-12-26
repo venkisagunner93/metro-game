@@ -26,7 +26,7 @@ function monthOf(citizen: Citizen): { citizen: Citizen; money: MoneyRecord } {
 }
 
 /** What a money record holds about the family, for someone without any. */
-const NO_FAMILY_MONEY = { childCosts: 0, fromPartner: 0, inherited: 0 };
+const NO_FAMILY_MONEY = { childCosts: 0, toParents: 0, fromChildren: 0, fromPartner: 0, inherited: 0 };
 
 describe('Maya', () => {
   it('after 1 month works and has saved 42', () => {
@@ -120,7 +120,7 @@ describe('a month', () => {
   });
 
   it('takes more health from 40, and more again from 65', () => {
-    const lostAt = (ageMonths: number) => 80 - monthOf({ ...OMAR, ageMonths }).citizen.health;
+    const lostAt = (ageMonths: number) => 80 - monthOf({ ...OMAR, ageMonths, wealth: 5000 }).citizen.health;
     expect(lostAt(40 * 12 - 2)).toBeCloseTo(0.02, 8);
     expect(lostAt(40 * 12 - 1)).toBeCloseTo(0.05, 8);
     expect(lostAt(65 * 12 - 2)).toBeCloseTo(0.05, 8);
@@ -227,7 +227,7 @@ describe('200 citizens over 120 months', () => {
         if (!earlier || !record) continue;
         const label = `${after.id}, month ${String(month)}`;
         const expected = inCents(earlier.wealth) + inCents(record.income) - inCents(record.tax) - inCents(record.food) - inCents(record.rent) - inCents(record.extras)
-          - inCents(record.childCosts) + inCents(record.fromPartner) + inCents(record.inherited);
+          - inCents(record.childCosts) - inCents(record.toParents) + inCents(record.fromChildren) + inCents(record.fromPartner) + inCents(record.inherited);
         if (inCents(after.wealth) !== expected || inCents(after.wealth) / 100 !== after.wealth) problems.push(`${label}: wealth`);
         if (inCents(record.wealthChange) !== inCents(after.wealth) - inCents(earlier.wealth)) problems.push(`${label}: change in wealth`);
         if (after.wealth < 0) problems.push(`${label}: wealth below 0`);
@@ -240,7 +240,7 @@ describe('200 citizens over 120 months', () => {
     }
     expect(problems).toEqual([]);
     // The crowd is varied enough to mean something.
-    expect([...statusesSeen].sort()).toEqual(['idle', 'lookingForWork', 'studying', 'working']);
+    expect([...statusesSeen].sort()).toEqual(['idle', 'lookingForWork', 'retired', 'studying', 'working']);
     expect(monthsUnpaid).toBeGreaterThan(0);
   });
 

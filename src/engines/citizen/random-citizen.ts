@@ -6,7 +6,7 @@ import { happens } from './chance';
 import type { Address, Citizen, Education, Sex } from './citizen';
 import { MONTH_SETTINGS, type MonthSettings } from './month-settings';
 import namesFile from './names.json';
-import { nextLevelAfter, statusWithoutJob } from './status';
+import { isRetirementAge, nextLevelAfter, statusWithoutJob } from './status';
 import { traitsFrom, type CitizenTraits } from './traits';
 
 const NAMES: Readonly<Record<Sex | 'last', readonly string[]>> = namesFile;
@@ -47,7 +47,7 @@ export function randomCitizen({ id, address, ageMonths: ages, mayBeIdle, arrived
     traits: drawn.traits,
     birthTraits: drawn.traits,
     education: drawn.education,
-    status: drawn.status,
+    status: isRetirementAge(ageMonths, settings) ? 'retired' : drawn.status,
     job: null,
     experience: {},
     wealth: 0,
