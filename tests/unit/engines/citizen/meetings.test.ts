@@ -7,9 +7,11 @@ import { MONTH_SETTINGS, type MonthSettings } from '../../../../src/engines/citi
 import { citizenLike, cityOf, homeOf, MAYA, OMAR, WORKING } from './test-citizens';
 
 const YEARS = 12;
+const ALWAYS = { manAndWoman: 100, sameSex: 100 };
+const NEVER = { manAndWoman: 0, sameSex: 0 };
 const NEVER_DRIFT: MonthSettings = { ...MONTH_SETTINGS, losesTouchPercent: 0, childChancePercent: 0 };
-const EAGER: MonthSettings = { ...NEVER_DRIFT, coupleChancePercent: { manAndWoman: 100, sameSex: 100 } };
-const NO_COUPLES: MonthSettings = { ...NEVER_DRIFT, coupleChancePercent: { manAndWoman: 0, sameSex: 0 } };
+const EAGER: MonthSettings = { ...NEVER_DRIFT, coupleChancePercent: ALWAYS, friendsCoupleChancePercent: ALWAYS };
+const NO_COUPLES: MonthSettings = { ...NEVER_DRIFT, coupleChancePercent: NEVER, friendsCoupleChancePercent: NEVER };
 
 function adult(id: string, changes: Partial<Citizen> = {}): Citizen {
   return citizenLike(MAYA, { id, name: id, ageMonths: 30 * YEARS, address: homeOf(id), ...WORKING, ...changes });
@@ -46,9 +48,9 @@ describe('meeting', () => {
     }
   });
 
-  it('a couple are never friends too: friends do not meet, so they stay friends', () => {
+  it('friends who become a couple stop being friends', () => {
     const { citizens } = live(cityOf([adult('one', { friends: ['two'] }), adult('two', { sex: 'male', friends: ['one'] })]), 24, EAGER);
-    expect(citizens.map(({ partner, friends }) => ({ partner, friends }))).toEqual([{ partner: null, friends: ['two'] }, { partner: null, friends: ['one'] }]);
+    expect(citizens.map(({ partner, friends }) => ({ partner, friends }))).toEqual([{ partner: 'two', friends: [] }, { partner: 'one', friends: [] }]);
   });
 
   it('couples need two single people of 18 to 49, not studying, at most 15 years apart', () => {
@@ -92,6 +94,37 @@ describe('meeting', () => {
     ]);
     const { citizens } = live(state, 6, NEVER_DRIFT);
     expect(citizens.map(({ friends }) => friends)).toEqual([['friend'], ['friend'], ['two', 'one'], []]);
+  });
+});
+
+describe('friends becoming a couple', () => {
+  const alwaysOut = { ...MAYA.traits, lifestyle: { lazy: 0, social: 100, partyAnimal: 0 } };
+  const neverOut = { ...MAYA.traits, lifestyle: { lazy: 100, social: 0, partyAnimal: 0 } };
+  const FRIENDS_ONLY: MonthSettings = { ...NO_COUPLES, friendsCoupleChancePercent: ALWAYS };
+  /** Everyone's partner after these months: two friends, the second with some changes, and any others. */
+  const partnersAfter = (settings: MonthSettings, months: number, changes: Partial<Citizen> = {}, others: readonly Citizen[] = []) => live(cityOf([
+    adult('one', { traits: alwaysOut, birthTraits: alwaysOut, friends: ['two'] }),
+    adult('two', { traits: alwaysOut, birthTraits: alwaysOut, sex: 'male', friends: ['one'], ...changes }),
+    ...others,
+  ]), months, settings).citizens.map(({ partner }) => partner);
+
+  it('happens to two single friends at 100%, and never at 0%', () => {
+    expect(partnersAfter(FRIENDS_ONLY, 1)).toEqual(['two', 'one']);
+    expect(partnersAfter(FRIENDS_ONLY, 1, { sex: 'female' })).toEqual(['two', 'one']);
+    expect(partnersAfter(NO_COUPLES, 120)).toEqual([null, null]);
+  });
+
+  it('has its own chance for a man and a woman, and for the same sex', () => {
+    const onlyManAndWoman = { ...NO_COUPLES, friendsCoupleChancePercent: { manAndWoman: 100, sameSex: 0 } };
+    expect(partnersAfter(onlyManAndWoman, 1)).toEqual(['two', 'one']);
+    expect(partnersAfter(onlyManAndWoman, 24, { sex: 'female' })).toEqual([null, null]);
+  });
+
+  it('never happens when one is studying, too young, taken or at home', () => {
+    expect(partnersAfter(FRIENDS_ONLY, 1, { status: 'studying', job: null })).toEqual([null, null]);
+    expect(partnersAfter(FRIENDS_ONLY, 1, { ageMonths: 17 * YEARS })).toEqual([null, null]);
+    expect(partnersAfter(FRIENDS_ONLY, 1, { partner: 'three' }, [adult('three', { partner: 'two', address: homeOf('two') })])).toEqual([null, 'three', 'two']);
+    expect(partnersAfter(FRIENDS_ONLY, 1, { traits: neverOut, birthTraits: neverOut })).toEqual([null, null]);
   });
 });
 

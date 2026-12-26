@@ -3,13 +3,13 @@
    Citizens who go out mostly meet a link of one of their links, and only sometimes a new face. They
    meet in their own district, under-18s with under-18s and adults with adults, and never close
    family, a friend or their partner. Two who meet may become a couple, however different they are,
-   or friends, if they are alike. */
+   or friends, if they are alike. Two friends who are both out may become a couple too. */
 
 import { shuffled, pickOne, type RandomSource } from '../../model/shared/random';
 import { happens } from './chance';
 import type { Citizen } from './citizen';
 import { areCloseFamily, isAged, type LivingCitizens } from './living-citizens';
-import type { MonthSettings } from './month-settings';
+import type { CoupleChances, MonthSettings } from './month-settings';
 import { settingsOf, TRAIT_NAMES, percentageOf, type CitizenTraits } from './traits';
 
 /** Younger children do not go out to meet anyone. */
@@ -37,13 +37,11 @@ export function driftApart(living: LivingCitizens, settings: MonthSettings, rand
 }
 
 export function meet(living: LivingCitizens, settings: MonthSettings, random: RandomSource): void {
-  for (const [one, other] of everyoneWhoMeets(living, settings, random)) {
-    if (couldBeCouple(one, other, settings) && happens(random, one.sex === other.sex ? settings.coupleChancePercent.sameSex : settings.coupleChancePercent.manAndWoman)) {
-      becomeCouple(one, other, living);
-    } else {
-      maybeBecomeFriends(one, other, settings, random);
-    }
+  const out = shuffled(random, living.all.filter((citizen) => goesOut(citizen, random)));
+  for (const [one, other] of everyoneWhoMeets(out, living, settings, random)) {
+    if (!maybeBecomeCouple(one, other, settings.coupleChancePercent, living, settings, random)) maybeBecomeFriends(one, other, settings, random);
   }
+  friendsBecomeCouples(new Set(out), living, settings, random);
   for (const citizen of living.all) {
     const partner = living.partnerOf(citizen);
     if (!partner) continue;
@@ -52,9 +50,20 @@ export function meet(living: LivingCitizens, settings: MonthSettings, random: Ra
   }
 }
 
-/** Everyone who goes out, in shuffled order, each with at most one other. */
-function everyoneWhoMeets(living: LivingCitizens, settings: MonthSettings, random: RandomSource): [Citizen, Citizen][] {
-  const out = shuffled(random, living.all.filter((citizen) => goesOut(citizen, random)));
+/** Each pair of friends who are both out has a chance. */
+function friendsBecomeCouples(out: ReadonlySet<Citizen>, living: LivingCitizens, settings: MonthSettings, random: RandomSource): void {
+  for (const citizen of living.all) {
+    if (!out.has(citizen)) continue;
+    for (const friend of living.living(citizen.friends)) {
+      // Each friendship is looked at once, from one side.
+      if (friend.id < citizen.id || !out.has(friend)) continue;
+      maybeBecomeCouple(citizen, friend, settings.friendsCoupleChancePercent, living, settings, random);
+    }
+  }
+}
+
+/** Those who are out, in this order, each with at most one other. */
+function everyoneWhoMeets(out: readonly Citizen[], living: LivingCitizens, settings: MonthSettings, random: RandomSource): [Citizen, Citizen][] {
   /** Those who have not met anyone yet this month. */
   const waiting = new Set(out);
   const pairs: [Citizen, Citizen][] = [];
@@ -82,6 +91,13 @@ function goesOut(citizen: Citizen, random: RandomSource): boolean {
 function canMeet(one: Citizen, other: Citizen): boolean {
   return one !== other && one.address?.districtId === other.address?.districtId && isAdult(one) === isAdult(other)
     && !areCloseFamily(one, other) && one.partner !== other.id && !one.friends.includes(other.id);
+}
+
+/** Whether they became a couple. */
+function maybeBecomeCouple(one: Citizen, other: Citizen, chances: CoupleChances, living: LivingCitizens, settings: MonthSettings, random: RandomSource): boolean {
+  if (!couldBeCouple(one, other, settings) || !happens(random, one.sex === other.sex ? chances.sameSex : chances.manAndWoman)) return false;
+  becomeCouple(one, other, living);
+  return true;
 }
 
 function couldBeCouple(one: Citizen, other: Citizen, settings: MonthSettings): boolean {

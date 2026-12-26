@@ -9,7 +9,7 @@ import { citizenLike, cityOf, homeOf, IDLE, IDLE_TRAITS, MAYA, OMAR, WORKING } f
 
 /** Nothing happens by chance (no births, meetings that lead nowhere, nobody loses touch), and nobody's traits move. */
 const NO_CHANCE: MonthSettings = {
-  ...MONTH_SETTINGS, childChancePercent: 0, coupleChancePercent: { manAndWoman: 0, sameSex: 0 }, losesTouchPercent: 0, alikeForFriendsPercent: 101, influenceSpeedPercent: 0,
+  ...MONTH_SETTINGS, childChancePercent: 0, coupleChancePercent: { manAndWoman: 0, sameSex: 0 }, friendsCoupleChancePercent: { manAndWoman: 0, sameSex: 0 }, losesTouchPercent: 0, alikeForFriendsPercent: 101, influenceSpeedPercent: 0,
 };
 
 const YEARS = 12;

@@ -26,7 +26,9 @@ export interface MonthSettings {
   /** The chance that a meeting is with a new face, and not with a link of a link. */
   readonly newFaceChancePercent: number;
   /** Each time two people who could become a couple meet. */
-  readonly coupleChancePercent: { readonly manAndWoman: number; readonly sameSex: number };
+  readonly coupleChancePercent: CoupleChances;
+  /** Each month, for two friends who could become a couple and both go out. */
+  readonly friendsCoupleChancePercent: CoupleChances;
   /** In years, both ends included. */
   readonly coupleAges: AgeRange;
   /** In years. */
@@ -52,6 +54,11 @@ export interface MonthSettings {
   readonly influenceSpeedPercent: number;
   /** How strongly birth traits pull back, where 1 is as strong as someone listened to completely. */
   readonly birthPullStrength: number;
+}
+
+export interface CoupleChances {
+  readonly manAndWoman: number;
+  readonly sameSex: number;
 }
 
 export interface AgeRange {

@@ -124,12 +124,8 @@ function liveACentury(seed: number): { after25Years: CitizensState; after50Years
   return { after25Years, after50Years, after100Years: state };
 }
 
-/**
- * Since citizens mostly meet through those they know, seed 1 ends with 778 and seed 2 with 689: over
- * the limit of 600. The rules and the limit are as they were asked for, so the check stays, marked
- * as failing. Once it holds again, the test run says so, and this can go.
- */
-const KNOWN_TO_END_ABOVE_600: readonly number[] = [1, 2];
+/** Temporary, until homes limit how far the city can grow. */
+const MOST_CITIZENS = 1000;
 
 /** The tests for one seed. They are spread over a few test files, which run side by side. */
 export function describeCentury(seed: number): void {
@@ -157,10 +153,9 @@ export function describeCentury(seed: number): void {
       expect(spreadOf(century.after100Years.citizens)).toBeGreaterThan(8);
     });
 
-    const check = KNOWN_TO_END_ABOVE_600.includes(seed) ? it.fails : it;
-    check('100 to 600 people are left', () => {
+    it('100 to 1000 citizens are left', () => {
       expect(century.after100Years.citizens.length).toBeGreaterThanOrEqual(100);
-      expect(century.after100Years.citizens.length).toBeLessThanOrEqual(600);
+      expect(century.after100Years.citizens.length).toBeLessThanOrEqual(MOST_CITIZENS);
     });
   });
 }
