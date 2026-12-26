@@ -1,22 +1,20 @@
-/* The Citizens page: the date and the time controls on top; the search box, the legend, last month's
-   changes and the city's numbers at the side; and the graph of who is linked to whom. A citizen's
-   details open in a panel over the graph. On a computer the page is as tall as the window.
+/* The Citizens page: the search box, the date and the time controls on top; the graph of who is
+   linked to whom, with its legend; and last month's changes and the city's numbers under it. A
+   citizen's details open in a panel over the graph. On a computer the page is as tall as the window.
 
    show() can be called as often as time passes or the citizens are read again. */
 
-import { TRAIT_NAMES, type TraitName } from '../engines/citizen/traits';
-import { LINK_KINDS, type LinkKind } from '../game/citizens/citizen-links';
-import { citizenView, TRAIT_LABELS, type CitizenView } from '../game/citizens/citizen-view';
+import { citizenView, type CitizenView } from '../game/citizens/citizen-view';
 import type { Citizens } from '../game/citizens/citizens';
 import type { CitizensHistory } from '../game/citizens/citizens-history';
-import { changeLines, numberRows, settingNames } from '../game/citizens/city-view';
-import { CitizenPanel, lines } from './citizen-panel';
+import { CitizenPanel } from './citizen-panel';
 import { CitizenSearch } from './citizen-search';
 import { CitizensGraph } from './citizens-graph';
-import { card, controlButton, element } from './elements';
+import { CityStrip } from './city-strip';
+import { controlButton, element } from './elements';
+import { graphLegend } from './graph-legend';
 
-const KIND_LABELS: Readonly<Record<LinkKind, string>> = { friends: 'Friends', family: 'Family' };
-/** As in styles/citizens.css: the panel comes up from the bottom. */
+/** As in styles/citizen-panel.css: the panel comes up from the bottom. */
 const NARROW_SCREEN = '(max-width: 760px)';
 
 /** What the time controls do. */
@@ -48,9 +46,7 @@ export class CitizensScreen {
   private readonly playButton: HTMLButtonElement;
   private readonly pauseButton: HTMLButtonElement;
   private readonly search = new CitizenSearch((id) => { this.goTo(id); });
-  private readonly settings = element('div', 'legend-settings');
-  private readonly changes = element('div', 'last-month');
-  private readonly numbers = element('tbody', '');
+  private readonly strip = new CityStrip();
   private readonly stage = element('div', 'graph-stage');
   private readonly panel = new CitizenPanel({ goTo: (id) => { this.goTo(id); }, close: () => { this.close(); } });
 
@@ -72,16 +68,18 @@ export class CitizensScreen {
       controlButton('+1 month', () => { controls.live(1); }),
       controlButton('+1 year', () => { controls.live(12); }),
     );
-    header.append(backLink, element('h1', 'citizens-page-title', 'Citizens'), time);
+    header.append(backLink, element('h1', 'citizens-page-title', 'Citizens'), this.search.element, time);
 
-    const side = element('div', 'citizens-side');
-    side.append(this.legend(), card('Last month', this.changes), card('Numbers', this.table()));
+    const legend = graphLegend({
+      showKind: (kind, isShown) => { this.graph.setKindShown(kind, isShown); },
+      colourBy: (trait) => { this.graph.setColourBy(trait); },
+    });
     const fit = controlButton('Fit everything', () => { this.graph.fit(); });
     fit.classList.add('graph-fit');
     this.stage.append(this.graph.linesCanvas, this.graph.canvas, this.graph.tooltip, fit, this.panel.element);
-    const body = element('div', 'citizens-layout');
-    body.append(this.search.element, side, this.stage);
-    root.replaceChildren(header, this.unsavedNote, body);
+    const graph = element('div', 'graph-area');
+    graph.append(legend, this.stage);
+    root.replaceChildren(header, this.unsavedNote, graph, this.strip.element);
 
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !this.search.clear()) this.close();
@@ -101,15 +99,7 @@ export class CitizensScreen {
     this.seed = citizens.seed;
     this.monthsLived = citizens.monthsLived;
 
-    const { now, aYearAgo, lastMonth } = history;
-    this.changes.replaceChildren(lastMonth ? lines(changeLines(lastMonth)) : element('p', 'citizens-empty', 'No month has passed since you opened the page.'));
-    this.numbers.replaceChildren(...now ? numberRows(now, aYearAgo).map((row) => {
-      const line = element('tr', '');
-      const label = element('th', '', row.label);
-      label.scope = 'row';
-      line.append(label, element('td', 'number-now', row.now), element('td', '', row.aYearAgo), element('td', '', row.change));
-      return line;
-    }) : []);
+    this.strip.show(history);
     this.search.show(citizens);
     this.graph.show(citizens);
     this.showOpen();
@@ -149,56 +139,5 @@ export class CitizensScreen {
     this.panel.hide();
     this.graph.select(null);
     if (hadFocus) this.graph.canvas.focus({ preventScroll: true });
-  }
-
-  /** The two kinds of line, each with its switch, and what the dots' colours mean. */
-  private legend(): HTMLElement {
-    const kinds = element('div', 'legend-kinds');
-    for (const kind of LINK_KINDS) {
-      const label = element('label', 'legend-kind');
-      const box = element('input', 'legend-switch');
-      box.type = 'checkbox';
-      box.setAttribute('role', 'switch');
-      box.checked = true;
-      box.addEventListener('change', () => { this.graph.setKindShown(kind, box.checked); });
-      label.append(box, element('i', `swatch-line link-${kind}`), KIND_LABELS[kind]);
-      kinds.append(label);
-    }
-    const label = element('label', 'legend-colour', 'Colour dots by');
-    const choice = element('select', 'legend-choice');
-    const option = (value: string, text: string) => {
-      const created = element('option', '', text);
-      created.value = value;
-      return created;
-    };
-    choice.append(option('', 'None'), ...TRAIT_NAMES.map((trait) => option(trait, TRAIT_LABELS[trait])));
-    choice.addEventListener('change', () => { this.colourBy(TRAIT_NAMES.find((trait) => trait === choice.value) ?? null); });
-    label.append(choice);
-    this.settings.hidden = true;
-    return card('Legend', kinds, label, this.settings);
-  }
-
-  private colourBy(trait: TraitName | null): void {
-    this.graph.setColourBy(trait);
-    this.settings.hidden = trait === null;
-    this.settings.replaceChildren(...trait ? settingNames(trait).map((name, position) => {
-      const entry = element('span', 'legend-setting');
-      entry.append(element('i', `swatch-dot setting-${String(position + 1)}`), name);
-      return entry;
-    }) : []);
-  }
-
-  private table(): HTMLElement {
-    const table = element('table', 'numbers');
-    const head = element('thead', '');
-    const line = element('tr', '');
-    line.append(element('td', ''), ...['Now', 'A year ago', 'Change'].map((title) => {
-      const cell = element('th', '', title);
-      cell.scope = 'col';
-      return cell;
-    }));
-    head.append(line);
-    table.append(head, this.numbers);
-    return table;
   }
 }

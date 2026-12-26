@@ -4,6 +4,7 @@
    few seconds and when it comes back into view, so it notices a new city started in another tab. */
 
 import '../styles/citizens.css';
+import '../styles/citizen-panel.css';
 import { CitizensClock } from '../game/citizens/citizens-clock';
 import { IndexedDbSaveBackend } from '../game/save-game';
 import { calendarDate, DAYS_PER_MONTH, STARTING_DAY } from '../model/simulation/city-simulation';

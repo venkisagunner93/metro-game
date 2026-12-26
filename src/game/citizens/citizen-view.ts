@@ -99,6 +99,10 @@ export interface CitizenSummary {
 /** Everything about one citizen. */
 export interface CitizenView extends CitizenSummary {
   facts: LabelledValue[];
+  /** 0 to 100, in whole numbers. */
+  health: number;
+  /** "$1,250.40" */
+  wealth: string;
   /** "−27.5", "+42.5" or "0" */
   desires: LabelledValue[];
   /** Where last month's money went, or empty before the first month. */
@@ -142,9 +146,9 @@ export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 
       { label: 'Profession', value: citizen.job ? capitalised(professionOf(citizen.job)) : 'None' },
       { label: 'Education', value: EDUCATION_LABELS[citizen.education] },
       { label: 'Experience', value: experienceText(citizen.experience) },
-      { label: 'Wealth', value: moneyText(citizen.wealth) },
-      { label: 'Health', value: `${String(Math.round(citizen.health))} of 100` },
     ],
+    health: Math.round(citizen.health),
+    wealth: moneyText(citizen.wealth),
     desires: DESIRES.map((desire) => ({ label: DESIRE_LABELS[desire], value: signedText(desires[desire].value) })),
     lastMonth: lastMonth ? moneyLines(lastMonth) : [],
     listening: SOURCES.map((source) => ({ label: SOURCE_LABELS[source], value: `${String(Math.round(listening[source]))}%` })),
@@ -154,7 +158,7 @@ export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 
       { label: 'Children', citizens: relativesWho('child', true) },
       { label: 'Friends', citizens: linksTo(citizen.friends) },
       { label: 'Siblings', citizens: relativesWho('sibling', false) },
-      { label: 'Family', citizens: FAMILY_LABELS.flatMap(([relation, labels]) => relatives.filter((relative) => relative.relation === relation).map((relative) => ({ ...relativeLink(relative), relation: labels[relative.sex ?? 'unknown'] }))) },
+      { label: 'Family', citizens: familyLinks(relatives) },
     ],
     traits: TRAIT_NAMES.map((trait) => ({
       label: TRAIT_LABELS[trait],
@@ -180,6 +184,13 @@ export function signedText(value: number): string {
   if (value > 0) return `+${numberText(value)}`;
   if (value < 0) return `−${numberText(-value)}`;
   return '0';
+}
+
+/** Everyone who is the same to them comes together: all aunts, then all uncles. */
+function familyLinks(relatives: readonly Relative[]): CitizenLink[] {
+  return FAMILY_LABELS.flatMap(([relation, labels]) => (['female', 'male', 'unknown'] as const).flatMap((sex) => relatives
+    .filter((relative) => relative.relation === relation && (relative.sex ?? 'unknown') === sex)
+    .map((relative) => ({ ...relativeLink(relative), relation: labels[sex] }))));
 }
 
 function relativeLink({ id, name, hasDied }: Relative): CitizenLink {

@@ -69,8 +69,9 @@ src/
 
   ui/                  DOM panels: tool rail, status bar, alerts, selection, planner, camera
   citizens-screen/       the Citizens page's content: citizens-screen.ts puts the page together from the
-                       search (citizen-search.ts), one citizen's panel (citizen-panel.ts) and the
-                       graph (citizens-graph.ts). The graph's parts: what it shows and what just
+                       search (citizen-search.ts), the city's numbers (city-strip.ts), the legend
+                       (graph-legend.ts), one citizen's panel (citizen-panel.ts, with trait-rows.ts
+                       and citizen-names.ts) and the graph (citizens-graph.ts). The graph's parts: what it shows and what just
                        changed (graph-city.ts), where the dots go (graph-layout.ts), the part on
                        screen (graph-camera.ts, graph-view.ts), mouse, touch and keyboard
                        (graph-gestures.ts), how much shows at each zoom (graph-detail.ts), and the

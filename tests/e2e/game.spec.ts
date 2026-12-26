@@ -54,7 +54,7 @@ async function chooseToolOption(page: Page, toolName: string, optionLabel: strin
 
 /** The number in the "now" column of the Citizens page's table. */
 function numberNow(page: Page, label: string): Locator {
-  return page.getByRole('row', { name: new RegExp(`^${label}`) }).locator('.number-now');
+  return page.getByRole('group', { name: label, exact: true }).locator('.number-now');
 }
 
 /** Find a citizen by name on the Citizens page, and open the first one found. */
@@ -94,25 +94,33 @@ test('a new city is empty land with 200 citizens, who live month by month on the
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Citizens');
   await expect(numberNow(page, 'Citizens')).toHaveText('200');
   await expect(numberNow(page, 'Alone')).toHaveText('200');
-  await expect(page.getByRole('row', { name: /^Citizens/ })).toHaveText('Citizens200');
+  await expect(page.getByRole('group', { name: 'Citizens', exact: true })).toHaveText('Citizens200');
   await expect(page.getByRole('region', { name: 'Last month' })).toContainText('No month has passed since you opened the page.');
   await expect(page.getByRole('article')).toBeHidden();
   await searchFor(page, 'Maya');
   const maya = page.getByRole('article', { name: 'Maya' });
   await expect(maya).toContainText('14 years');
   await expect(maya).toContainText('Looking for work');
-  const factOf = (citizen: Locator, label: string) => citizen.locator('.citizen-line', { has: page.getByText(label, { exact: true }) }).locator('dd');
+  const factOf = (citizen: Locator, label: string) => citizen.locator('.line', { has: page.getByText(label, { exact: true }) }).locator('dd');
+  // What matters is in view; the rest opens when asked for.
+  await expect(maya).toContainText('80 of 100');
+  await expect(maya.getByRole('button', { name: 'Wealth' })).toContainText('$0');
+  await expect(maya.getByRole('img', { name: 'Drive: content 10%, measured 20%, risk taker 70%' })).toBeVisible();
+  await expect(factOf(maya, 'Address')).toBeHidden();
+  await maya.getByRole('button', { name: 'About' }).click();
   await expect(factOf(maya, 'Address')).toHaveText('Home 1');
   await expect(factOf(maya, 'Sex')).toHaveText('Female');
   await expect(factOf(maya, 'Desire to study')).toHaveText('−27.5');
   await expect(factOf(maya, 'Desire to work')).toHaveText('+42.5');
-  await expect(maya).toContainText('No month has passed yet.');
   await expect(maya.getByRole('region', { name: 'Listens to' })).toHaveText('Listens toPartner15%Family12%Friends54%City19%');
-  await expect(maya.getByRole('img', { name: 'Drive: content 10%, measured 20%, risk taker 70%' })).toBeVisible();
-  // The page fits on the screen: only the citizen's panel scrolls, inside itself.
-  const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.citizens-side')].every((box) => box.scrollHeight <= box.clientHeight + 1));
+  // Everything fits on the screen, all of a citizen's details too: nothing scrolls.
+  const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.citizen')].every((box) => box.scrollHeight <= box.clientHeight + 1));
   expect(await fits()).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
+  expect(await fits()).toBe(true);
+  await maya.getByRole('button', { name: 'Wealth' }).click();
+  await expect(maya).toContainText('No month has passed yet.');
+  await maya.getByRole('button', { name: 'Back' }).click();
   expect(await fits()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 940 });
 
@@ -122,15 +130,17 @@ test('a new city is empty land with 200 citizens, who live month by month on the
   await page.getByRole('button', { name: '+1 month' }).click();
   await expect(date).toHaveText('Apr 1, Year 1');
   await expect(maya).toContainText('Working');
-  await expect(factOf(maya, 'Profession')).toHaveText('General work');
-  await expect(factOf(maya, 'Wealth')).toHaveText('$42');
+  await maya.getByRole('button', { name: 'Wealth' }).click();
+  await expect(maya.getByRole('button', { name: 'Wealth' })).toContainText('$42');
   await expect(factOf(maya, 'Extras')).toHaveText('−$258');
+  await maya.getByRole('button', { name: 'About' }).click();
+  await expect(factOf(maya, 'Profession')).toHaveText('General work');
   for (let month = 2; month <= 12; month++) await page.getByRole('button', { name: '+1 month' }).click();
   await expect(date).toHaveText('Mar 1, Year 2');
   await expect(factOf(maya, 'Experience')).toHaveText('General work, 12 months');
 
   // A year ago is known now.
-  await expect(page.getByRole('row', { name: /^Alone/ }).getByRole('cell').nth(1)).toHaveText('200');
+  await expect(page.getByRole('group', { name: 'Alone', exact: true })).toContainText('200 a year ago');
   await expect(page.getByRole('region', { name: 'Last month' }).first()).toContainText('New friendships');
 
   // Searching finds only the names with the text in them.
@@ -149,6 +159,7 @@ test('a new city is empty land with 200 citizens, who live month by month on the
   expect(await fits()).toBe(true);
   await searchFor(page, 'Omar');
   const omar = page.getByRole('article', { name: 'Omar' });
+  await omar.getByRole('button', { name: 'About' }).click();
   await expect(factOf(omar, 'Education')).toHaveText('University');
 
   // Playing moves time on, and pausing stops it.
@@ -182,8 +193,9 @@ test('a new city is empty land with 200 citizens, who live month by month on the
   const dot = await page.evaluate((id) => window.citizensTest?.dotOf(id) ?? null, couple.id);
   if (!dot) throw new Error('expected a dot for everyone');
   await page.mouse.click(dot.x, dot.y);
-  await page.getByRole('group', { name: 'Partner' }).getByRole('button', { name: couple.partnerName }).click();
+  await page.getByRole('region', { name: 'Family' }).getByRole('button', { name: `${couple.partnerName} partner` }).click();
   await expect(page.locator('.citizen-name')).toHaveText(couple.partnerName);
+  await page.getByRole('region', { name: 'Family' }).getByRole('button', { name: /See all/ }).click();
   await expect(page.getByRole('group', { name: 'Partner' }).getByRole('button')).toContainText('100%');
   await expect(page.getByRole('article', { name: couple.partnerName })).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -224,7 +236,7 @@ test('the graph opens a citizen from their dot, goes to a relative, and closes a
   await expect(page.getByRole('article', { name: family.parent })).toBeVisible();
 
   // Their child's name leads there: the panel changes, and the graph brings the dot to its middle.
-  await page.getByRole('group', { name: 'Children' }).getByRole('button', { name: family.child }).first().click();
+  await page.getByRole('region', { name: 'Family' }).getByRole('button', { name: `${family.child} child` }).first().click();
   await expect(page.locator('.citizen-name')).toHaveText(family.child);
   await graphAtRest(page);
   const place = await page.evaluate((id) => window.citizensTest?.dotOf(id) ?? null, family.childId);

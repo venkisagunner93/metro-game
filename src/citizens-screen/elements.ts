@@ -1,5 +1,7 @@
 /* Small helpers to make the Citizens page's elements. */
 
+import type { LabelledValue } from '../game/citizens/citizen-view';
+
 export function element<TagName extends keyof HTMLElementTagNameMap>(tagName: TagName, className: string, text?: string): HTMLElementTagNameMap[TagName] {
   const created = document.createElement(tagName);
   created.className = className;
@@ -14,9 +16,13 @@ export function controlButton(label: string, onPress: () => void): HTMLButtonEle
   return button;
 }
 
-export function card(title: string, ...children: HTMLElement[]): HTMLElement {
-  const box = element('section', 'citizen-card');
-  box.setAttribute('aria-label', title);
-  box.append(element('h3', 'citizen-card-title', title), ...children);
+/** Each name with what it is: one under another, or side by side, as the class says. */
+export function lines(values: readonly LabelledValue[], className = 'lines'): HTMLElement {
+  const box = element('dl', className);
+  for (const { label, value } of values) {
+    const line = element('div', 'line');
+    line.append(element('dt', 'muted', label), element('dd', 'line-value', value));
+    box.append(line);
+  }
   return box;
 }

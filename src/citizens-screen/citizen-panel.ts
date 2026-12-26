@@ -1,24 +1,40 @@
-/* One citizen's details, in a panel at the side of the graph, or from the bottom on a narrow screen:
-   facts, last month's money, who they listen to, traits, family and friends.
+/* One citizen's details, in a panel at the side of the graph, or from the bottom on a narrow screen.
+   What matters is in view: name, age, health, wealth, traits, and a few of their family and friends.
+   The rest opens in place of the traits when it is asked for: last month's money behind the wealth,
+   everything else about them behind About, and all names behind the short lists.
 
    show() can be called every month while time plays: only what has changed is drawn again, and the
    names stay the same buttons, so a press or the keyboard focus is not lost. */
 
-import type { CitizenLink, CitizenSummary, CitizenView, LabelledValue, TraitView } from '../game/citizens/citizen-view';
-import { card, controlButton, element } from './elements';
+import type { CitizenView } from '../game/citizens/citizen-view';
+import { fewOf, groupsOf, namesGroup, namesRow, relationsGroup, updateNotes } from './citizen-names';
+import { controlButton, element, lines } from './elements';
+import { traitRows } from './trait-rows';
 
 export interface PanelActions {
   /** A name was clicked. */
-  goTo(id: string): void;
-  close(): void;
+  goTo: (id: string) => void;
+  close: () => void;
 }
+
+/** What can be opened. */
+type Detail = 'about' | 'wealth' | 'family' | 'friends';
+const DETAIL_TITLES: Readonly<Record<Detail, string>> = { about: 'About', wealth: 'Last month\u2019s money', family: 'Family', friends: 'Friends' };
 
 export class CitizenPanel {
   readonly element = element('article', 'citizen');
   private readonly heading = element('div', 'citizen-heading');
+  private readonly about = controlButton('About', () => { this.toggle('about'); });
   private readonly died = element('p', 'citizen-died');
-  private readonly details = element('div', 'citizen-details');
-  private readonly related = card('Family and friends');
+  private readonly healthText = element('b', '');
+  private readonly healthBar = element('i', 'health-left');
+  private readonly wealthText = element('b', '');
+  private readonly wealth = element('button', 'figure figure-button');
+  private readonly main = element('div', 'citizen-main');
+  private view: CitizenView | null = null;
+  private detail: Detail | null = null;
+  /** Whose names are shown in the full family list, such as "cousin". */
+  private relation: string | null = null;
   /** What each part shows now, to draw it again only when that changes. */
   private readonly shown = new Map<HTMLElement, string>();
 
@@ -26,137 +42,135 @@ export class CitizenPanel {
     this.element.hidden = true;
     // So that the focus can be moved here when it opens.
     this.element.tabIndex = -1;
-    this.related.classList.add('related-card');
     const top = element('div', 'citizen-top');
-    top.append(this.heading, controlButton('Close', () => { this.actions.close(); }));
-    const body = element('div', 'citizen-body');
-    body.append(this.died, this.details, this.related);
-    this.element.append(top, body);
+    top.append(this.heading, this.about, controlButton('Close', () => { this.actions.close(); }));
+
+    const health = element('div', 'figure');
+    const bar = element('span', 'health-bar');
+    bar.append(this.healthBar);
+    health.append(element('span', 'muted', 'Health'), this.healthText, bar);
+    this.wealth.type = 'button';
+    this.wealth.append(element('span', 'muted', 'Wealth'), this.wealthText, element('span', 'figure-more', 'Last month'));
+    this.wealth.addEventListener('click', () => { this.toggle('wealth'); });
+    const figures = element('div', 'figures');
+    figures.append(health, this.wealth);
+    this.element.append(top, this.died, figures, this.main);
   }
 
   /** `hasDied`: these are the last details there are. */
   show(view: CitizenView, hasDied: boolean): void {
+    if (view.id !== this.view?.id) this.detail = this.relation = null;
+    this.view = view;
     this.element.hidden = false;
     this.element.setAttribute('aria-label', view.name);
     this.died.hidden = !hasDied;
     this.died.textContent = `${view.name} has died. These are the last details.`;
-    this.redraw(this.heading, [view.name, view.age, view.status, hasDied], () => [
-      element('h2', 'citizen-name', view.name),
-      element('span', 'citizen-age', view.age),
-      hasDied ? element('span', 'status-tag status-died', 'Died') : element('span', statusClass(view), view.status),
-    ]);
-    this.redraw(this.details, [view.facts, view.desires, view.lastMonth, view.listening, view.traits], () => [
-      card('About', lines([...view.facts, ...view.desires])),
-      card('Last month', view.lastMonth.length ? lines(view.lastMonth) : element('p', 'citizens-empty', 'No month has passed yet.')),
-      card('Listens to', shares(view.listening)),
-      card('Traits', ...view.traits.map(traitRow)),
-    ]);
-    // The time together changes nearly every month, so it is not a reason to make the buttons again.
-    this.redraw(this.related, view.related.map(({ label, citizens }) => [label, citizens.map((link) => ({ ...link, together: undefined }))]), () => view.related.map((group) => this.relatedGroup(group)));
-    const notes = this.related.querySelectorAll('.related-name > .related-note');
-    view.related.flatMap(({ citizens }) => citizens).forEach((link, position) => {
-      const note = notes[position];
-      if (note) note.textContent = noteOf(link);
+    this.redraw(this.heading, [view.name, view.age, view.status, hasDied], () => {
+      const line = element('div', 'citizen-line-two');
+      line.append(
+        element('span', 'citizen-age', view.age),
+        hasDied ? element('span', 'status-tag status-died', 'Died') : element('span', `status-tag status-${view.statusKey}`, view.status),
+      );
+      return [element('h2', 'citizen-name', view.name), line];
     });
+    this.healthText.textContent = `${String(view.health)} of 100`;
+    this.healthBar.style.width = `${String(view.health)}%`;
+    this.wealthText.textContent = view.wealth;
+    this.showMain(view);
   }
 
   hide(): void {
     this.element.hidden = true;
+    this.detail = this.relation = null;
   }
 
-  /** Bring the start of the details into view, for the keyboard too. */
   focus(): void {
-    this.element.querySelector('.citizen-body')?.scrollTo({ top: 0 });
     this.element.focus({ preventScroll: true });
+  }
+
+  private toggle(detail: Detail | null): void {
+    this.detail = this.detail === detail ? null : detail;
+    this.relation = null;
+    if (this.view) this.showMain(this.view);
+  }
+
+  /** The traits and a few names, or what was opened in their place. */
+  private showMain(view: CitizenView): void {
+    const { detail } = this;
+    this.about.setAttribute('aria-expanded', String(detail === 'about'));
+    this.wealth.setAttribute('aria-expanded', String(detail === 'wealth'));
+    const names = view.related.map(({ label, citizens }) => [label, citizens.map((link) => ({ ...link, together: undefined }))]);
+    if (detail === null) this.redraw(this.main, [names, view.traits], () => [traitRows(view.traits), this.few(view, 'family'), this.few(view, 'friends')]);
+    else if (detail === 'about') this.redraw(this.main, [detail, view.facts, view.desires, view.listening], () => this.opened(detail, lines([...view.facts, ...view.desires]), this.listening(view)));
+    else if (detail === 'wealth') this.redraw(this.main, [detail, view.lastMonth], () => this.opened(detail, view.lastMonth.length > 0 ? lines(view.lastMonth) : element('p', 'muted', 'No month has passed yet.')));
+    else this.redraw(this.main, [detail, this.relation, names], () => this.opened(detail, element('p', 'muted', 'The percentages are time together.'), ...this.allNames(view, detail)));
+    updateNotes(this.main, view.related);
+  }
+
+  /** "Family", a few names, and a button for all of them. */
+  private few(view: CitizenView, who: 'family' | 'friends'): HTMLElement {
+    const box = element('section', 'few');
+    box.setAttribute('aria-label', DETAIL_TITLES[who]);
+    const count = groupsOf(view.related, who).reduce((sum, { citizens }) => sum + citizens.length, 0);
+    const title = element('div', 'few-title');
+    title.append(element('h3', 'citizen-card-title', DETAIL_TITLES[who]));
+    if (count > 0) title.append(this.linkButton(`See all ${String(count)}`, who));
+    box.append(title, namesRow(fewOf(view.related, who), this.actions.goTo));
+    return box;
+  }
+
+  private allNames(view: CitizenView, who: 'family' | 'friends'): HTMLElement[] {
+    // Once the cousins are open, they have the room to themselves.
+    const groups = groupsOf(view.related, who).filter(({ label }) => this.relation === null || label === 'Family');
+    return groups.map((group) => group.label === 'Family'
+      ? relationsGroup(group, this.relation, (relation) => { this.openRelation(relation); }, this.actions.goTo)
+      : namesGroup(group, this.actions.goTo));
+  }
+
+  private openRelation(relation: string | null): void {
+    this.relation = this.relation === relation ? null : relation;
+    if (this.view) this.showMain(this.view);
+  }
+
+  private listening(view: CitizenView): HTMLElement {
+    const box = element('section', 'listening');
+    box.setAttribute('aria-label', 'Listens to');
+    box.append(element('h4', 'names-title', 'Listens to'), lines(view.listening, 'lines-beside'));
+    return box;
+  }
+
+  private opened(detail: Detail, ...content: HTMLElement[]): HTMLElement[] {
+    const title = element('div', 'few-title');
+    title.append(element('h3', 'citizen-card-title', DETAIL_TITLES[detail]), this.linkButton('Back', null));
+    const box = element('section', `opened opened-${detail}`);
+    box.setAttribute('aria-label', DETAIL_TITLES[detail]);
+    box.append(title, ...content);
+    return [box];
+  }
+
+  private linkButton(text: string, opens: Detail | null): HTMLButtonElement {
+    const button = element('button', 'link-button', text);
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      // Back goes one step: from the cousins to all the family, and from there to the traits.
+      if (opens === null && this.relation !== null) this.openRelation(null);
+      else this.toggle(opens);
+      // The button is gone now: the keyboard carries on from the panel.
+      this.focus();
+    });
+    return button;
   }
 
   private redraw(part: HTMLElement, content: unknown, draw: () => HTMLElement[]): void {
     const key = JSON.stringify(content);
     if (this.shown.get(part) === key) return;
     this.shown.set(part, key);
-    const focused = document.activeElement instanceof HTMLElement && part.contains(document.activeElement) ? document.activeElement.dataset.citizen : undefined;
+    const focused = document.activeElement instanceof HTMLElement && part.contains(document.activeElement) ? document.activeElement : null;
     part.replaceChildren(...draw());
-    if (focused !== undefined) (part.querySelector<HTMLElement>(`[data-citizen="${CSS.escape(focused)}"]`) ?? this.element).focus({ preventScroll: true });
+    if (!focused) return;
+    const { citizen, relation } = focused.dataset;
+    const same = citizen !== undefined ? part.querySelector<HTMLElement>(`[data-citizen="${CSS.escape(citizen)}"]`)
+      : relation !== undefined ? part.querySelector<HTMLElement>(`[data-relation="${CSS.escape(relation)}"]`) : null;
+    (same ?? this.element).focus({ preventScroll: true });
   }
-
-  /** "Friends", with a button for each name. */
-  private relatedGroup({ label, citizens }: CitizenView['related'][number]): HTMLElement {
-    const group = element('div', 'related-group');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', label);
-    const names = element('div', 'related-names');
-    for (const link of citizens) names.append(this.relatedName(link));
-    if (citizens.length === 0) names.append(element('span', 'citizens-empty', 'None'));
-    const title = element('h3', 'citizen-card-title', label);
-    if (citizens.some(({ together }) => together !== undefined)) title.append(element('span', 'related-note', ' time together'));
-    group.append(title, names);
-    return group;
-  }
-
-  /** A button to go to someone living, and plain text for someone who has died. */
-  private relatedName(link: CitizenLink): HTMLElement {
-    const note = element('span', 'related-note', noteOf(link));
-    if (link.hasDied) {
-      const text = element('span', 'related-name related-died', link.name);
-      text.append(note);
-      return text;
-    }
-    const button = element('button', 'related-name', link.name);
-    button.append(note);
-    button.type = 'button';
-    button.dataset.citizen = link.id;
-    button.addEventListener('click', () => { this.actions.goTo(link.id); });
-    return button;
-  }
-}
-
-/** " 60%", " aunt" or " grandfather, died". */
-function noteOf({ relation, together, hasDied }: CitizenLink): string {
-  const notes = [relation, together, hasDied ? 'died' : undefined].filter((note) => note !== undefined);
-  return notes.length > 0 ? ` ${notes.join(', ')}` : '';
-}
-
-function statusClass(view: CitizenSummary): string {
-  return `status-tag status-${view.statusKey}`;
-}
-
-/** Side by side: each name with its share under it. */
-function shares(values: readonly LabelledValue[]): HTMLElement {
-  const box = element('dl', 'citizen-shares');
-  for (const { label, value } of values) {
-    const share = element('div', 'citizen-share');
-    share.append(element('dt', 'citizen-share-label', label), element('dd', 'citizen-line-value', value));
-    box.append(share);
-  }
-  return box;
-}
-
-/** One line for each: the name on the left, what it is on the right. */
-export function lines(values: readonly LabelledValue[]): HTMLElement {
-  const box = element('dl', 'citizen-lines');
-  for (const { label, value } of values) {
-    const line = element('div', 'citizen-line');
-    line.append(element('dt', 'citizen-line-label', label), element('dd', 'citizen-line-value', value));
-    box.append(line);
-  }
-  return box;
-}
-
-/** A trait: one bar split three ways, with each setting under it: how much now, and the change since birth. */
-function traitRow(trait: TraitView): HTMLElement {
-  const row = element('div', 'trait-row');
-  const bar = element('div', 'trait-bar');
-  bar.setAttribute('role', 'img');
-  bar.setAttribute('aria-label', `${trait.label}: ${trait.settings.map((setting) => `${setting.label} ${setting.text}`).join(', ')}`);
-  const legend = element('div', 'trait-legend');
-  trait.settings.forEach((setting, position) => {
-    const segment = element('i', `trait-segment setting-${String(position + 1)}`);
-    segment.style.flexGrow = String(setting.percentage);
-    if (setting.percentage > 0) bar.append(segment);
-    const entry = element('span', 'trait-setting');
-    entry.append(element('i', `swatch-dot setting-${String(position + 1)}`), `${setting.label} `, element('b', '', setting.text), element('span', 'trait-change', ` ${setting.change}`));
-    legend.append(entry);
-  });
-  row.append(element('span', 'trait-label', trait.label), bar, legend);
-  return row;
 }

@@ -1,0 +1,92 @@
+/* One citizen's details: a panel over the graph's right side, or up from the bottom on a phone. */
+
+.citizen {
+  position: absolute; top: 0; right: 0; bottom: 0; box-sizing: border-box; width: min(520px, 55%); padding: 14px 20px;
+  display: flex; flex-direction: column; gap: 14px; overflow-y: auto; font-size: 14px;
+  border-left: 1px solid var(--control-border); background: var(--card); animation: panel-from-side 0.2s ease-out;
+}
+.citizen:focus { outline: none; }
+.citizen-top { flex: none; display: flex; align-items: center; gap: 8px; }
+.citizen-top .citizens-control { height: 34px; }
+.citizen-top .citizens-control[aria-expanded="true"] { background: var(--card-raised); border-color: var(--accent); }
+.citizen-heading { flex: 1; min-width: 0; }
+.citizen-name { margin: 0; font-size: 24px; font-weight: 800; line-height: 1.15; }
+.citizen-line-two { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; }
+.citizen-age { color: var(--text-muted); }
+.citizen-died { margin: 0; color: var(--notice); }
+.citizen-card-title { margin: 0; font-size: 15px; font-weight: 700; }
+@keyframes panel-from-side { from { opacity: 0; } }
+@keyframes panel-from-bottom { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { .citizen { animation: none !important; } }
+
+/* health and wealth. The wealth opens last month's money */
+.figures { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.figure {
+  position: relative; box-sizing: border-box; min-height: 58px; padding: 7px 14px 9px; display: flex; flex-direction: column; border-radius: 14px;
+  border: 1px solid var(--border); background: var(--card-raised); color: var(--text); font-size: 13px; line-height: 18px; text-align: left;
+}
+.figure b { font-size: 18px; line-height: 24px; }
+.figure-button { border-color: var(--control-border); }
+.figure-button:hover, .figure-button[aria-expanded="true"] { border-color: var(--accent); }
+.figure-more { position: absolute; top: 7px; right: 14px; color: var(--focus-ring); }
+.health-bar { position: absolute; left: 14px; right: 14px; bottom: 6px; height: 3px; border-radius: 2px; background: var(--border); }
+.health-left { display: block; height: 100%; border-radius: 2px; background: var(--text-soft); }
+
+/* traits */
+.citizen-main { flex: none; display: flex; flex-direction: column; gap: 14px; }
+.traits { display: flex; flex-direction: column; gap: 11px; }
+.trait-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 3px 10px; }
+.trait-label { font-weight: 600; }
+.trait-bar { display: flex; gap: 3px; height: 12px; border-radius: 6px; overflow: hidden; }
+.trait-segment { display: block; flex-basis: 0; min-width: 3px; }
+.trait-legend { grid-column: 2; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 8px; font-size: 13px; line-height: 18px; color: var(--text-soft); }
+.trait-setting { white-space: nowrap; }
+.trait-setting .swatch-dot { width: 7px; height: 7px; margin-right: 4px; }
+
+/* a few names, and what opens in their place */
+.few, .opened { display: flex; flex-direction: column; gap: 7px; }
+.opened { gap: 10px; }
+.opened p { margin: 0; }
+.few-title { display: flex; align-items: baseline; justify-content: space-between; }
+.link-button { padding: 2px 0; border: 0; background: none; color: var(--focus-ring); font-size: 14px; }
+.link-button:hover { text-decoration: underline; }
+.names { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.name { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; box-sizing: border-box; padding: 2px 11px; border-radius: 14px; border: 1px solid var(--control-border); background: var(--card-raised); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.name .muted { font-size: 13px; font-weight: 400; }
+.name .muted:empty { display: none; }
+button.name:hover { border-color: var(--accent); }
+.name-died { border-style: dashed; background: none; color: var(--text-muted); font-weight: 400; }
+.names-group { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; }
+.names-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 26px; }
+/* All names at once: lighter than the few, as there may be dozens. */
+.names-group .names { gap: 0 12px; }
+.names-group .name { min-height: 26px; padding: 0; border: 0; background: none; }
+button.name:hover { text-decoration: underline; }
+.name[aria-expanded="true"] { color: var(--focus-ring); }
+.names-opened { grid-column: 1 / -1; padding: 8px 12px; border-radius: 12px; background: var(--card-raised); }
+.listening { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; border-top: 1px solid var(--border); }
+.lines { margin: 0; display: flex; flex-direction: column; }
+.lines .line { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; border-top: 1px solid var(--border); }
+
+@media (max-width: 760px) {
+  .citizen {
+    position: fixed; z-index: 5; top: auto; left: 0; right: 0; bottom: 0; width: 100%; height: 68vh; padding: 12px 16px; gap: 10px;
+    border: 1px solid var(--control-border); border-width: 1px 0 0; border-radius: 20px 20px 0 0; animation-name: panel-from-bottom;
+  }
+  .trait-row { grid-template-columns: 86px minmax(0, 1fr); gap: 2px 8px; }
+  .trait-legend { grid-column: 1 / -1; gap: 0 4px; font-size: 12px; }
+  .citizen-main { gap: 10px; }
+  .traits { gap: 8px; }
+}
+
+/* a low window */
+@media (min-width: 761px) and (max-height: 790px) {
+  .citizen { padding-block: 10px; gap: 10px; }
+  .citizen-main { gap: 8px; }
+  .traits { gap: 6px; }
+  .few { gap: 4px; }
+}
+@media (min-width: 761px) and (max-height: 760px) {
+  .trait-legend { line-height: 16px; }
+  .lines .line { padding: 2px 0; }
+}

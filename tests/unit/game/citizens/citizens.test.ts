@@ -208,15 +208,13 @@ describe('what the Citizens page shows for a citizen', () => {
 
   it('name, age, status and facts in plain words', () => {
     const view = citizenView(maya, city);
-    expect(view).toMatchObject({ id: 'citizen-1', name: 'Maya', age: '14 years', status: 'Looking for work', statusKey: 'lookingForWork' });
+    expect(view).toMatchObject({ id: 'citizen-1', name: 'Maya', age: '14 years', status: 'Looking for work', statusKey: 'lookingForWork', wealth: '$0', health: 80 });
     expect(view.facts).toEqual([
       { label: 'Sex', value: 'Female' },
       { label: 'Address', value: 'Home 1' },
       { label: 'Profession', value: 'None' },
       { label: 'Education', value: 'Middle school' },
       { label: 'Experience', value: 'None' },
-      { label: 'Wealth', value: '$0' },
-      { label: 'Health', value: '80 of 100' },
     ]);
     expect(view.lastMonth).toEqual([]);
   });
@@ -227,9 +225,9 @@ describe('what the Citizens page shows for a citizen', () => {
     const later = citizens.find('citizen-1');
     if (!later) throw new Error('expected Maya');
     const view = citizenView(later, citizens);
-    expect(view).toMatchObject({ age: '14 years, 1 month', status: 'Working' });
     // Health is 79.98, shown rounded.
-    expect(view.facts.map((fact) => fact.value)).toEqual(['Female', 'Home 1', 'General work', 'Middle school', 'General work, 1 month', '$42', '80 of 100']);
+    expect(view).toMatchObject({ age: '14 years, 1 month', status: 'Working', wealth: '$42', health: 80 });
+    expect(view.facts.map((fact) => fact.value)).toEqual(['Female', 'Home 1', 'General work', 'Middle school', 'General work, 1 month']);
     expect(view.lastMonth).toEqual([
       { label: 'Income', value: '$2,000' },
       { label: 'Tax', value: '−$200' },
@@ -321,7 +319,7 @@ describe('what the Citizens page shows for a citizen', () => {
     expect(view.desires[0]?.value).toBe('+5');
     expect(view.age).toBe('14 years, 3 months');
     expect(view.facts[1]).toEqual({ label: 'Address', value: 'Building 1, old-town' });
-    expect(view.facts[6]).toEqual({ label: 'Health', value: '55 of 100' });
+    expect(view.health).toBe(55);
   });
 
   it('writes ages, signed numbers and money plainly', () => {
