@@ -28,8 +28,7 @@ async function startCitizensPage(): Promise<void> {
   const show = () => {
     const { citizens, isPlaying, isSaved } = clock;
     screen.show({
-      citizens: citizens.all,
-      lastMonthOf: (id) => citizens.lastMonthOf(id),
+      citizens,
       dateText: calendarDate(STARTING_DAY + citizens.monthsLived * DAYS_PER_MONTH),
       isPlaying,
       isSaved,

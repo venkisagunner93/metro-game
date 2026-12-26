@@ -38,25 +38,25 @@ export function percentageOf(traits: CitizenTraits, trait: TraitName, setting: s
 
 /** Refuses a personality with a missing or negative percentage, or a trait that does not add up to 100.
     Every trait is checked, including the ones no desire uses. Each message starts with the attribute
-    that is wrong, such as "traits.drive". */
-export function checkTraits(traits: unknown): asserts traits is CitizenTraits {
-  if (!isRecord(traits)) throw new Error('traits: needs the five traits');
+    that is wrong, such as "traits.drive"; `attribute` is the name to use for it. */
+export function checkTraits(traits: unknown, attribute = 'traits'): asserts traits is CitizenTraits {
+  if (!isRecord(traits)) throw new Error(`${attribute}: needs the five traits`);
   for (const trait of TRAIT_NAMES) {
     const mix = traits[trait];
-    if (!isRecord(mix)) throw new Error(`traits.${trait}: needs a percentage for each of its settings`);
+    if (!isRecord(mix)) throw new Error(`${attribute}.${trait}: needs a percentage for each of its settings`);
     let sum = 0;
     for (const setting of settingsOf(trait)) {
       const percentage = mix[setting];
       if (typeof percentage !== 'number' || !Number.isFinite(percentage)) {
-        throw new Error(`traits.${trait}: ${setting} needs a percentage`);
+        throw new Error(`${attribute}.${trait}: ${setting} needs a percentage`);
       }
       if (percentage < 0) {
-        throw new Error(`traits.${trait}: ${setting} is ${String(percentage)}, and a percentage cannot be negative`);
+        throw new Error(`${attribute}.${trait}: ${setting} is ${String(percentage)}, and a percentage cannot be negative`);
       }
       sum += percentage;
     }
     if (Math.abs(sum - 100) > SUM_TOLERANCE) {
-      throw new Error(`traits.${trait}: its percentages add up to ${String(sum)}, not 100`);
+      throw new Error(`${attribute}.${trait}: its percentages add up to ${String(sum)}, not 100`);
     }
   }
 }

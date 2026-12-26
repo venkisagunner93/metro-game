@@ -19,7 +19,7 @@ class PlannerStub implements PlannerRecord {
 function newGame(backend: MemorySaveBackend, seed = 1): { city: CityModel; saves: SaveGame; planner: PlannerStub; citizens: Citizens } {
   const city = new CityModel(new SeededRandom(seed));
   const planner = new PlannerStub();
-  const citizens = new Citizens();
+  const citizens = new Citizens(() => 1);
   return { city, planner, citizens, saves: new SaveGame(city, planner, citizens, backend, GRID_SIZE) };
 }
 
@@ -54,7 +54,7 @@ describe('SaveGame', () => {
     city.startEmpty();
     await saves.save();
 
-    const lived = new Citizens();
+    const lived = new Citizens(() => 1);
     lived.live(12);
     expect(await backend.updateCitizens(() => lived.snapshot())).toBe(true);
     await saves.save();
@@ -63,7 +63,7 @@ describe('SaveGame', () => {
     // A new city does start them again.
     saves.startNewCity();
     await saves.save();
-    expect(await backend.loadCitizens()).toEqual({ citizens: new Citizens().snapshot() });
+    expect(await backend.loadCitizens()).toEqual({ citizens: new Citizens(() => 1).snapshot() });
   });
 
   it('finds nothing to load at first, and loads what it saved', async () => {

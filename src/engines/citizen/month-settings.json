@@ -6,5 +6,18 @@
   "extrasPercent": { "stingy": 20, "balanced": 60, "lavish": 100 },
   "finishingAge": { "elementary": 11, "middle": 14, "high": 18, "university": 22 },
   "healthLostPerMonth": { "under40": 0.02, "from40To64": 0.05, "from65": 0.1 },
-  "extraHealthLostIfUnpaid": 1
+  "extraHealthLostIfUnpaid": 1,
+  "coupleChancePercent": { "manAndWoman": 10, "sameSex": 1 },
+  "coupleAges": { "from": 18, "to": 49 },
+  "coupleBiggestAgeGap": 15,
+  "alikeForFriendsPercent": 70,
+  "mostFriends": 10,
+  "losesTouchPercent": 1,
+  "parentAges": { "from": 20, "to": 39 },
+  "childChancePercent": 6,
+  "monthsBetweenBirths": 12,
+  "childTraitDifference": 30,
+  "childCostPerMonth": 300,
+  "healthAtBirth": 100,
+  "deathChancePercentPerYearPast65": 0.05
 }

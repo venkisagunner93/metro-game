@@ -23,6 +23,34 @@ export interface MonthSettings {
   readonly healthLostPerMonth: { readonly under40: number; readonly from40To64: number; readonly from65: number };
   /** On top of the loss for their age, in a month when food or rent was not fully paid. */
   readonly extraHealthLostIfUnpaid: number;
+  /** Each time two people who could become a couple meet. */
+  readonly coupleChancePercent: { readonly manAndWoman: number; readonly sameSex: number };
+  /** In years, both ends included. */
+  readonly coupleAges: AgeRange;
+  /** In years. */
+  readonly coupleBiggestAgeGap: number;
+  /** How alike two people must be to become, and stay, friends. */
+  readonly alikeForFriendsPercent: number;
+  readonly mostFriends: number;
+  /** The chance each month that a friendship ends. */
+  readonly losesTouchPercent: number;
+  /** When someone can have a child: in years, both ends included. */
+  readonly parentAges: AgeRange;
+  /** Each month, for a couple who can have one. */
+  readonly childChancePercent: number;
+  readonly monthsBetweenBirths: number;
+  /** Each of a child's percentages differs from the parents' average by up to this much, up or down. */
+  readonly childTraitDifference: number;
+  /** Dollars, for each dependent. Also what must be left over in a month to have a child. */
+  readonly childCostPerMonth: number;
+  readonly healthAtBirth: number;
+  /** The chance of dying in a month, for each year past 65. */
+  readonly deathChancePercentPerYearPast65: number;
+}
+
+export interface AgeRange {
+  readonly from: number;
+  readonly to: number;
 }
 
 /** The settings the game uses. */

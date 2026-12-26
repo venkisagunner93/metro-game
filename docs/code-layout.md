@@ -38,14 +38,19 @@ src/
                          traits (traits.ts), and the desire to study and to work that follows
                          from the traits (desires.ts); the yes/no flags behind the maths are
                          data (trait-flags.json). status.ts decides what they do from their
-                         desires, and month.ts lives one month: age, school or work, money and
-                         health, with its numbers in month-settings.json
+                         desires, and month.ts lives one month, step by step: bills.ts (money,
+                         home by home), deaths.ts, meetings.ts (friends and couples) and
+                         births.ts, with their numbers in month-settings.json. relatives.ts works
+                         out who is related from who was born to whom, living-citizens.ts knows
+                         who depends on whom and who lives where, and chance.ts draws each
+                         month's random numbers from the city's seed
 
   game/                the player's side: session, game speed, clock, saving, test handle
     tools/               the tool catalogue and the controller that applies tools to the map
     freeway-planning/    the planner's routes and its zoomable view
-    citizens/              the city's citizens: the ten a new city starts with are data
-                         (starting-citizens.json), citizens-clock.ts lets them live months and
+    citizens/              the city's citizens: the 200 a new city starts with are ten from data
+                         (starting-citizens.json) and the rest from the city's seed
+                         (starting-city.ts), citizens-clock.ts lets them live months and
                          saves each one, and citizen-view.ts turns a citizen into what the
                          Citizens page shows
 
@@ -71,9 +76,9 @@ docker/                everything Docker: compose file, production and dev image
 .devcontainer/         VS Code's pointer to the dev image (it only looks here)
 ```
 
-Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing; `engines` depends on nothing either.
+Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing; `engines` depends only on the random numbers in `model/shared`.
 
-A new city is empty land with ten citizens. Their time passes on the Citizens page only, and has its own date: running the map does not age them. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
+A new city is empty land with 200 citizens. Their time passes on the Citizens page only, and has its own date: running the map does not age them. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
 Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
 
 [← Documentation index](README.md)

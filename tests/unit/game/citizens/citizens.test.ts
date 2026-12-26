@@ -1,37 +1,66 @@
 import { describe, expect, it } from 'vitest';
-import { createCitizen, EDUCATION_LEVELS } from '../../../../src/engines/citizen/citizen';
+import { createCitizen, EDUCATION_LEVELS, type Citizen } from '../../../../src/engines/citizen/citizen';
 import { desiresOf } from '../../../../src/engines/citizen/desires';
 import { statusFrom } from '../../../../src/engines/citizen/status';
-import { Citizens, PLACEHOLDER_ADDRESS } from '../../../../src/game/citizens/citizens';
+import { Citizens } from '../../../../src/game/citizens/citizens';
+import startingCitizensFile from '../../../../src/game/citizens/starting-citizens.json';
+import { educationAt } from '../../../../src/game/citizens/starting-city';
 import { ageText, citizenView, moneyText, signedText } from '../../../../src/game/citizens/citizen-view';
 
 describe('the starting citizens', () => {
-  it('are ten valid citizens with different ids, Maya and Omar first', () => {
+  it('are 200 valid citizens with different ids, Maya and Omar first', () => {
     const citizens = new Citizens();
-    expect(citizens.count).toBe(10);
-    expect(new Set(citizens.all.map((citizen) => citizen.id)).size).toBe(10);
+    expect(citizens.count).toBe(200);
+    expect(new Set(citizens.all.map((citizen) => citizen.id)).size).toBe(200);
     expect(citizens.all.slice(0, 2).map((citizen) => citizen.name)).toEqual(['Maya', 'Omar']);
     for (const citizen of citizens.all) expect(() => createCitizen(citizen)).not.toThrow();
   });
 
-  it('start with the placeholder address, no job and no experience', () => {
-    for (const citizen of new Citizens().all) {
-      expect(citizen.address).toEqual(PLACEHOLDER_ADDRESS);
+  it('are the same for the same seed, and different for another', () => {
+    expect(new Citizens(() => 5).snapshot()).toEqual(new Citizens(() => 5).snapshot());
+    expect(new Citizens(() => 5).snapshot().citizens).not.toEqual(new Citizens(() => 6).snapshot().citizens);
+  });
+
+  it('the 190 made from the seed are 0 to 70, with the schooling of their age, health 80 and wealth 0', () => {
+    const made = new Citizens(() => 5).all.slice(10);
+    expect(made).toHaveLength(190);
+    for (const citizen of made) {
+      expect(citizen).toMatchObject({ health: 80, wealth: 0, birthTraits: citizen.traits, education: educationAt(citizen.ageMonths, citizen.traits) });
+      expect(citizen.ageMonths).toBeLessThanOrEqual(70 * 12);
+      if (citizen.ageMonths < 11 * 12) expect(citizen).toMatchObject({ education: 'none', status: 'studying' });
+    }
+    const [maya, omar] = new Citizens().all;
+    if (!maya || !omar) throw new Error('expected Maya and Omar');
+    expect(educationAt(40 * 12, maya.traits)).toBe('middle');
+    expect(educationAt(20 * 12, omar.traits)).toBe('high');
+    expect(educationAt(40 * 12, omar.traits)).toBe('university');
+  });
+
+  it('start each with their own home, no job, no experience and no links', () => {
+    const { all } = new Citizens();
+    expect(new Set(all.map((citizen) => citizen.address?.buildingId)).size).toBe(200);
+    for (const citizen of all) {
+      expect(citizen).toMatchObject({ friends: [], partner: null, children: [], siblings: [], family: [] });
       expect(citizen.job).toBeNull();
       expect(citizen.experience).toEqual({});
     }
   });
 
-  it('Maya and Omar are 14, with middle school finished, wealth 0 and health 80', () => {
+  it('Maya is female and Omar male, both 14, with middle school finished, wealth 0 and health 80', () => {
     for (const id of ['citizen-1', 'citizen-2']) {
       expect(new Citizens().find(id)).toMatchObject({ ageMonths: 168, education: 'middle', wealth: 0, health: 80 });
     }
+    expect(new Citizens().find('citizen-1')?.sex).toBe('female');
+    expect(new Citizens().find('citizen-2')?.sex).toBe('male');
   });
 
   it('have the status their desires give, or working if they have a job', () => {
-    for (const citizen of new Citizens().all) {
+    for (const citizen of new Citizens(() => 5).all) {
       const finishedMiddleSchool = EDUCATION_LEVELS.indexOf(citizen.education) >= EDUCATION_LEVELS.indexOf('middle');
-      const expected = citizen.job ? 'working' : statusFrom(desiresOf(citizen.traits), finishedMiddleSchool);
+      const desires = desiresOf(citizen.traits);
+      const afterUniversity = desires.work.value > 0 ? 'lookingForWork' : 'idle';
+      const withoutJob = citizen.education === 'university' ? afterUniversity : statusFrom(desires, finishedMiddleSchool);
+      const expected = citizen.job ? 'working' : withoutJob;
       expect(citizen.status, citizen.name).toBe(expected);
     }
   });
@@ -43,7 +72,8 @@ describe('the starting citizens', () => {
     expect(saved.monthsLived).toBe(3);
     expect(saved.citizens).toEqual(citizens.all);
     expect(saved.citizens[0]).not.toBe(citizens.all[0]);
-    expect(saved.lastMonth).toHaveLength(10);
+    expect(saved.lastMonth).toHaveLength(200);
+    expect(saved.lastYear).toHaveLength(3);
 
     const restored = new Citizens();
     restored.restore(JSON.parse(JSON.stringify(saved)));
@@ -54,16 +84,49 @@ describe('the starting citizens', () => {
     expect(restored.snapshot()).toEqual(citizens.snapshot());
   });
 
-  it('come back from a city saved before time passed, with the placeholder address where there was none', () => {
-    const [maya, omar] = new Citizens().all;
-    if (!maya || !omar) throw new Error('expected Maya and Omar');
+  describe('from a city saved before there were families', () => {
+    const shared = { districtId: 'placeholder', buildingId: 'placeholder' };
     const elsewhere = { districtId: 'old-town', buildingId: 'building-1' };
-    const citizens = new Citizens();
-    citizens.live(2);
-    citizens.restore([{ ...maya, address: null, health: 55 }, { ...omar, address: elsewhere }]);
-    expect(citizens.monthsLived).toBe(0);
-    expect(citizens.lastMonthOf('citizen-1')).toBeUndefined();
-    expect(citizens.all).toEqual([{ ...maya, address: PLACEHOLDER_ADDRESS, health: 55 }, { ...omar, address: elsewhere }]);
+    const [maya, omar, ...others] = startingCitizensFile;
+    if (!maya || !omar) throw new Error('expected Maya and Omar');
+    const money = { citizenId: 'citizen-1', income: 2000, tax: 200, food: 600, rent: 900, extras: 258, unpaid: 0, wealthChange: 42 };
+    const saved = {
+      monthsLived: 12,
+      citizens: [{ ...maya, ageMonths: 180, wealth: 504, address: shared }, { ...omar, address: elsewhere }, ...others.map((citizen) => ({ ...citizen, address: shared }))],
+      lastMonth: [money],
+    };
+
+    it('its ten keep their lives and gain what was missing, and 190 join them', () => {
+      const citizens = new Citizens();
+      citizens.live(2);
+      citizens.restore(saved);
+      expect(citizens.monthsLived).toBe(12);
+      expect(citizens.count).toBe(200);
+      expect(citizens.birthsLastYear + citizens.deathsLastYear).toBe(0);
+      expect(citizens.find('citizen-1')).toEqual({
+        ...maya, ageMonths: 180, wealth: 504, address: { districtId: 'placeholder', buildingId: 'home-1' },
+        sex: 'female', birthTraits: maya.traits, friends: [], partner: null, children: [], siblings: [], family: [],
+      });
+      expect(citizens.find('citizen-2')).toMatchObject({ name: 'Omar', sex: 'male', address: elsewhere });
+      expect(new Set(citizens.all.map((citizen) => citizen.address?.buildingId)).size).toBe(200);
+      expect(citizens.lastMonthOf('citizen-1')).toEqual({ ...money, childCosts: 0, fromPartner: 0, inherited: 0 });
+      expect(() => { citizens.live(12); }).not.toThrow();
+    });
+
+    it('becomes the same city every time it is read', () => {
+      const [one, two] = [new Citizens(), new Citizens()];
+      one.restore(saved);
+      two.restore(structuredClone(saved));
+      expect(one.snapshot()).toEqual(two.snapshot());
+    });
+
+    it('works for the oldest saves too: a plain list, and nobody with an address', () => {
+      const citizens = new Citizens();
+      citizens.restore(startingCitizensFile.map((citizen) => ({ ...citizen, address: null })));
+      expect(citizens.monthsLived).toBe(0);
+      expect(citizens.count).toBe(200);
+      expect(citizens.find('citizen-1')?.address).toEqual({ districtId: 'placeholder', buildingId: 'home-1' });
+    });
   });
 
   it('refuse a save that is not valid, and stay as they were', () => {
@@ -72,7 +135,11 @@ describe('the starting citizens', () => {
     const before = citizens.snapshot();
     const [maya] = before.citizens;
     if (!maya) throw new Error('expected Maya');
-    expect(() => { citizens.restore([{ ...maya, health: 400 }]); }).toThrow(/^health:/);
+    expect(() => { citizens.restore({ ...before, citizens: [{ ...maya, friends: [], health: 400 }] }); }).toThrow(/^health:/);
+    expect(() => { citizens.restore({ ...before, seed: 'x' }); }).toThrow(/^seed:/);
+    expect(() => { citizens.restore({ ...before, births: { 'citizen-9': 'maya' } }); }).toThrow(/^births\.citizen-9:/);
+    expect(() => { citizens.restore({ ...before, lastYear: [{ births: 1 }] }); }).toThrow(/^deaths:/);
+    expect(() => { citizens.restore({ ...before, wealthWithoutHeir: null }); }).toThrow(/^wealthWithoutHeir:/);
     expect(() => { citizens.restore({ ...before, monthsLived: -1 }); }).toThrow(/^monthsLived:/);
     expect(() => { citizens.restore({ ...before, lastMonth: [{ citizenId: 'citizen-1' }] }); }).toThrow(/^lastMonth\.income:/);
     expect(() => { citizens.restore('nonsense'); }).toThrow();
@@ -86,30 +153,40 @@ describe('the starting citizens', () => {
     expect(citizens.monthsLived).toBe(12);
     expect(citizens.find('citizen-1')).toMatchObject({ name: 'Maya', ageMonths: 180, wealth: 504 });
     expect(citizens.lastMonthOf('citizen-1')).toMatchObject({ income: 2000, extras: 258, wealthChange: 42 });
-    citizens.live(108);
-    expect(citizens.find('citizen-1')).toMatchObject({ wealth: 5040 });
-    expect(citizens.find('citizen-2')).toMatchObject({ name: 'Omar', wealth: 4464, education: 'university' });
+  });
+
+  it('count the births and deaths of the last twelve months only', () => {
+    const citizens = new Citizens(() => 3);
+    let alive = citizens.count;
+    for (let year = 1; year <= 5; year++) {
+      citizens.live(12);
+      expect(citizens.count).toBe(alive + citizens.birthsLastYear - citizens.deathsLastYear);
+      alive = citizens.count;
+    }
+    expect(citizens.snapshot().lastYear).toHaveLength(12);
   });
 
   it('come back as they started on reset', () => {
-    const citizens = new Citizens();
+    const citizens = new Citizens(() => 4);
     citizens.live(24);
     citizens.reset();
-    expect(citizens.snapshot()).toEqual(new Citizens().snapshot());
+    expect(citizens.snapshot()).toEqual(new Citizens(() => 4).snapshot());
     expect(citizens.monthsLived).toBe(0);
     expect(citizens.lastMonthOf('citizen-1')).toBeUndefined();
   });
 });
 
 describe('what the Citizens page shows for a citizen', () => {
-  const maya = new Citizens().find('citizen-1');
+  const city = new Citizens(() => 1);
+  const maya = city.find('citizen-1');
   if (!maya) throw new Error('expected Maya');
 
   it('name, age, status and facts in plain words', () => {
-    const view = citizenView(maya);
+    const view = citizenView(maya, city);
     expect(view).toMatchObject({ id: 'citizen-1', name: 'Maya', age: '14 years', status: 'Looking for work', statusKey: 'lookingForWork' });
     expect(view.facts).toEqual([
-      { label: 'Address', value: 'Placeholder' },
+      { label: 'Sex', value: 'Female' },
+      { label: 'Address', value: 'Home 1' },
       { label: 'Profession', value: 'None' },
       { label: 'Education', value: 'Middle school' },
       { label: 'Experience', value: 'None' },
@@ -124,10 +201,10 @@ describe('what the Citizens page shows for a citizen', () => {
     citizens.live(12);
     const later = citizens.find('citizen-1');
     if (!later) throw new Error('expected Maya');
-    const view = citizenView(later, citizens.lastMonthOf('citizen-1'));
+    const view = citizenView(later, citizens);
     expect(view).toMatchObject({ age: '15 years', status: 'Working' });
     // Health is 79.76, shown rounded.
-    expect(view.facts.map((fact) => fact.value)).toEqual(['Placeholder', 'General work', 'Middle school', 'General work, 12 months', '$504', '80 of 100']);
+    expect(view.facts.map((fact) => fact.value)).toEqual(['Female', 'Home 1', 'General work', 'Middle school', 'General work, 12 months', '$504', '80 of 100']);
     expect(view.lastMonth).toEqual([
       { label: 'Income', value: '$2,000' },
       { label: 'Tax', value: '−$200' },
@@ -139,7 +216,7 @@ describe('what the Citizens page shows for a citizen', () => {
   });
 
   it('the five traits, each as three shares', () => {
-    const traits = citizenView(maya).traits;
+    const traits = citizenView(maya, city).traits;
     expect(traits.map((trait) => trait.label)).toEqual(['Drive', 'Money habit', 'Lifestyle', 'Politics', 'Temperament']);
     expect(traits[0]?.settings).toEqual([
       { label: 'content', percentage: 10, text: '10%' },
@@ -151,24 +228,50 @@ describe('what the Citizens page shows for a citizen', () => {
   });
 
   it('both desires as plain numbers', () => {
-    expect(citizenView(maya).desires).toEqual([
+    expect(citizenView(maya, city).desires).toEqual([
       { label: 'Desire to study', value: '−27.5' },
       { label: 'Desire to work', value: '+42.5' },
     ]);
   });
 
+  it('partner, parents, children, friends and the rest of the family, each to go to', () => {
+    const plain = { wealth: 0, siblings: [], friends: [], children: [], partner: null };
+    const of = (id: string, changes: Partial<Citizen>) => ({ ...maya, ...plain, id, name: `Name of ${id}`, family: [], address: null, ...changes });
+    const grown = new Citizens();
+    grown.restore({
+      ...grown.snapshot(),
+      births: { mother: ['grandma', 'grandpa'], uncle: ['grandma', 'grandpa'], me: ['mother', 'father'], brother: ['mother', 'father'], cousin: ['uncle', 'elsewhere'] },
+      citizens: [
+        of('mother', { children: ['me', 'brother'], siblings: ['uncle'], family: ['me', 'brother', 'cousin'] }),
+        of('uncle', { sex: 'male', children: ['cousin'], siblings: ['mother'], family: ['me', 'brother', 'cousin'] }),
+        of('me', { partner: 'love', friends: ['friend'], siblings: ['brother'], family: ['cousin', 'mother', 'uncle'] }),
+        of('brother', { sex: 'male', siblings: ['me'], family: ['mother', 'uncle', 'cousin'] }),
+        of('cousin', { family: ['mother', 'uncle', 'me', 'brother'] }),
+        of('love', { partner: 'me' }),
+        of('friend', { friends: ['me'] }),
+      ],
+    });
+    const relatedTo = (id: string) => {
+      const citizen = grown.find(id);
+      if (!citizen) throw new Error(`expected ${id}`);
+      return Object.fromEntries(citizenView(citizen, grown).related.map(({ label, citizens }) => [label, citizens.map((link) => link.relation ? `${link.id}, ${link.relation}` : link.id)]));
+    };
+    expect(relatedTo('me')).toEqual({ Partner: ['love'], Parents: ['mother'], Children: [], Friends: ['friend'], Family: ['brother, brother', 'uncle, uncle', 'cousin, cousin'] });
+    expect(relatedTo('mother')).toEqual({ Partner: [], Parents: [], Children: ['me', 'brother'], Friends: [], Family: ['uncle, brother', 'cousin, niece'] });
+  });
+
   it('follows the citizen as it changes: nothing is remembered', () => {
     const changing = createCitizen(maya);
-    expect(citizenView(changing).desires[0]?.value).toBe('−27.5');
+    expect(citizenView(changing, city).desires[0]?.value).toBe('−27.5');
     changing.traits = { ...changing.traits, temperament: { calm: 85, anxious: 15, hotHeaded: 0 } };
     changing.health = 55;
     changing.ageMonths = 171;
     changing.address = { districtId: 'old-town', buildingId: 'building-1' };
-    const view = citizenView(changing);
+    const view = citizenView(changing, city);
     expect(view.desires[0]?.value).toBe('+5');
     expect(view.age).toBe('14 years, 3 months');
-    expect(view.facts[0]).toEqual({ label: 'Address', value: 'building-1, old-town' });
-    expect(view.facts[5]).toEqual({ label: 'Health', value: '55 of 100' });
+    expect(view.facts[1]).toEqual({ label: 'Address', value: 'Building 1, old-town' });
+    expect(view.facts[6]).toEqual({ label: 'Health', value: '55 of 100' });
   });
 
   it('writes ages, signed numbers and money plainly', () => {

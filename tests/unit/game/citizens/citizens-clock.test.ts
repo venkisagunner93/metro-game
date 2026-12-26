@@ -11,14 +11,14 @@ async function savedCity(): Promise<{ backend: MemorySaveBackend; saves: SaveGam
   const city = new CityModel(new SeededRandom(1));
   city.startEmpty();
   const planner = { snapshot: () => ({ plans: [], nextId: 1 }), restore: () => undefined };
-  const saves = new SaveGame(city, planner, new Citizens(), backend, GRID_SIZE);
+  const saves = new SaveGame(city, planner, new Citizens(() => 1), backend, GRID_SIZE);
   await saves.save();
   return { backend, saves };
 }
 
 /** The citizens as saved, after living this many months from the start. */
 function livedFor(months: number): { citizens: unknown } {
-  const citizens = new Citizens();
+  const citizens = new Citizens(() => 1);
   citizens.live(months);
   return { citizens: citizens.snapshot() };
 }

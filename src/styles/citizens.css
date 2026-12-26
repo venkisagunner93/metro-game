@@ -22,8 +22,8 @@ html, body { margin: 0; background: var(--page); }
 button { font-family: inherit; cursor: pointer; }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 
-/* On a computer screen the page is exactly as tall as the window: nothing scrolls. If the window
-   is too short for everything, the list and the citizen each scroll inside their own space. */
+/* On a computer screen the page is exactly as tall as the window, and only the list scrolls. If the
+   window is too short for the citizen, they scroll inside their own space too. */
 .citizens-screen {
   box-sizing: border-box; max-width: 1640px; height: 100vh; margin: 0 auto; padding: 16px 32px;
   display: flex; flex-direction: column; gap: 12px;
@@ -55,11 +55,18 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus-ring); ou
 .citizens-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; }
 .citizens-empty { margin: 0; color: var(--text-muted); }
 
-.citizens-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; padding: 2px; }
-.citizens-list-button {
-  flex: 1 0 auto; max-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 48px;
-  padding: 4px 14px; border-radius: 14px; border: 1px solid transparent; background: transparent; color: var(--text); text-align: left;
+.citizens-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+.citizens-search {
+  flex: none; box-sizing: border-box; width: 100%; height: 40px; padding: 0 16px; border-radius: 20px;
+  border: 1px solid var(--control-border); background: var(--card); color: var(--text); font: inherit;
 }
+.citizens-search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.citizens-list { flex: 1; display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; padding: 2px; }
+.citizens-list-button {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; min-height: 48px;
+  padding: 4px 10px; border-radius: 14px; border: 1px solid transparent; background: transparent; color: var(--text); text-align: left;
+}
+.citizens-list-button[hidden], .citizens-empty[hidden], .citizen[hidden] { display: none; }
 .citizens-list-button:hover { background: var(--card); }
 .citizens-list-button[aria-current="true"] { background: var(--card-raised); border-color: var(--accent); }
 .citizens-list-text { display: flex; flex-direction: column; }
@@ -81,13 +88,27 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus-ring); ou
 .citizen-heading .status-tag { font-size: 14px; padding: 5px 14px; border-radius: 16px; }
 
 /* about, last month's money and traits, side by side */
-.citizen-columns { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.citizen-card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.citizen-columns { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.15fr); gap: 14px; align-items: start; }
+.citizen-card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 14px 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .citizen-card-title { margin: 0; font-size: 16px; font-weight: 700; }
 .citizen-lines { margin: 0; display: flex; flex-direction: column; }
-.citizen-line { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--border); }
+.citizen-line { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--border); }
 .citizen-line-label { flex: none; color: var(--text-muted); }
 .citizen-line-value { margin: 0; font-weight: 600; text-align: right; text-wrap: balance; }
+
+/* partner, parents, children, friends and the rest of the family: names to click */
+/* It takes the height that is left, and scrolls inside itself when a family is too big for that. */
+.related-card { flex: 0 1 auto; min-height: 130px; overflow-y: auto; align-content: start; display: grid; grid-template-columns: 1fr 1.4fr 2fr 3fr; gap: 12px 24px; }
+.related-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.related-names { display: flex; flex-wrap: wrap; gap: 6px; }
+.related-name {
+  min-height: 30px; padding: 2px 12px; border-radius: 15px; font-size: 14px; font-weight: 600;
+  border: 1px solid var(--control-border); background: var(--card-raised); color: var(--text);
+}
+.related-family { grid-column: 1 / -1; flex-direction: row; gap: 14px; }
+.related-family .citizen-card-title { line-height: 30px; }
+.related-relation { font-weight: 400; color: var(--text-muted); }
+.related-name:hover { border-color: var(--accent); }
 
 /* traits: a bar split three ways */
 .trait-row { display: flex; flex-direction: column; gap: 5px; }
@@ -97,7 +118,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus-ring); ou
 .trait-segment-1 { background: var(--share-1); }
 .trait-segment-2 { background: var(--share-2); }
 .trait-segment-3 { background: var(--share-3); }
-.trait-legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--text-soft); }
+.trait-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--text-soft); }
 .trait-setting { white-space: nowrap; }
 .trait-share-1 { color: var(--share-1); }
 .trait-share-2 { color: var(--share-2); }
@@ -113,6 +134,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--focus-ring); ou
 @media (max-width: 760px) {
   .citizens-screen { height: auto; padding: 16px 16px 40px; }
   .citizens-body { display: flex; flex-direction: column; gap: 16px; }
+  .related-card { display: flex; overflow: visible; }
+  .related-name { min-height: 40px; border-radius: 20px; }
+  .related-family { flex-direction: column; gap: 6px; }
   .citizens-list { flex: none; flex-direction: row; overflow-x: auto; overflow-y: hidden; gap: 8px; padding-bottom: 6px; }
   .citizens-list-button { width: auto; flex: none; border-color: var(--border); }
   .citizen { overflow: visible; }

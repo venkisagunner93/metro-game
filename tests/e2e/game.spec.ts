@@ -60,12 +60,12 @@ test('loads Port Ashford without errors and shows live city numbers', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('a new city is empty land with ten citizens, who live month by month on the Citizens page', async ({ page }) => {
+test('a new city is empty land with 200 citizens, who live month by month on the Citizens page', async ({ page }) => {
   const errors = await openGame(page, '/');
   // Nothing is built.
   expect(await page.evaluate(() => window.metroTest?.firstBuildingBlock() ?? null)).toBeNull();
   expect(await blockAt(page, { column: CITY_ORIGIN + 13, row: CITY_ORIGIN + 13 })).toMatchObject({ kind: 'grass' });
-  await expect(page.locator('#population-value')).toHaveText('10');
+  await expect(page.locator('#population-value')).toHaveText('200');
 
   // Time runs without errors on empty land.
   await page.getByRole('button', { name: 'Fastest' }).click();
@@ -75,20 +75,21 @@ test('a new city is empty land with ten citizens, who live month by month on the
   await page.getByRole('link', { name: 'Citizens' }).click();
   await page.waitForURL(/citizens/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Citizens');
-  await expect(page.locator('.citizens-summary')).toContainText('10 citizens');
+  await expect(page.locator('.citizens-summary')).toHaveText('200 citizens · 0 births and 0 deaths in the last year');
   const list = page.getByRole('navigation', { name: 'Everyone in the city' });
-  await expect(list.getByRole('button')).toHaveCount(10);
+  await expect(list.getByRole('button')).toHaveCount(200);
   const maya = page.getByRole('article', { name: 'Maya' });
   await expect(maya).toContainText('14 years');
   await expect(maya).toContainText('Looking for work');
   const factOf = (citizen: Locator, label: string) => citizen.locator('.citizen-line', { has: page.getByText(label, { exact: true }) }).locator('dd');
-  await expect(factOf(maya, 'Address')).toHaveText('Placeholder');
+  await expect(factOf(maya, 'Address')).toHaveText('Home 1');
+  await expect(factOf(maya, 'Sex')).toHaveText('Female');
   await expect(factOf(maya, 'Desire to study')).toHaveText('−27.5');
   await expect(factOf(maya, 'Desire to work')).toHaveText('+42.5');
   await expect(maya).toContainText('No month has passed yet.');
   await expect(maya.getByRole('img', { name: 'Drive: content 10%, measured 20%, risk taker 70%' })).toBeVisible();
-  // Everything fits on the screen: the page does not scroll, and neither does anything in it.
-  const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.citizen, .citizens-list')].every((box) => box.scrollHeight <= box.clientHeight + 1));
+  // Everything but the list fits on the screen: neither the page nor the citizen scrolls.
+  const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.citizen')].every((box) => box.scrollHeight <= box.clientHeight + 1));
   expect(await fits()).toBe(true);
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(await fits()).toBe(true);
@@ -108,20 +109,28 @@ test('a new city is empty land with ten citizens, who live month by month on the
   await expect(factOf(maya, 'Wealth')).toHaveText('$504');
   await expect(factOf(maya, 'Experience')).toHaveText('General work, 12 months');
 
+  // Searching narrows the list.
+  const search = page.getByRole('searchbox', { name: 'Search by name' });
+  await search.fill('oma');
+  await expect(list.getByRole('button', { name: /Omar/ })).toBeVisible();
+  await expect(list.getByRole('button', { name: /Maya/ })).toBeHidden();
+  await search.fill('nobody is called this');
+  await expect(page.getByText('Nobody by that name.')).toBeVisible();
+  await search.fill('');
+
   // Nine more years, then Omar.
   for (let year = 2; year <= 10; year++) await page.getByRole('button', { name: '+1 year' }).click();
   await expect(date).toHaveText('Mar 1, Year 11');
-  await expect(factOf(maya, 'Wealth')).toHaveText('$5,040');
   expect(await fits()).toBe(true);
   await list.getByRole('button', { name: /Omar/ }).click();
   const omar = page.getByRole('article', { name: 'Omar' });
   await expect(factOf(omar, 'Education')).toHaveText('University');
-  await expect(factOf(omar, 'Wealth')).toHaveText('$4,464');
 
   // Playing moves time on, and pausing stops it.
   await page.getByRole('button', { name: 'Play' }).click();
   await expect(date).toHaveText('May 1, Year 11');
   await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toHaveAttribute('aria-pressed', 'true');
   const pausedAt = await date.textContent();
   await page.waitForTimeout(1_500);
   await expect(date).toHaveText(pausedAt ?? '');
@@ -132,11 +141,27 @@ test('a new city is empty land with ten citizens, who live month by month on the
   await page.waitForFunction(() => window.metroTest !== undefined);
   expect(await page.evaluate(() => window.metroTest?.citizens()[0]?.ageMonths)).toBeGreaterThanOrEqual(168 + 122);
   await page.evaluate(() => window.metroTest?.saveNow());
+  const couple = await page.evaluate(() => {
+    const citizens = window.metroTest?.citizens() ?? [];
+    const one = citizens.find((citizen) => citizen.partner !== null);
+    const other = citizens.find((citizen) => citizen.id === one?.partner);
+    return one && other ? { id: one.id, partnerId: other.id, partnerName: other.name } : null;
+  });
+  if (!couple) throw new Error('expected a couple after ten years');
   await page.getByRole('link', { name: 'Citizens' }).click();
   await page.waitForURL(/citizens/);
   await expect(date).toHaveText(pausedAt ?? '');
 
-  // A new city starts the ten again.
+  // A click on a partner's name opens that person.
+  await list.locator(`[data-citizen="${couple.id}"]`).click();
+  await page.getByRole('group', { name: 'Partner' }).getByRole('button', { name: couple.partnerName }).click();
+  await expect(page.locator('.citizen-name')).toHaveText(couple.partnerName);
+  await expect(list.locator(`[data-citizen="${couple.partnerId}"]`)).toHaveAttribute('aria-current', 'true');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect(await fits()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 940 });
+
+  // A new city starts again.
   await page.getByRole('link', { name: 'Back to the map' }).click();
   await page.waitForFunction(() => window.metroTest !== undefined);
   await page.getByRole('button', { name: 'New city' }).click();
@@ -175,7 +200,7 @@ test('keeps the city between visits, and forgets it for a new city', async ({ pa
   await page.waitForFunction(() => window.metroTest !== undefined);
   expect(await blockAt(page, OPEN_ZONE_BLOCK)).toMatchObject({ kind: 'I' });
   expect(await page.evaluate(() => window.metroTest?.balance())).toBe(balance);
-  await expect(page.locator('#population-value')).toHaveText('10');
+  await expect(page.locator('#population-value')).toHaveText('200');
 
   await page.getByRole('button', { name: 'New city' }).click();
   await page.evaluate(() => window.metroTest?.saveNow());

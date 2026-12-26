@@ -1,52 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import type { MoneyRecord } from '../../../../src/engines/citizen/bills';
 import { createCitizen, EDUCATION_LEVELS, saveCitizens, type Citizen } from '../../../../src/engines/citizen/citizen';
 import { desiresOf } from '../../../../src/engines/citizen/desires';
-import { liveOneMonth, PLACEHOLDER_JOB, professionOf, type MoneyRecord } from '../../../../src/engines/citizen/month';
+import { liveOneMonth, PLACEHOLDER_JOB, professionOf } from '../../../../src/engines/citizen/month';
 import { MONTH_SETTINGS, rentFor, salaryFor } from '../../../../src/engines/citizen/month-settings';
 import { statusFrom } from '../../../../src/engines/citizen/status';
 import { SeededRandom } from '../../../../src/model/shared/random';
-
-const HOME = { districtId: 'placeholder', buildingId: 'placeholder' };
-
-const MAYA = createCitizen({
-  id: 'maya', name: 'Maya', ageMonths: 168, address: HOME,
-  traits: {
-    drive: { content: 10, measured: 20, riskTaker: 70 },
-    moneyHabit: { stingy: 5, balanced: 25, lavish: 70 },
-    lifestyle: { lazy: 10, social: 60, partyAnimal: 30 },
-    politics: { left: 60, center: 30, right: 10 },
-    temperament: { calm: 20, anxious: 15, hotHeaded: 65 },
-  },
-  education: 'middle', status: 'lookingForWork', job: null, experience: {}, wealth: 0, health: 80,
-});
-
-const OMAR = createCitizen({
-  ...MAYA, id: 'omar', name: 'Omar', status: 'studying',
-  traits: {
-    drive: { content: 70, measured: 25, riskTaker: 5 },
-    moneyHabit: { stingy: 60, balanced: 35, lavish: 5 },
-    lifestyle: { lazy: 30, social: 60, partyAnimal: 10 },
-    politics: { left: 10, center: 85, right: 5 },
-    temperament: { calm: 50, anxious: 45, hotHeaded: 5 },
-  },
-});
-
-/** Wants neither to study (-85) nor to work (-37.5). */
-const IDLE = createCitizen({
-  ...MAYA, id: 'idle', name: 'Idle', status: 'idle',
-  traits: {
-    drive: { content: 90, measured: 5, riskTaker: 5 },
-    moneyHabit: { stingy: 5, balanced: 5, lavish: 90 },
-    lifestyle: { lazy: 95, social: 5, partyAnimal: 0 },
-    politics: { left: 20, center: 60, right: 20 },
-    temperament: { calm: 5, anxious: 5, hotHeaded: 90 },
-  },
-});
+import { cityOf, homeOf, IDLE, MAYA, OMAR } from './test-citizens';
 
 function live(citizens: readonly Citizen[], months: number): Citizen[] {
-  let current = [...citizens];
-  for (let month = 0; month < months; month++) current = liveOneMonth(current).citizens;
-  return current;
+  let state = cityOf(citizens);
+  for (let month = 0; month < months; month++) state = liveOneMonth(state).state;
+  return state.citizens;
 }
 
 function only<Item>(items: readonly Item[]): Item {
@@ -56,15 +21,18 @@ function only<Item>(items: readonly Item[]): Item {
 }
 
 function monthOf(citizen: Citizen): { citizen: Citizen; money: MoneyRecord } {
-  const result = liveOneMonth([citizen]);
-  return { citizen: only(result.citizens), money: only(result.money) };
+  const result = liveOneMonth(cityOf([citizen]));
+  return { citizen: only(result.state.citizens), money: only(result.money) };
 }
+
+/** What a money record holds about the family, for someone without any. */
+const NO_FAMILY_MONEY = { childCosts: 0, fromPartner: 0, inherited: 0 };
 
 describe('Maya', () => {
   it('after 1 month works and has saved 42', () => {
     const { citizen, money } = monthOf(MAYA);
     expect(citizen).toMatchObject({ ageMonths: 169, status: 'working', job: { roleId: 'helper', companyId: 'placeholder' }, experience: { 'general work': 1 }, wealth: 42 });
-    expect(money).toEqual({ citizenId: 'maya', income: 2000, tax: 200, food: 600, rent: 900, extras: 258, unpaid: 0, wealthChange: 42 });
+    expect(money).toEqual({ citizenId: 'maya', income: 2000, tax: 200, food: 600, rent: 900, extras: 258, unpaid: 0, wealthChange: 42, ...NO_FAMILY_MONEY });
   });
 
   it('after 1 year has 12 months of experience, 504 and health 79.76', () => {
@@ -84,7 +52,7 @@ describe('Omar', () => {
   it('after 1 month studies, with everything covered', () => {
     const { citizen, money } = monthOf(OMAR);
     expect(citizen).toMatchObject({ status: 'studying', job: null, experience: {}, wealth: 0 });
-    expect(money).toEqual({ citizenId: 'omar', income: 0, tax: 0, food: 0, rent: 0, extras: 0, unpaid: 0, wealthChange: 0 });
+    expect(money).toEqual({ citizenId: 'omar', income: 0, tax: 0, food: 0, rent: 0, extras: 0, unpaid: 0, wealthChange: 0, ...NO_FAMILY_MONEY });
   });
 
   it('after 1 year still studies, with middle school finished', () => {
@@ -114,7 +82,9 @@ describe('a month', () => {
     expect(citizen).toMatchObject({ status: 'idle', job: null, wealth: 0 });
     expect(money).toMatchObject({ income: 0, food: 0, rent: 0, extras: 0, unpaid: 1500, wealthChange: 0 });
     expect(citizen.health).toBeCloseTo(78.98, 8);
-    expect(only(live([IDLE], 120)).health).toBe(0);
+    // Health runs out after 79 months, and they die.
+    expect(only(live([IDLE], 78)).health).toBeGreaterThan(0);
+    expect(live([IDLE], 79)).toEqual([]);
   });
 
   it('pays food first, then rent, out of savings, and never goes below 0', () => {
@@ -129,21 +99,21 @@ describe('a month', () => {
   });
 
   it('uses savings when the salary does not cover food and rent, with nothing for extras', () => {
-    const result = liveOneMonth([{ ...MAYA, wealth: 1000 }], { ...MONTH_SETTINGS, salaryPerMonth: 1000 });
+    const result = liveOneMonth(cityOf([{ ...MAYA, wealth: 1000 }]), { ...MONTH_SETTINGS, salaryPerMonth: 1000 });
     expect(only(result.money)).toMatchObject({ income: 1000, tax: 100, food: 600, rent: 900, extras: 0, unpaid: 0, wealthChange: -600 });
-    expect(only(result.citizens).wealth).toBe(400);
+    expect(only(result.state.citizens).wealth).toBe(400);
   });
 
   it('charges no rent without an address', () => {
     expect(monthOf({ ...MAYA, address: null }).money).toMatchObject({ rent: 0, extras: 1032, unpaid: 0, wealthChange: 168 });
     expect(rentFor(null, MONTH_SETTINGS)).toBe(0);
-    expect(rentFor(HOME, MONTH_SETTINGS)).toBe(900);
+    expect(rentFor(homeOf('maya'), MONTH_SETTINGS)).toBe(900);
     expect(salaryFor(null, MONTH_SETTINGS)).toBe(0);
     expect(salaryFor(PLACEHOLDER_JOB, MONTH_SETTINGS)).toBe(2000);
   });
 
   it('keeps money exact to the cent', () => {
-    const result = liveOneMonth([MAYA], { ...MONTH_SETTINGS, salaryPerMonth: 2000.33, rentPerMonth: 899.99 });
+    const result = liveOneMonth(cityOf([MAYA]), { ...MONTH_SETTINGS, salaryPerMonth: 2000.33, rentPerMonth: 899.99 });
     // 2000.33 - 200.03 - 600 - 899.99 = 300.31 left; 86% of it is 258.2666.
     expect(only(result.money)).toMatchObject({ tax: 200.03, extras: 258.27, wealthChange: 42.04 });
     expect(only(live([{ ...MAYA, wealth: 0.1 }], 3)).wealth).toBe(126.1);
@@ -155,10 +125,6 @@ describe('a month', () => {
     expect(lostAt(40 * 12 - 1)).toBeCloseTo(0.05, 8);
     expect(lostAt(65 * 12 - 2)).toBeCloseTo(0.05, 8);
     expect(lostAt(65 * 12 - 1)).toBeCloseTo(0.1, 8);
-  });
-
-  it('never takes health below 0', () => {
-    expect(monthOf({ ...IDLE, health: 0.5 }).citizen.health).toBe(0);
   });
 
   it('finishes at most one school level', () => {
@@ -179,10 +145,10 @@ describe('a month', () => {
   });
 
   it('leaves the citizens it was given as they were', () => {
-    const before = saveCitizens([MAYA, OMAR, IDLE]);
-    const given = [createCitizen(MAYA), createCitizen(OMAR), createCitizen(IDLE)];
+    const given = cityOf([MAYA, OMAR, IDLE]);
+    const before = JSON.stringify(given);
     liveOneMonth(given);
-    expect(saveCitizens(given)).toBe(before);
+    expect(JSON.stringify(given)).toBe(before);
   });
 
   it('refuses a job whose profession is not known', () => {
@@ -219,14 +185,21 @@ function randomCitizens(count: number, seed: number): Citizen[] {
       id: `citizen-${String(position)}`,
       name: `Citizen ${String(position)}`,
       ageMonths: Math.floor(random.next() * 80 * 12),
-      address: random.next() < 0.8 ? HOME : null,
+      address: random.next() < 0.8 ? homeOf(String(position)) : null,
+      sex: random.next() < 0.5 ? 'female' : 'male',
       traits,
+      birthTraits: traits,
       education,
       status: works ? 'working' : statusFrom(desiresOf(traits), finishedMiddleSchool),
       job: works ? { ...PLACEHOLDER_JOB } : null,
       experience: {},
       wealth: Math.floor(random.next() * 2_000_000) / 100,
       health: random.next() * 100,
+      friends: [],
+      partner: null,
+      children: [],
+      siblings: [],
+      family: [],
     });
   });
 }
@@ -235,30 +208,32 @@ describe('200 citizens over 120 months', () => {
   const inCents = (amount: number) => Math.round(amount * 100);
 
   it('account for every cent, keep their traits, and stay in range', () => {
-    const start = randomCitizens(200, 7);
-    let citizens = start;
+    let state = cityOf(randomCitizens(200, 7));
     const problems: string[] = [];
     const statusesSeen = new Set<string>();
     let monthsUnpaid = 0;
     for (let month = 1; month <= 120; month++) {
-      const result = liveOneMonth(citizens);
-      expect(result.citizens).toHaveLength(200);
-      expect(result.money).toHaveLength(200);
-      result.citizens.forEach((after, position) => {
-        const before = citizens[position];
-        const money = result.money[position];
-        if (!before || !money || money.citizenId !== after.id || before.id !== after.id) throw new Error('the citizens changed places');
+      const before = new Map(state.citizens.map((citizen) => [citizen.id, citizen]));
+      const result = liveOneMonth(state);
+      const money = new Map(result.money.map((record) => [record.citizenId, record]));
+      expect(result.money).toHaveLength(before.size);
+      for (const after of result.state.citizens) {
+        const earlier = before.get(after.id);
+        const record = money.get(after.id);
+        // Born this month.
+        if (!earlier || !record) continue;
         const label = `${after.id}, month ${String(month)}`;
-        const expected = inCents(before.wealth) + inCents(money.income) - inCents(money.tax) - inCents(money.food) - inCents(money.rent) - inCents(money.extras);
+        const expected = inCents(earlier.wealth) + inCents(record.income) - inCents(record.tax) - inCents(record.food) - inCents(record.rent) - inCents(record.extras)
+          - inCents(record.childCosts) + inCents(record.fromPartner) + inCents(record.inherited);
         if (inCents(after.wealth) !== expected || inCents(after.wealth) / 100 !== after.wealth) problems.push(`${label}: wealth`);
-        if (inCents(money.wealthChange) !== inCents(after.wealth) - inCents(before.wealth)) problems.push(`${label}: change in wealth`);
+        if (inCents(record.wealthChange) !== inCents(after.wealth) - inCents(earlier.wealth)) problems.push(`${label}: change in wealth`);
         if (after.wealth < 0) problems.push(`${label}: wealth below 0`);
         if (after.health < 0 || after.health > 100) problems.push(`${label}: health out of range`);
-        if (JSON.stringify(after.traits) !== JSON.stringify(start[position]?.traits)) problems.push(`${label}: traits changed`);
+        if (JSON.stringify(after.traits) !== JSON.stringify(earlier.traits)) problems.push(`${label}: traits changed`);
         statusesSeen.add(after.status);
-        if (money.unpaid > 0) monthsUnpaid++;
-      });
-      citizens = result.citizens;
+        if (record.unpaid > 0) monthsUnpaid++;
+      }
+      state = result.state;
     }
     expect(problems).toEqual([]);
     // The crowd is varied enough to mean something.

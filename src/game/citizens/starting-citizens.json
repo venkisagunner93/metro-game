@@ -3,7 +3,7 @@
     "id": "citizen-1",
     "name": "Maya",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-1"},
     "traits": {
       "drive": {"content": 10, "measured": 20, "riskTaker": 70},
       "moneyHabit": {"stingy": 5, "balanced": 25, "lavish": 70},
@@ -22,7 +22,7 @@
     "id": "citizen-2",
     "name": "Omar",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-2"},
     "traits": {
       "drive": {"content": 70, "measured": 25, "riskTaker": 5},
       "moneyHabit": {"stingy": 60, "balanced": 35, "lavish": 5},
@@ -41,7 +41,7 @@
     "id": "citizen-3",
     "name": "Lena",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-3"},
     "traits": {
       "drive": {"content": 20, "measured": 70, "riskTaker": 10},
       "moneyHabit": {"stingy": 40, "balanced": 50, "lavish": 10},
@@ -60,7 +60,7 @@
     "id": "citizen-4",
     "name": "Ravi",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-4"},
     "traits": {
       "drive": {"content": 80, "measured": 10, "riskTaker": 10},
       "moneyHabit": {"stingy": 20, "balanced": 20, "lavish": 60},
@@ -79,7 +79,7 @@
     "id": "citizen-5",
     "name": "Sofia",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-5"},
     "traits": {
       "drive": {"content": 30, "measured": 40, "riskTaker": 30},
       "moneyHabit": {"stingy": 30, "balanced": 30, "lavish": 40},
@@ -98,7 +98,7 @@
     "id": "citizen-6",
     "name": "Kenji",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-6"},
     "traits": {
       "drive": {"content": 10, "measured": 30, "riskTaker": 60},
       "moneyHabit": {"stingy": 10, "balanced": 20, "lavish": 70},
@@ -117,7 +117,7 @@
     "id": "citizen-7",
     "name": "Amara",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-7"},
     "traits": {
       "drive": {"content": 15, "measured": 75, "riskTaker": 10},
       "moneyHabit": {"stingy": 50, "balanced": 40, "lavish": 10},
@@ -136,7 +136,7 @@
     "id": "citizen-8",
     "name": "Theo",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-8"},
     "traits": {
       "drive": {"content": 75, "measured": 15, "riskTaker": 10},
       "moneyHabit": {"stingy": 10, "balanced": 15, "lavish": 75},
@@ -155,7 +155,7 @@
     "id": "citizen-9",
     "name": "Nadia",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-9"},
     "traits": {
       "drive": {"content": 5, "measured": 25, "riskTaker": 70},
       "moneyHabit": {"stingy": 20, "balanced": 30, "lavish": 50},
@@ -174,7 +174,7 @@
     "id": "citizen-10",
     "name": "Jonas",
     "ageMonths": 168,
-    "address": {"districtId": "placeholder", "buildingId": "placeholder"},
+    "address": {"districtId": "placeholder", "buildingId": "home-10"},
     "traits": {
       "drive": {"content": 40, "measured": 50, "riskTaker": 10},
       "moneyHabit": {"stingy": 30, "balanced": 40, "lavish": 30},

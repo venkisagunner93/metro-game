@@ -1,0 +1,18 @@
+{
+  "female": [
+    "Ada", "Aisha", "Alice", "Amina", "Ana", "Anika", "Beatriz", "Camila", "Carmen", "Chloe",
+    "Clara", "Daniela", "Dina", "Elena", "Elif", "Emma", "Esther", "Farah", "Freya", "Gabriela",
+    "Grace", "Hana", "Hannah", "Ines", "Ingrid", "Irene", "Isabel", "Jana", "Julia", "Kavya",
+    "Keiko", "Laila", "Leah", "Linh", "Lucia", "Mariam", "Marta", "Mei", "Mila", "Mira",
+    "Naomi", "Nina", "Noor", "Olga", "Olivia", "Paula", "Priya", "Rosa", "Ruth", "Sara",
+    "Selma", "Simone", "Sana", "Tara", "Teresa", "Thandi", "Uma", "Vera", "Yara", "Zoe"
+  ],
+  "male": [
+    "Aaron", "Adam", "Ahmed", "Ali", "Andre", "Anton", "Arjun", "Ben", "Bruno", "Carlos",
+    "Chen", "Daniel", "David", "Diego", "Dmitri", "Elias", "Emil", "Erik", "Felix", "Femi",
+    "Gabriel", "George", "Hamza", "Hugo", "Ibrahim", "Ivan", "Jack", "James", "Jamal", "Jin",
+    "Joao", "Jose", "Karim", "Kofi", "Kwame", "Lars", "Leo", "Liam", "Luca", "Marco",
+    "Mateo", "Max", "Milan", "Nikhil", "Noah", "Oscar", "Pablo", "Paul", "Rafael", "Rohan",
+    "Samir", "Samuel", "Sanjay", "Stefan", "Tariq", "Thomas", "Tomas", "Victor", "Yusuf", "Zain"
+  ]
+}

@@ -3,7 +3,9 @@
    Two things are deliberately not kept on a citizen:
      desires   always worked out from the traits as they are now (see desires.ts)
      district  read from the address
-   The ids in address and job only point at districts, buildings, roles and companies. */
+   The ids in address and job only point at districts, buildings, roles and companies.
+   The ids in friends, partner, children, siblings and family are other living citizens. Parents have
+   no list of their own: they are whoever has the citizen among their children. */
 
 import { checkTraits, isRecord, type CitizenTraits } from './traits';
 
@@ -13,6 +15,9 @@ export type Education = (typeof EDUCATION_LEVELS)[number];
 
 export const STATUSES = ['studying', 'lookingForWork', 'working', 'idle'] as const;
 export type Status = (typeof STATUSES)[number];
+
+export const SEXES = ['female', 'male'] as const;
+export type Sex = (typeof SEXES)[number];
 
 export interface Address {
   districtId: string;
@@ -28,11 +33,15 @@ export interface Citizen {
   /** Unique, and never changes. */
   readonly id: string;
   name: string;
+  /** Set at birth, and never changes. */
+  readonly sex: Sex;
   /** A whole number, 0 or more. */
   ageMonths: number;
   /** Where they live, or null if homeless. */
   address: Address | null;
   traits: CitizenTraits;
+  /** The traits they were born with. Never changes. */
+  readonly birthTraits: CitizenTraits;
   education: Education;
   status: Status;
   /** Set if, and only if, the status is working. */
@@ -43,9 +52,23 @@ export interface Citizen {
   wealth: number;
   /** 0 to 100. */
   health: number;
+  /** Citizen ids. Always two-way. */
+  friends: string[];
+  /** A citizen id. Always two-way. */
+  partner: string | null;
+  /** Citizen ids. */
+  children: string[];
+  /** Brothers and sisters, half ones too: citizen ids. Always two-way. Known from birth, so it outlasts the parents. */
+  siblings: string[];
+  /** All other close family: parents, children, grandparents, grandchildren, aunts, uncles, nieces, nephews
+      and first cousins. Citizen ids. Always two-way, and known from birth too. */
+  family: string[];
 }
 
-const ATTRIBUTES = ['id', 'name', 'ageMonths', 'address', 'traits', 'education', 'status', 'job', 'experience', 'wealth', 'health'];
+const ATTRIBUTES = [
+  'id', 'name', 'sex', 'ageMonths', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
+  'experience', 'wealth', 'health', 'friends', 'partner', 'children', 'siblings', 'family',
+];
 
 /** Makes a citizen from the data given, as a copy of its own.
     Refuses invalid data with a message that starts with the attribute that is wrong. */
@@ -65,7 +88,7 @@ export function loadCitizens(json: string): Citizen[] {
   return citizensFrom(saved);
 }
 
-/** Citizens from data already read (a data file, say), each one checked. */
+/** Citizens from data already read (a data file, say), each one checked, and the links between them too. */
 export function citizensFrom(saved: unknown): Citizen[] {
   if (!Array.isArray(saved)) throw new Error('The saved citizens must be a list');
   const citizens = saved.map(readCitizen);
@@ -74,7 +97,31 @@ export function citizensFrom(saved: unknown): Citizen[] {
     if (seen.has(citizen.id)) throw new Error(`id: "${citizen.id}" is used by more than one citizen`);
     seen.add(citizen.id);
   }
+  checkLinks(citizens);
   return citizens;
+}
+
+/** Refuses a link to someone who is not there, and a two-way link that does not come back. */
+function checkLinks(citizens: readonly Citizen[]): void {
+  const byId = new Map(citizens.map((citizen) => [citizen.id, citizen]));
+  const linked = (attribute: string, citizen: Citizen, id: string): Citizen => {
+    const other = byId.get(id);
+    if (!other || other === citizen) throw new Error(`${attribute}: ${citizen.id} has "${id}", who is not another citizen`);
+    return other;
+  };
+  for (const citizen of citizens) {
+    for (const attribute of ['friends', 'siblings', 'family'] as const) {
+      for (const id of citizen[attribute]) {
+        if (!linked(attribute, citizen, id)[attribute].includes(citizen.id)) throw new Error(`${attribute}: ${citizen.id} has ${id}, but not the other way round`);
+      }
+    }
+    for (const id of citizen.children) {
+      if (!linked('children', citizen, id).family.includes(citizen.id)) throw new Error(`children: ${citizen.id} has ${id}, who does not have them as family`);
+    }
+    if (citizen.partner !== null && linked('partner', citizen, citizen.partner).partner !== citizen.id) {
+      throw new Error(`partner: ${citizen.id} has ${citizen.partner}, but not the other way round`);
+    }
+  }
 }
 
 function readCitizen(data: unknown): Citizen {
@@ -82,14 +129,16 @@ function readCitizen(data: unknown): Citizen {
   for (const attribute of Object.keys(data)) {
     if (!ATTRIBUTES.includes(attribute)) throw new Error(`${attribute}: is not something a citizen keeps`);
   }
-  const { id, name, ageMonths, address, traits, education, status, job, experience, wealth, health } = data;
+  const { id, name, sex, ageMonths, address, traits, birthTraits, education, status, job, experience, wealth, health, friends, partner, children, siblings, family } = data;
 
   if (typeof id !== 'string' || id === '') throw new Error('id: needs some text');
   if (typeof name !== 'string' || name === '') throw new Error('name: needs some text');
   if (typeof ageMonths !== 'number' || !Number.isInteger(ageMonths) || ageMonths < 0) {
     throw new Error(`ageMonths: is ${describe(ageMonths)}, and must be a whole number, 0 or more`);
   }
+  if (!isOneOf(SEXES, sex)) throw new Error(`sex: is ${describe(sex)}, and must be one of ${SEXES.join(', ')}`);
   checkTraits(traits);
+  checkTraits(birthTraits, 'birthTraits');
   if (!isOneOf(EDUCATION_LEVELS, education)) throw new Error(`education: is ${describe(education)}, and must be one of ${EDUCATION_LEVELS.join(', ')}`);
   if (!isOneOf(STATUSES, status)) throw new Error(`status: is ${describe(status)}, and must be one of ${STATUSES.join(', ')}`);
   const readJob = readIds('job', job, 'roleId', 'companyId');
@@ -99,20 +148,28 @@ function readCitizen(data: unknown): Citizen {
   if (typeof health !== 'number' || !Number.isFinite(health) || health < 0 || health > 100) {
     throw new Error(`health: is ${describe(health)}, and must be from 0 to 100`);
   }
+  if (partner !== null && (typeof partner !== 'string' || partner === '')) throw new Error('partner: must be a citizen id or null');
   const readAddress = readIds('address', address, 'districtId', 'buildingId');
 
   return {
     id,
     name,
+    sex,
     ageMonths,
     address: readAddress && { districtId: readAddress.first, buildingId: readAddress.second },
     traits: structuredClone(traits),
+    birthTraits: structuredClone(birthTraits),
     education,
     status,
     job: readJob && { roleId: readJob.first, companyId: readJob.second },
     experience: readExperience(experience),
     wealth,
     health,
+    friends: readCitizenIds('friends', friends),
+    partner,
+    children: readCitizenIds('children', children),
+    siblings: readCitizenIds('siblings', siblings),
+    family: readCitizenIds('family', family),
   };
 }
 
@@ -125,6 +182,18 @@ function readIds(attribute: string, value: unknown, firstId: string, secondId: s
   if (typeof first !== 'string' || first === '') throw new Error(`${attribute}.${firstId}: needs some text`);
   if (typeof second !== 'string' || second === '') throw new Error(`${attribute}.${secondId}: needs some text`);
   return { first, second };
+}
+
+/** A list of citizen ids, none of them twice. */
+function readCitizenIds(attribute: string, value: unknown): string[] {
+  if (!Array.isArray(value)) throw new Error(`${attribute}: must be a list of citizen ids, or empty`);
+  const ids = new Set<string>();
+  for (const id of value as unknown[]) {
+    if (typeof id !== 'string' || id === '') throw new Error(`${attribute}: has ${describe(id)}, which is not a citizen id`);
+    if (ids.has(id)) throw new Error(`${attribute}: has "${id}" twice`);
+    ids.add(id);
+  }
+  return [...ids];
 }
 
 function readExperience(value: unknown): Record<string, number> {

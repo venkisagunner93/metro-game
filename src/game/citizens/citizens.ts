@@ -1,46 +1,82 @@
-/* The city's citizens, how many months they have lived, and where their money went last month.
-   A new city starts with the ten citizens in starting-citizens.json.
+/* The city's citizens, how many months they have lived, and what happened last month and last year.
+   A new city starts with 200 of them (starting-city.ts).
 
    The citizens keep a date of their own: it moves only when they live a month, so it always agrees
    with their ages. The map's date runs separately. */
 
-import { citizensFrom, createCitizen, type Address, type Citizen } from '../../engines/citizen/citizen';
-import { liveOneMonth, type MoneyRecord } from '../../engines/citizen/month';
+import type { MoneyRecord } from '../../engines/citizen/bills';
+import { citizensFrom, createCitizen, type Citizen } from '../../engines/citizen/citizen';
+import type { CitizensState } from '../../engines/citizen/living-citizens';
+import { liveOneMonth } from '../../engines/citizen/month';
+import { relationOf, type BirthRecord, type Relation } from '../../engines/citizen/relatives';
 import { isRecord } from '../../engines/citizen/traits';
-import startingCitizensFile from './starting-citizens.json';
+import { cityFromBeforeFamilies, startingCity } from './starting-city';
 
-/** Where everyone lives until there are homes to live in. */
-export const PLACEHOLDER_ADDRESS: Readonly<Address> = { districtId: 'placeholder', buildingId: 'placeholder' };
+/** How many were born and died in one month. */
+export interface MonthCount {
+  births: number;
+  deaths: number;
+}
 
 /** What is saved of the citizens. */
-export interface CitizensSave {
-  /** Months lived since the city started. */
-  monthsLived: number;
-  citizens: Citizen[];
-  /** Last month's money, one record per citizen. Empty before the first month. */
+export interface CitizensSave extends CitizensState {
+  /** Last month's money, one record per citizen alive when it began. Empty before the first month. */
   lastMonth: MoneyRecord[];
+  /** The last twelve months, or fewer in a young city. */
+  lastYear: MonthCount[];
+  /** Dollars left so far by people who died with no partner and no children. */
+  wealthWithoutHeir: number;
 }
 
 export class Citizens {
-  private current: Citizen[] = startingCitizens();
-  private months = 0;
+  private state: CitizensState;
   private money: MoneyRecord[] = [];
+  private lastYear: MonthCount[] = [];
+  private withoutHeir = 0;
+
+  /** `newSeed` chooses the seed of a new city: anything at all, unless a test wants the same city each time. */
+  constructor(private readonly newSeed: () => number = randomSeed) {
+    this.state = startingCity(this.newSeed());
+  }
 
   get all(): readonly Citizen[] {
-    return this.current;
+    return this.state.citizens;
   }
 
   get count(): number {
-    return this.current.length;
+    return this.state.citizens.length;
   }
 
   /** Months lived since the city started. */
   get monthsLived(): number {
-    return this.months;
+    return this.state.monthsLived;
   }
 
   find(id: string): Citizen | undefined {
-    return this.current.find((citizen) => citizen.id === id);
+    return this.state.citizens.find((citizen) => citizen.id === id);
+  }
+
+  /** Their living parents. */
+  parentsOf(id: string): Citizen[] {
+    return this.state.citizens.filter((citizen) => citizen.children.includes(id));
+  }
+
+  /** What `otherId` is to `id`, or null when they are not close family. */
+  relationOf(id: string, otherId: string): Relation | null {
+    return relationOf(id, otherId, this.state.births);
+  }
+
+  get birthsLastYear(): number {
+    return this.lastYear.reduce((sum, month) => sum + month.births, 0);
+  }
+
+  get deathsLastYear(): number {
+    return this.lastYear.reduce((sum, month) => sum + month.deaths, 0);
+  }
+
+  /** Dollars left so far by people who died with no partner and no children. */
+  get wealthWithoutHeir(): number {
+    return this.withoutHeir;
   }
 
   /** Where a citizen's money went last month, or undefined before their first month. */
@@ -51,45 +87,68 @@ export class Citizens {
   /** Everyone lives this many months, one at a time. */
   live(months: number): void {
     for (let month = 0; month < months; month++) {
-      const result = liveOneMonth(this.current);
-      this.current = result.citizens;
-      this.money = result.money;
-      this.months++;
+      const { state, money, births, deaths, wealthWithoutHeir } = liveOneMonth(this.state);
+      this.state = state;
+      this.money = money;
+      this.lastYear = [...this.lastYear, { births, deaths }].slice(-12);
+      this.withoutHeir = Math.round((this.withoutHeir + wealthWithoutHeir) * 100) / 100;
     }
   }
 
   /** A copy of everything, for saving. */
   snapshot(): CitizensSave {
-    return { monthsLived: this.months, citizens: this.current.map(createCitizen), lastMonth: this.money.map((record) => ({ ...record })) };
+    return {
+      ...this.state,
+      citizens: this.state.citizens.map(createCitizen),
+      births: structuredClone(this.state.births),
+      lastMonth: this.money.map((record) => ({ ...record })),
+      lastYear: this.lastYear.map((month) => ({ ...month })),
+      wealthWithoutHeir: this.withoutHeir,
+    };
   }
 
   /** Bring back what was saved, checked. Saved data that is not valid is refused. */
   restore(saved: unknown): void {
     // Cities saved before citizens lived through time hold just the list of citizens.
-    const { monthsLived, citizens, lastMonth } = Array.isArray(saved) ? { monthsLived: 0, citizens: saved, lastMonth: [] } : recordFrom(saved);
-    if (typeof monthsLived !== 'number' || !Number.isInteger(monthsLived) || monthsLived < 0) throw new Error('monthsLived: must be a whole number, 0 or more');
-    const restored = citizensFrom(citizens).map(withAddress);
-    const money = moneyFrom(lastMonth);
-    this.current = restored;
-    this.months = monthsLived;
+    const record = Array.isArray(saved) ? { monthsLived: 0, citizens: saved, lastMonth: [] } : recordFrom(saved);
+    const monthsLived = wholeNumber(record, 'monthsLived');
+    if (record.seed === undefined) {
+      // Saved before there were families. The seed comes from the save itself, so the same save
+      // always becomes the same city, whichever page reads it first.
+      const state = cityFromBeforeFamilies(record.citizens, monthsLived, seedFromText(JSON.stringify(saved)));
+      this.money = moneyFrom(record.lastMonth, { childCosts: 0, fromPartner: 0, inherited: 0 });
+      this.state = state;
+      this.lastYear = [];
+      this.withoutHeir = 0;
+      return;
+    }
+    const state: CitizensState = { seed: wholeNumber(record, 'seed'), monthsLived, nextId: wholeNumber(record, 'nextId'), citizens: citizensFrom(record.citizens), births: birthsFrom(record.births) };
+    const money = moneyFrom(record.lastMonth);
+    const lastYear = lastYearFrom(record.lastYear);
+    this.withoutHeir = amountIn(record, 'wealthWithoutHeir');
+    this.state = state;
     this.money = money;
+    this.lastYear = lastYear;
   }
 
-  /** Back to the ten a new city starts with. */
+  /** A new city, with a new seed. */
   reset(): void {
-    this.current = startingCitizens();
-    this.months = 0;
+    this.state = startingCity(this.newSeed());
     this.money = [];
+    this.lastYear = [];
+    this.withoutHeir = 0;
   }
 }
 
-function startingCitizens(): Citizen[] {
-  return citizensFrom(startingCitizensFile);
+function randomSeed(): number {
+  return Math.floor(Math.random() * 2 ** 32);
 }
 
-/** Citizens saved before anyone had an address get the placeholder one. */
-function withAddress(citizen: Citizen): Citizen {
-  return citizen.address ? citizen : { ...citizen, address: { ...PLACEHOLDER_ADDRESS } };
+/** A number that is always the same for the same text, and very likely different for any other (FNV-1a). */
+function seedFromText(text: string): number {
+  let hash = 0x811c9dc5;
+  for (let position = 0; position < text.length; position++) hash = Math.imul(hash ^ text.charCodeAt(position), 0x01000193);
+  return hash >>> 0;
 }
 
 function recordFrom(saved: unknown): Record<string, unknown> {
@@ -97,24 +156,55 @@ function recordFrom(saved: unknown): Record<string, unknown> {
   return saved;
 }
 
-function moneyFrom(saved: unknown): MoneyRecord[] {
+function wholeNumber(record: Record<string, unknown>, name: string): number {
+  const value = record[name];
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw new Error(`${name}: must be a whole number, 0 or more`);
+  return value;
+}
+
+function amountIn(record: Record<string, unknown>, name: string, prefix = ''): number {
+  const value = record[name];
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${prefix}${name}: must be a number of dollars`);
+  return value;
+}
+
+/** Last month's records, each one checked. `defaults` stands in for amounts an older save does not have. */
+function moneyFrom(saved: unknown, defaults: Partial<MoneyRecord> = {}): MoneyRecord[] {
   if (!Array.isArray(saved)) throw new Error('lastMonth: must be a list');
-  return saved.map((record: unknown) => {
-    if (!isRecord(record) || typeof record.citizenId !== 'string') throw new Error('lastMonth: every record needs a citizenId');
-    const amount = (name: string): number => {
-      const value = record[name];
-      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`lastMonth.${name}: must be a number of dollars`);
-      return value;
-    };
+  return saved.map((item: unknown) => {
+    if (!isRecord(item) || typeof item.citizenId !== 'string') throw new Error('lastMonth: every record needs a citizenId');
+    const record = { ...defaults, ...item };
+    const amount = (name: string) => amountIn(record, name, 'lastMonth.');
     return {
-      citizenId: record.citizenId,
+      citizenId: item.citizenId,
       income: amount('income'),
       tax: amount('tax'),
       food: amount('food'),
       rent: amount('rent'),
+      childCosts: amount('childCosts'),
       extras: amount('extras'),
+      fromPartner: amount('fromPartner'),
+      inherited: amount('inherited'),
       unpaid: amount('unpaid'),
       wealthChange: amount('wealthChange'),
     };
+  });
+}
+
+function birthsFrom(saved: unknown): BirthRecord {
+  if (!isRecord(saved)) throw new Error('births: must list the parents of each citizen born here');
+  const births: BirthRecord = {};
+  for (const [id, parents] of Object.entries(saved)) {
+    if (!Array.isArray(parents) || !parents.every((parent) => typeof parent === 'string')) throw new Error(`births.${id}: must be a list of citizen ids`);
+    births[id] = [...parents];
+  }
+  return births;
+}
+
+function lastYearFrom(saved: unknown): MonthCount[] {
+  if (!Array.isArray(saved)) throw new Error('lastYear: must be a list');
+  return saved.map((month: unknown) => {
+    if (!isRecord(month)) throw new Error('lastYear: every month needs its births and deaths');
+    return { births: wholeNumber(month, 'births'), deaths: wholeNumber(month, 'deaths') };
   });
 }
