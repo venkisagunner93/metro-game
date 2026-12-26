@@ -1,6 +1,6 @@
-# To do
+# Wishlist
 
-Things to come back to. Remove an item when it's done, and name the commit in the history below.
+Things we'd like in the game and will come back to, in no set order. Remove an item when it's done, and name the commit in the history below.
 
 ## Roads
 
@@ -15,6 +15,34 @@ Most of this was built once and then switched off, so it is a matter of turning 
 - **What was unfinished when it was switched off:** turns of −45° didn't curve properly; where two diagonals cross there are no rounded corners, crosswalks, traffic links or junction rules; cells leave gaps on the outside of bends; and roads still snap to eight directions rather than any angle.
 
 A city saved while diagonals were on keeps its diagonal roads, and they still work.
+
+## Citizens
+
+### Choose where to spend time together
+
+Let citizens who are linked, such as partners, family and friends, choose where they spend time together. The design is unfinished; this is where the talk left it.
+
+**The idea so far**
+
+- A citizen always picks what suits them best, and their traits decide how much each thing counts.
+- When two people choose together, they pick the option where the less happy of the two is happiest.
+- Places are rows in a data file, not code. Each has a price and the trait setting that likes it.
+
+**Suggested, not settled**
+
+- Who likes what: party animals like the bar, social people the café, calm people the park, and lazy people staying home.
+- Liking picks the place, and monthly spending money limits how often they go. When the money runs out, they do the best free thing. The money has to be shared across everyone they meet.
+
+**Tried and rejected**
+
+- Taking a share of the price away from the liking.
+- Made-up 0 to 100 numbers for fun and cost.
+
+**For later**
+
+- Real bars and cafés in the district that set their own prices and earn their income from people going out.
+- How far each person has to travel, and transit.
+- Phones, for people who live far apart.
 
 ## History
 
