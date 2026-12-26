@@ -2,12 +2,16 @@
 
    Saving is incremental: each chunk is a record of its own, written again only when its save
    version has moved since the last save. A save of a city where little happened writes the small
-   state record and a handful of chunks. */
+   state record and a handful of chunks.
 
-import type { Citizen } from '../engines/citizen/citizen';
+   The citizens are saved in the state record, but the map only ever starts them: it is the Citizens
+   page that lives their months. So a save of the map writes the citizens for a new city, and
+   otherwise leaves the saved ones alone; the map may be open in another tab with older ones. */
+
 import type { CityModel } from '../model/city/city-model';
 import { captureChunk, captureState, isLoadable, restoreCity, type CitySnapshot, type SavedChunk, type SavedCityState } from '../model/save/city-snapshot';
 import type { TileChunk } from '../model/map/storage/chunked-tile-store';
+import type { CitizensSave } from './citizens/citizens';
 import type { PlannedRoute } from './freeway-planning/freeway-plan-book';
 
 /** The planner's own record: its routes (with their exit marks) and the next route number. */
@@ -22,16 +26,17 @@ export interface SavedGame extends CitySnapshot {
   citizens?: unknown;
 }
 
-/** The little the Citizens page needs of a saved city, read without its map. */
+/** The citizens of a saved city, read without its map. */
 export interface SavedCitizens {
-  day: number;
+  /** Undefined for a city saved before there were citizens. */
   citizens: unknown;
 }
 
 export interface SaveUpdate {
   state: SavedCityState;
   planner: PlannerSave;
-  citizens: Citizen[];
+  /** Written for a new city, or when none are saved yet; otherwise the saved citizens stay. */
+  citizens: CitizensSave;
   chunks: SavedChunk[];
   replaceAll: boolean;
 }
@@ -39,8 +44,13 @@ export interface SaveUpdate {
 /** Where saves go. */
 export interface SaveBackend {
   load(): Promise<SavedGame | null>;
-  /** The saved day and citizens only: quick, however big the map. */
+  /** The saved citizens only: quick, however big the map. Null when no city is saved. */
   loadCitizens(): Promise<SavedCitizens | null>;
+  /**
+   * Replace the saved citizens with what `change` makes of them, in one step, so nothing written
+   * in between is lost. Resolves to false, with nothing written, when no city is saved.
+   */
+  updateCitizens(change: (saved: SavedCitizens) => CitizensSave): Promise<boolean>;
   /** Write the state and these chunks; with `replaceAll`, chunks not listed are deleted first. */
   write(update: SaveUpdate): Promise<void>;
   clear(): Promise<void>;
@@ -54,7 +64,7 @@ export interface PlannerRecord {
 
 /** The citizens, as saving sees them. */
 export interface CitizensRecord {
-  snapshot(): Citizen[];
+  snapshot(): CitizensSave;
   restore(saved: unknown): void;
 }
 
@@ -168,7 +178,7 @@ export class SaveGame {
 
 /** Keeps saves in memory: for tests, and when the browser offers no storage. */
 export class MemorySaveBackend implements SaveBackend {
-  private state: { state: SavedCityState; planner: PlannerSave; citizens: Citizen[] } | null = null;
+  private state: StoredState | null = null;
   private readonly chunks = new Map<number, SavedChunk>();
   writes = 0;
 
@@ -180,13 +190,20 @@ export class MemorySaveBackend implements SaveBackend {
 
   loadCitizens(): Promise<SavedCitizens | null> {
     const stored = this.state;
-    return Promise.resolve(stored ? structuredClone({ day: stored.state.day, citizens: stored.citizens }) : null);
+    return Promise.resolve(stored ? structuredClone({ citizens: stored.citizens }) : null);
+  }
+
+  updateCitizens(change: (saved: SavedCitizens) => CitizensSave): Promise<boolean> {
+    const stored = this.state;
+    if (!stored) return Promise.resolve(false);
+    this.state = structuredClone({ ...stored, citizens: change({ citizens: stored.citizens }) });
+    return Promise.resolve(true);
   }
 
   write(update: SaveUpdate): Promise<void> {
     this.writes++;
     if (update.replaceAll) this.chunks.clear();
-    this.state = structuredClone({ state: update.state, planner: update.planner, citizens: update.citizens });
+    this.state = structuredClone(stateToStore(update, this.state ?? undefined));
     for (const chunk of update.chunks) this.chunks.set(chunk.key, structuredClone(chunk));
     return Promise.resolve();
   }
@@ -214,6 +231,12 @@ interface StoredState {
   state: SavedCityState;
   planner: PlannerSave;
   citizens?: unknown;
+}
+
+/** The state record for a save, keeping the citizens already saved unless the city is a new one. */
+function stateToStore(update: SaveUpdate, stored: StoredState | undefined): StoredState {
+  const keptCitizens = update.replaceAll ? undefined : stored?.citizens;
+  return { state: update.state, planner: update.planner, citizens: keptCitizens ?? update.citizens };
 }
 
 /** Turn an IndexedDB request into a promise. */
@@ -263,7 +286,17 @@ export class IndexedDbSaveBackend implements SaveBackend {
   async loadCitizens(): Promise<SavedCitizens | null> {
     const transaction = this.database.transaction([STATE_STORE], 'readonly');
     const stored = await completed(transaction.objectStore(STATE_STORE).get(STATE_KEY)) as StoredState | undefined;
-    return stored ? { day: stored.state.day, citizens: stored.citizens } : null;
+    return stored ? { citizens: stored.citizens } : null;
+  }
+
+  async updateCitizens(change: (saved: SavedCitizens) => CitizensSave): Promise<boolean> {
+    const transaction = this.database.transaction([STATE_STORE], 'readwrite');
+    const stateStore = transaction.objectStore(STATE_STORE);
+    const stored = await completed(stateStore.get(STATE_KEY)) as StoredState | undefined;
+    if (!stored) return false;
+    stateStore.put({ ...stored, citizens: change({ citizens: stored.citizens }) }, STATE_KEY);
+    await transactionDone(transaction);
+    return true;
   }
 
   async write(update: SaveUpdate): Promise<void> {
@@ -271,7 +304,9 @@ export class IndexedDbSaveBackend implements SaveBackend {
     const chunkStore = transaction.objectStore(CHUNK_STORE);
     if (update.replaceAll) chunkStore.clear();
     for (const chunk of update.chunks) chunkStore.put(chunk);
-    transaction.objectStore(STATE_STORE).put({ state: update.state, planner: update.planner, citizens: update.citizens }, STATE_KEY);
+    const stateStore = transaction.objectStore(STATE_STORE);
+    const stored = await completed(stateStore.get(STATE_KEY)) as StoredState | undefined;
+    stateStore.put(stateToStore(update, stored), STATE_KEY);
     await transactionDone(transaction);
   }
 

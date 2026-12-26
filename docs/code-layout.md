@@ -10,7 +10,7 @@ src/
   pages/               the five pages, each an HTML file and the script that starts it;
                        Vite serves this folder as the site root (src/pages/city.html is /city.html)
     index.html + game.ts         the map editor: wires model, renderer, game and panels
-    citizens.html + citizens.ts      the Citizens page: the city's citizens, read from the saved city
+    citizens.html + citizens.ts      the Citizens page: the city's citizens living month by month
     district.html + district.ts  the District layer screen (not linked from the map for now)
     city.html + city.ts          the City layer screen (not linked from the map for now)
     benchmark.html + benchmark.ts  the large-world fly-through
@@ -37,14 +37,17 @@ src/
     citizen/             a citizen as plain data that saves to JSON (citizen.ts), their five
                          traits (traits.ts), and the desire to study and to work that follows
                          from the traits (desires.ts); the yes/no flags behind the maths are
-                         data (trait-flags.json)
+                         data (trait-flags.json). status.ts decides what they do from their
+                         desires, and month.ts lives one month: age, school or work, money and
+                         health, with its numbers in month-settings.json
 
   game/                the player's side: session, game speed, clock, saving, test handle
     tools/               the tool catalogue and the controller that applies tools to the map
     freeway-planning/    the planner's routes and its zoomable view
     citizens/              the city's citizens: the ten a new city starts with are data
-                         (starting-citizens.json), and citizen-view.ts turns a citizen into
-                         what the Citizens page shows
+                         (starting-citizens.json), citizens-clock.ts lets them live months and
+                         saves each one, and citizen-view.ts turns a citizen into what the
+                         Citizens page shows
 
   render/              Three.js: draws the model, never changes it
     city-renderer.ts     front door: applies model changes, fog, per-frame work
@@ -70,7 +73,7 @@ docker/                everything Docker: compose file, production and dev image
 
 Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing; `engines` depends on nothing either.
 
-A new city is empty land with ten citizens. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
+A new city is empty land with ten citizens. Their time passes on the Citizens page only, and has its own date: running the map does not age them. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
 Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
 
 [← Documentation index](README.md)

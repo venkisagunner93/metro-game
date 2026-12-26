@@ -1,0 +1,39 @@
+/* The numbers behind a citizen's month, read from month-settings.json. They are levers: other
+   engines will change them later, so rent is only ever read through rentFor and salary through
+   salaryFor. */
+
+import type { Address, Education, Job } from './citizen';
+import settingsFile from './month-settings.json';
+import type { SettingOf } from './traits';
+
+export interface MonthSettings {
+  /** Dollars. */
+  readonly salaryPerMonth: number;
+  /** Of the salary. */
+  readonly taxPercent: number;
+  /** Dollars. */
+  readonly rentPerMonth: number;
+  /** Dollars. */
+  readonly foodPerMonth: number;
+  /** How much of the salary left after tax, food and rent goes on extras, by money habit. */
+  readonly extrasPercent: Readonly<Record<SettingOf<'moneyHabit'>, number>>;
+  /** The age, in years, at which each school level is finished. */
+  readonly finishingAge: Readonly<Record<Exclude<Education, 'none'>, number>>;
+  /** By age in years. */
+  readonly healthLostPerMonth: { readonly under40: number; readonly from40To64: number; readonly from65: number };
+  /** On top of the loss for their age, in a month when food or rent was not fully paid. */
+  readonly extraHealthLostIfUnpaid: number;
+}
+
+/** The settings the game uses. */
+export const MONTH_SETTINGS: MonthSettings = settingsFile;
+
+/** A month's rent in dollars: nothing without an address. */
+export function rentFor(address: Address | null, settings: MonthSettings): number {
+  return address ? settings.rentPerMonth : 0;
+}
+
+/** A month's salary in dollars: nothing without a job. */
+export function salaryFor(job: Job | null, settings: MonthSettings): number {
+  return job ? settings.salaryPerMonth : 0;
+}

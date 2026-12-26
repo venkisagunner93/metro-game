@@ -38,8 +38,6 @@ export interface MetroTestHandle {
   buildFreeway(points: readonly (readonly [number, number])[]): void;
   /** The city's citizens, as copies. */
   citizens(): Citizen[];
-  /** Change some of a citizen's attributes, as a game rule would. Invalid data is refused. */
-  changeCitizen(id: string, changes: Partial<Omit<Citizen, 'id'>>): void;
 }
 
 /** Numbers from the renderer, for budget checks. */
@@ -110,12 +108,6 @@ export function installTestHandle(model: CityModel, session: GameSession, citize
       return model.editor.buildRoad(model.editor.planRoad(indexAt(from[0], from[1]), indexAt(to[0], to[1]), tier));
     },
     citizens: () => citizens.all.map(createCitizen),
-    changeCitizen(id, changes) {
-      const citizen = citizens.find(id);
-      if (!citizen) throw new Error(`No citizen has the id ${id}`);
-      Object.assign(citizen, createCitizen({ ...citizen, ...changes }));
-      session.notifyChanged();
-    },
   };
 }
 

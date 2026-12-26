@@ -1,10 +1,12 @@
-/* Turns a citizen into what the Citizens page shows: words, numbers and bar sizes. Pure functions,
-   so they are unit tested. The desires are worked out here from the traits each time: they are
+/* Turns a citizen, and their last month's money, into what the Citizens page shows: words, numbers
+   and bar sizes. Pure functions, so they are unit tested. The desires are worked out here from the traits each time: they are
    never stored. */
 
 import type { Citizen, Education, Status } from '../../engines/citizen/citizen';
-import { DESIRES, desiresOf, type Desire, type TraitScore } from '../../engines/citizen/desires';
+import { DESIRES, desiresOf, type Desire } from '../../engines/citizen/desires';
+import { professionOf, type MoneyRecord } from '../../engines/citizen/month';
 import { settingsOf, TRAIT_NAMES, type TraitName } from '../../engines/citizen/traits';
+import { PLACEHOLDER_ADDRESS } from './citizens';
 
 const TRAIT_LABELS: Readonly<Record<TraitName, string>> = {
   drive: 'Drive',
@@ -36,9 +38,13 @@ const EDUCATION_LABELS: Readonly<Record<Education, string>> = {
   university: 'University',
 };
 
-const DESIRE_LABELS: Readonly<Record<Desire, string>> = { study: 'Study', work: 'Work' };
+const DESIRE_LABELS: Readonly<Record<Desire, string>> = { study: 'Desire to study', work: 'Desire to work' };
 
-export type Sign = 'positive' | 'negative' | 'zero';
+/** A name and what it is: "Education", "Middle school". */
+export interface LabelledValue {
+  label: string;
+  value: string;
+}
 
 export interface SettingShare {
   label: string;
@@ -52,31 +58,6 @@ export interface TraitView {
   settings: SettingShare[];
 }
 
-/** One trait's part in a desire. */
-export interface ReasonView {
-  trait: string;
-  /** The settings pulling towards the desire ("measured"), or "" when there are none. */
-  helps: string;
-  helpsTotal: string;
-  /** How much of the trait helps, 0 to 100: the rest hurts. For the bar. */
-  helpsShare: number;
-  /** The settings pulling away from it ("content, risk taker"), or "". */
-  hurts: string;
-  hurtsTotal: string;
-  score: string;
-  sign: Sign;
-}
-
-export interface DesireView {
-  label: string;
-  /** "−27.5", "+42.5" or "0" */
-  value: string;
-  sign: Sign;
-  /** Where the value sits on a scale from −100 (0) to +100 (100), as a percentage. */
-  position: number;
-  reasons: ReasonView[];
-}
-
 export interface CitizenView {
   id: string;
   name: string;
@@ -84,12 +65,15 @@ export interface CitizenView {
   status: string;
   /** The status as kept on the citizen, for colouring. */
   statusKey: Status;
-  facts: { label: string; value: string }[];
+  facts: LabelledValue[];
+  /** "−27.5", "+42.5" or "0" */
+  desires: LabelledValue[];
+  /** Where last month's money went, or empty before the first month. */
+  lastMonth: LabelledValue[];
   traits: TraitView[];
-  desires: DesireView[];
 }
 
-export function citizenView(citizen: Citizen): CitizenView {
+export function citizenView(citizen: Citizen, lastMonth?: MoneyRecord): CitizenView {
   const desires = desiresOf(citizen.traits);
   return {
     id: citizen.id,
@@ -98,26 +82,21 @@ export function citizenView(citizen: Citizen): CitizenView {
     status: STATUS_LABELS[citizen.status],
     statusKey: citizen.status,
     facts: [
+      { label: 'Address', value: addressText(citizen.address) },
+      { label: 'Profession', value: citizen.job ? capitalised(professionOf(citizen.job)) : 'None' },
       { label: 'Education', value: EDUCATION_LABELS[citizen.education] },
-      { label: 'Home', value: citizen.address ? `${citizen.address.buildingId}, ${citizen.address.districtId}` : 'No home' },
-      { label: 'Job', value: citizen.job ? `${citizen.job.roleId} at ${citizen.job.companyId}` : 'None' },
-      { label: 'Wealth', value: moneyText(citizen.wealth) },
-      { label: 'Health', value: `${numberText(citizen.health)} of 100` },
       { label: 'Experience', value: experienceText(citizen.experience) },
+      { label: 'Wealth', value: moneyText(citizen.wealth) },
+      { label: 'Health', value: `${String(Math.round(citizen.health))} of 100` },
     ],
+    desires: DESIRES.map((desire) => ({ label: DESIRE_LABELS[desire], value: signedText(desires[desire].value) })),
+    lastMonth: lastMonth ? moneyLines(lastMonth) : [],
     traits: TRAIT_NAMES.map((trait) => ({
       label: TRAIT_LABELS[trait],
       settings: settingsOf(trait).map((setting) => {
         const percentage = percentageIn(citizen, trait, setting);
         return { label: settingLabel(setting), percentage, text: `${numberText(percentage)}%` };
       }),
-    })),
-    desires: DESIRES.map((desire) => ({
-      label: DESIRE_LABELS[desire],
-      value: signedText(desires[desire].value),
-      sign: signOf(desires[desire].value),
-      position: (desires[desire].value + 100) / 2,
-      reasons: desires[desire].traits.map(reasonView),
     })),
   };
 }
@@ -137,22 +116,25 @@ export function signedText(value: number): string {
   return '0';
 }
 
-function signOf(value: number): Sign {
-  if (value > 0) return 'positive';
-  return value < 0 ? 'negative' : 'zero';
+function moneyLines(money: MoneyRecord): LabelledValue[] {
+  return [
+    { label: 'Income', value: moneyText(money.income) },
+    { label: 'Tax', value: moneyText(-money.tax) },
+    { label: 'Food', value: moneyText(-money.food) },
+    { label: 'Rent', value: moneyText(-money.rent) },
+    { label: 'Extras', value: moneyText(-money.extras) },
+    { label: 'Added to wealth', value: moneyText(money.wealthChange) },
+  ];
 }
 
-function reasonView(traitScore: TraitScore): ReasonView {
-  return {
-    trait: TRAIT_LABELS[traitScore.trait],
-    helps: traitScore.helpingSettings.map(settingLabel).join(', '),
-    helpsTotal: numberText(traitScore.helpsTotal),
-    helpsShare: traitScore.helpsTotal,
-    hurts: traitScore.hurtingSettings.map(settingLabel).join(', '),
-    hurtsTotal: numberText(traitScore.hurtsTotal),
-    score: signedText(traitScore.score),
-    sign: signOf(traitScore.score),
-  };
+function addressText(address: Citizen['address']): string {
+  if (!address) return 'None';
+  if (address.districtId === PLACEHOLDER_ADDRESS.districtId && address.buildingId === PLACEHOLDER_ADDRESS.buildingId) return 'Placeholder';
+  return `${address.buildingId}, ${address.districtId}`;
+}
+
+function capitalised(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function percentageIn(citizen: Citizen, trait: TraitName, setting: string): number {
@@ -169,13 +151,15 @@ function numberText(value: number): string {
   return String(Math.round(value * 10) / 10);
 }
 
-function moneyText(dollars: number): string {
-  const amount = Math.abs(Math.round(dollars)).toLocaleString('en-US');
+/** "$42", "−$900" or "$258.27": cents only when there are some. */
+export function moneyText(dollars: number): string {
+  const digits = Number.isInteger(dollars) ? 0 : 2;
+  const amount = Math.abs(dollars).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
   return dollars < 0 ? `−$${amount}` : `$${amount}`;
 }
 
 function experienceText(experience: Readonly<Record<string, number>>): string {
   const entries = Object.entries(experience);
   if (!entries.length) return 'None';
-  return entries.map(([profession, months]) => `${profession} ${String(months)} mo`).join(', ');
+  return entries.map(([profession, months]) => `${capitalised(profession)}, ${String(months)} ${months === 1 ? 'month' : 'months'}`).join('; ');
 }

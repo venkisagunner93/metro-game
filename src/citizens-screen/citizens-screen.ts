@@ -1,12 +1,13 @@
-/* The Citizens page: everyone in the city on the left, and the chosen citizen on the right with
-   their facts, their two desires (and why), and their traits. On a computer screen it all fits
-   without scrolling; on a phone it stacks and scrolls.
+/* The Citizens page: the date and the time controls on top, everyone in the city on the left, and
+   the chosen citizen on the right with their facts, last month's money and their traits. On a
+   computer screen it all fits without scrolling; on a phone it stacks and scrolls.
 
-   show() can be called as often as the citizens are read again: the page is only redrawn when
-   something on it changed, and the chosen citizen stays chosen. */
+   show() can be called as often as time passes or the citizens are read again. The buttons stay the
+   same elements throughout, so a press or the keyboard focus is never lost while time is playing. */
 
 import type { Citizen } from '../engines/citizen/citizen';
-import { citizenView, type DesireView, type CitizenView, type ReasonView, type TraitView } from '../game/citizens/citizen-view';
+import type { MoneyRecord } from '../engines/citizen/month';
+import { citizenView, type CitizenView, type LabelledValue, type TraitView } from '../game/citizens/citizen-view';
 
 function element<TagName extends keyof HTMLElementTagNameMap>(tagName: TagName, className: string, text?: string): HTMLElementTagNameMap[TagName] {
   const created = document.createElement(tagName);
@@ -15,167 +16,174 @@ function element<TagName extends keyof HTMLElementTagNameMap>(tagName: TagName, 
   return created;
 }
 
+/** What the time controls do. */
+export interface TimeControls {
+  play(): void;
+  pause(): void;
+  live(months: number): void;
+}
+
+/** Everything the page shows. */
+export interface CitizensPageState {
+  citizens: readonly Citizen[];
+  lastMonthOf: (id: string) => MoneyRecord | undefined;
+  dateText: string;
+  isPlaying: boolean;
+  /** Whether what happens here is saved with a city. */
+  isSaved: boolean;
+}
+
+interface ListEntry {
+  button: HTMLButtonElement;
+  age: HTMLElement;
+  status: HTMLElement;
+}
+
 export class CitizensScreen {
   private views: CitizenView[] = [];
-  private dateText = '';
   private selectedId: string | null = null;
-  /** What is on the page now, to tell when it needs redrawing. */
-  private shown = '';
+  private readonly count = element('span', 'citizens-summary');
+  private readonly date = element('b', 'citizens-date');
+  private readonly unsavedNote = element('p', 'citizens-unsaved', 'Not saved: there is no saved city yet. Open the map first.');
+  private readonly playButton: HTMLButtonElement;
+  private readonly pauseButton: HTMLButtonElement;
+  private readonly list = element('nav', 'citizens-list');
+  private readonly listEntries = new Map<string, ListEntry>();
+  private readonly article = element('article', 'citizen');
+  /** The citizen on the page now, to tell when it needs redrawing. */
+  private shownCitizen = '';
 
-  constructor(private readonly root: HTMLElement) {}
-
-  show(citizens: readonly Citizen[], dateText: string): void {
-    this.views = citizens.map(citizenView);
-    this.dateText = dateText;
-    if (!this.views.some((view) => view.id === this.selectedId)) this.selectedId = this.views[0]?.id ?? null;
-    this.render(false);
-  }
-
-  private select(id: string): void {
-    this.selectedId = id;
-    this.render(true);
-  }
-
-  private render(keepFocus: boolean): void {
-    const shown = JSON.stringify([this.views, this.dateText, this.selectedId]);
-    if (shown === this.shown) return;
-    this.shown = shown;
+  constructor(root: HTMLElement, controls: TimeControls) {
+    this.playButton = controlButton('Play', () => { controls.play(); });
+    this.pauseButton = controlButton('Pause', () => { controls.pause(); });
 
     const header = element('header', 'citizens-header');
     const backLink = element('a', 'citizens-back', 'Back to the map');
     backLink.href = '/';
-    const count = this.views.length;
-    header.append(backLink, element('h1', 'citizens-page-title', 'Citizens'), element('span', 'citizens-summary', `${String(count)} ${count === 1 ? 'citizen' : 'citizens'} · ${this.dateText}`));
+    const time = element('div', 'citizens-time');
+    time.setAttribute('role', 'group');
+    time.setAttribute('aria-label', 'Time');
+    time.append(
+      this.date,
+      this.playButton,
+      this.pauseButton,
+      controlButton('+1 month', () => { controls.live(1); }),
+      controlButton('+1 year', () => { controls.live(12); }),
+    );
+    header.append(backLink, element('h1', 'citizens-page-title', 'Citizens'), this.count, time);
 
-    const list = element('nav', 'citizens-list');
-    list.setAttribute('aria-label', 'Everyone in the city');
-    for (const view of this.views) list.append(this.listButton(view));
-
+    this.list.setAttribute('aria-label', 'Everyone in the city');
     const body = element('div', 'citizens-body');
-    const selected = this.views.find((view) => view.id === this.selectedId);
-    body.append(list, selected ? this.citizen(selected) : element('p', 'citizens-empty', 'Nobody lives here yet.'));
-
-    this.root.replaceChildren(header, body);
-    if (keepFocus) this.root.querySelector<HTMLButtonElement>('.citizens-list-button[aria-current="true"]')?.focus();
+    body.append(this.list, this.article);
+    root.replaceChildren(header, this.unsavedNote, body);
   }
 
-  private listButton(view: CitizenView): HTMLButtonElement {
+  show(state: CitizensPageState): void {
+    this.views = state.citizens.map((citizen) => citizenView(citizen, state.lastMonthOf(citizen.id)));
+    if (!this.views.some((view) => view.id === this.selectedId)) this.selectedId = this.views[0]?.id ?? null;
+    this.count.textContent = `${String(this.views.length)} ${this.views.length === 1 ? 'citizen' : 'citizens'}`;
+    this.date.textContent = state.dateText;
+    this.playButton.setAttribute('aria-pressed', String(state.isPlaying));
+    this.pauseButton.setAttribute('aria-pressed', String(!state.isPlaying));
+    this.unsavedNote.hidden = state.isSaved;
+    this.showList();
+    this.showCitizen();
+  }
+
+  private select(id: string): void {
+    this.selectedId = id;
+    this.showList();
+    this.showCitizen();
+  }
+
+  private showList(): void {
+    const ids = new Set(this.views.map((view) => view.id));
+    for (const [id, entry] of this.listEntries) {
+      if (ids.has(id)) continue;
+      entry.button.remove();
+      this.listEntries.delete(id);
+    }
+    for (const view of this.views) {
+      let entry = this.listEntries.get(view.id);
+      if (!entry) {
+        entry = this.listEntry(view);
+        this.listEntries.set(view.id, entry);
+        this.list.append(entry.button);
+      }
+      entry.age.textContent = view.age;
+      entry.status.className = statusClass(view);
+      entry.status.textContent = view.status;
+      if (view.id === this.selectedId) entry.button.setAttribute('aria-current', 'true');
+      else entry.button.removeAttribute('aria-current');
+    }
+  }
+
+  private listEntry(view: CitizenView): ListEntry {
     const button = element('button', 'citizens-list-button');
     button.type = 'button';
     button.dataset.citizen = view.id;
-    if (view.id === this.selectedId) button.setAttribute('aria-current', 'true');
+    const age = element('span', 'citizens-list-age');
+    const status = element('span', '');
     const text = element('span', 'citizens-list-text');
-    text.append(element('b', 'citizens-list-name', view.name), element('span', 'citizens-list-age', view.age));
-    button.append(text, statusTag(view));
+    text.append(element('b', 'citizens-list-name', view.name), age);
+    button.append(text, status);
     button.addEventListener('click', () => { this.select(view.id); });
-    return button;
+    return { button, age, status };
   }
 
-  private citizen(view: CitizenView): HTMLElement {
-    const article = element('article', 'citizen');
-    article.setAttribute('aria-label', view.name);
+  private showCitizen(): void {
+    const view = this.views.find((candidate) => candidate.id === this.selectedId);
+    const shown = JSON.stringify(view ?? null);
+    if (shown === this.shownCitizen) return;
+    this.shownCitizen = shown;
+    if (!view) {
+      this.article.removeAttribute('aria-label');
+      this.article.replaceChildren(element('p', 'citizens-empty', 'Nobody lives here yet.'));
+      return;
+    }
+    this.article.setAttribute('aria-label', view.name);
 
     const heading = element('div', 'citizen-heading');
     const title = element('div', 'citizen-title');
     title.append(element('h2', 'citizen-name', view.name), element('span', 'citizen-age', view.age));
-    heading.append(title, statusTag(view));
+    heading.append(title, element('span', statusClass(view), view.status));
 
-    const facts = element('dl', 'citizen-facts');
-    for (const fact of view.facts) {
-      const cell = element('div', 'citizen-fact');
-      cell.append(element('dt', 'citizen-fact-label', fact.label), element('dd', 'citizen-fact-value', fact.value));
-      facts.append(cell);
-    }
-
-    const about = card(section('About'), facts);
-    about.classList.add('about-card');
-
-    // Study, work and traits sit side by side, so the whole citizen fits on one screen.
     const columns = element('div', 'citizen-columns');
-    for (const desire of view.desires) columns.append(desireCard(desire));
-    const traits = section('Traits');
-    for (const trait of view.traits) traits.append(traitRow(trait));
-    const traitsCard = card(traits);
-    traitsCard.setAttribute('aria-label', 'Traits');
-    columns.append(traitsCard);
-
-    article.append(heading, about, columns);
-    return article;
+    columns.append(
+      card('About', lines([...view.facts, ...view.desires])),
+      card('Last month', view.lastMonth.length ? lines(view.lastMonth) : element('p', 'citizens-empty', 'No month has passed yet.')),
+      card('Traits', ...view.traits.map(traitRow)),
+    );
+    this.article.replaceChildren(heading, columns);
   }
 }
 
-function statusTag(view: CitizenView): HTMLElement {
-  return element('span', `status-tag status-${view.statusKey}`, view.status);
+function controlButton(label: string, onPress: () => void): HTMLButtonElement {
+  const button = element('button', 'citizens-control', label);
+  button.type = 'button';
+  button.addEventListener('click', onPress);
+  return button;
 }
 
-function card(...children: HTMLElement[]): HTMLElement {
+function statusClass(view: CitizenView): string {
+  return `status-tag status-${view.statusKey}`;
+}
+
+function card(title: string, ...children: HTMLElement[]): HTMLElement {
   const box = element('section', 'citizen-card');
-  box.append(...children);
+  box.setAttribute('aria-label', title);
+  box.append(element('h3', 'citizen-card-title', title), ...children);
   return box;
 }
 
-function section(title: string, note?: string): HTMLElement {
-  const box = element('div', 'citizen-section');
-  box.append(element('h3', 'citizen-section-title', title));
-  if (note) box.append(element('p', 'citizen-section-note', note));
-  return box;
-}
-
-/** A desire: the number, where it sits from −100 to +100, and each trait's part in it. */
-function desireCard(desire: DesireView): HTMLElement {
-  const box = element('section', 'citizen-card desire-card');
-  box.setAttribute('aria-label', `Desire to ${desire.label.toLowerCase()}`);
-
-  const top = element('div', 'desire-top');
-  top.append(element('h3', 'citizen-section-title', `Desire to ${desire.label.toLowerCase()}`), element('b', `desire-value sign-${desire.sign}`, desire.value));
-
-  const scale = element('div', 'desire-scale');
-  const track = element('div', 'desire-track');
-  const marker = element('i', `desire-marker sign-${desire.sign}`);
-  marker.style.left = `${String(desire.position)}%`;
-  track.append(element('i', 'desire-centre'), marker);
-  const ends = element('div', 'desire-ends');
-  ends.append(element('span', '', '−100'), element('span', '', '0'), element('span', '', '+100'));
-  scale.append(track, ends);
-
-  const reasons = element('div', 'reasons');
-  for (const reason of desire.reasons) reasons.append(reasonRow(reason));
-
-  box.append(top, scale, reasons);
-  return box;
-}
-
-/** One trait's part in a desire: its score, and a bar split between what helps and what hurts. */
-function reasonRow(reason: ReasonView): HTMLElement {
-  const row = element('div', 'reason');
-  row.setAttribute('role', 'group');
-  row.setAttribute('aria-label', reason.trait);
-
-  const top = element('div', 'reason-top');
-  top.append(element('span', 'reason-trait', reason.trait), element('b', `reason-score sign-${reason.sign}`, reason.score));
-
-  const bar = element('div', 'reason-bar');
-  bar.setAttribute('aria-hidden', 'true');
-  const helps = element('i', 'reason-helps');
-  helps.style.flexGrow = String(reason.helpsShare);
-  const hurts = element('i', 'reason-hurts');
-  hurts.style.flexGrow = String(100 - reason.helpsShare);
-  if (reason.helpsShare > 0) bar.append(helps);
-  if (reason.helpsShare < 100) bar.append(hurts);
-
-  const sides = element('div', 'reason-sides');
-  sides.append(side('Helps', reason.helpsTotal, reason.helps, 'sign-positive'), side('Hurts', reason.hurtsTotal, reason.hurts, 'sign-negative'));
-
-  row.append(top, bar, sides);
-  return row;
-}
-
-/** "Helps 20" with the settings behind it underneath. */
-function side(label: string, total: string, settings: string, signClass: string): HTMLElement {
-  const box = element('span', 'reason-side');
-  const heading = element('span', 'reason-side-heading', `${label} `);
-  heading.append(element('b', signClass, total));
-  box.append(heading, element('span', 'reason-settings', settings || 'nothing'));
+/** One line for each: the name on the left, what it is on the right. */
+function lines(values: readonly LabelledValue[]): HTMLElement {
+  const box = element('dl', 'citizen-lines');
+  for (const { label, value } of values) {
+    const line = element('div', 'citizen-line');
+    line.append(element('dt', 'citizen-line-label', label), element('dd', 'citizen-line-value', value));
+    box.append(line);
+  }
   return box;
 }
 

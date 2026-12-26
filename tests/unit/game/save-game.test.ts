@@ -28,24 +28,42 @@ describe('SaveGame', () => {
     const backend = new MemorySaveBackend();
     const first = newGame(backend);
     first.city.startEmpty();
-    const maya = first.citizens.find('citizen-1');
-    if (!maya) throw new Error('expected Maya');
-    maya.health = 55;
-    maya.ageMonths = 171;
+    first.citizens.live(7);
     await first.saves.save();
 
     const second = newGame(backend, 2);
-    expect(second.citizens.find('citizen-1')?.health).toBe(80);
+    expect(second.citizens.monthsLived).toBe(0);
     expect(await second.saves.load()).toBe(true);
-    expect(second.citizens.all).toEqual(first.citizens.all);
-    expect(second.citizens.find('citizen-1')).toMatchObject({ health: 55, ageMonths: 171 });
+    expect(second.citizens.snapshot()).toEqual(first.citizens.snapshot());
+    expect(second.citizens.monthsLived).toBe(7);
 
-    // The Citizens page reads the day and the citizens without the map.
-    expect(await backend.loadCitizens()).toEqual({ day: first.city.simulation.day, citizens: first.citizens.all });
+    // The Citizens page reads the citizens without the map.
+    expect(await backend.loadCitizens()).toEqual({ citizens: first.citizens.snapshot() });
   });
 
-  it('has no citizens to read before anything is saved', async () => {
-    expect(await new MemorySaveBackend().loadCitizens()).toBeNull();
+  it('has no citizens to read or change before anything is saved', async () => {
+    const backend = new MemorySaveBackend();
+    expect(await backend.loadCitizens()).toBeNull();
+    expect(await backend.updateCitizens(() => new Citizens().snapshot())).toBe(false);
+    expect(await backend.loadCitizens()).toBeNull();
+  });
+
+  it('keeps months lived on the Citizens page when a map with older citizens saves', async () => {
+    const backend = new MemorySaveBackend();
+    const { city, saves } = newGame(backend);
+    city.startEmpty();
+    await saves.save();
+
+    const lived = new Citizens();
+    lived.live(12);
+    expect(await backend.updateCitizens(() => lived.snapshot())).toBe(true);
+    await saves.save();
+    expect(await backend.loadCitizens()).toEqual({ citizens: lived.snapshot() });
+
+    // A new city does start them again.
+    saves.startNewCity();
+    await saves.save();
+    expect(await backend.loadCitizens()).toEqual({ citizens: new Citizens().snapshot() });
   });
 
   it('finds nothing to load at first, and loads what it saved', async () => {

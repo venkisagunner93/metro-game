@@ -25,7 +25,7 @@ export const RESIDENTS_PER_HOME_LEVEL = 900;
 export const WORKFORCE_SHARE = 0.55;
 /** The calendar starts on day 60: March 1st of year 1. */
 export const STARTING_DAY = 60;
-const DAYS_PER_MONTH = 30;
+export const DAYS_PER_MONTH = 30;
 /**
  * Growth samples per block per day. The game was tuned with 14 samples a day over the 26 × 26
  * starting city; every active chunk is sampled at that same rate.

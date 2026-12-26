@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { CITY_ORIGIN } from '../../src/config';
 
 /* Blocks used below, in region coordinates. The starting city covers the 26 columns and rows from
@@ -60,7 +60,7 @@ test('loads Port Ashford without errors and shows live city numbers', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('a new city is empty land with ten citizens, and the Citizens page shows them as they are now', async ({ page }) => {
+test('a new city is empty land with ten citizens, who live month by month on the Citizens page', async ({ page }) => {
   const errors = await openGame(page, '/');
   // Nothing is built.
   expect(await page.evaluate(() => window.metroTest?.firstBuildingBlock() ?? null)).toBeNull();
@@ -81,12 +81,11 @@ test('a new city is empty land with ten citizens, and the Citizens page shows th
   const maya = page.getByRole('article', { name: 'Maya' });
   await expect(maya).toContainText('14 years');
   await expect(maya).toContainText('Looking for work');
-  await expect(maya).toContainText('No home');
-  const study = maya.getByRole('region', { name: 'Desire to study' });
-  await expect(study.locator('.desire-value')).toHaveText('−27.5');
-  await expect(study.getByRole('group', { name: 'Drive' })).toContainText('−60');
-  await expect(study.getByRole('group', { name: 'Drive' })).toContainText('content, risk taker');
-  await expect(maya.getByRole('region', { name: 'Desire to work' }).locator('.desire-value')).toHaveText('+42.5');
+  const factOf = (citizen: Locator, label: string) => citizen.locator('.citizen-line', { has: page.getByText(label, { exact: true }) }).locator('dd');
+  await expect(factOf(maya, 'Address')).toHaveText('Placeholder');
+  await expect(factOf(maya, 'Desire to study')).toHaveText('−27.5');
+  await expect(factOf(maya, 'Desire to work')).toHaveText('+42.5');
+  await expect(maya).toContainText('No month has passed yet.');
   await expect(maya.getByRole('img', { name: 'Drive: content 10%, measured 20%, risk taker 70%' })).toBeVisible();
   // Everything fits on the screen: the page does not scroll, and neither does anything in it.
   const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.citizen, .citizens-list')].every((box) => box.scrollHeight <= box.clientHeight + 1));
@@ -95,34 +94,47 @@ test('a new city is empty land with ten citizens, and the Citizens page shows th
   expect(await fits()).toBe(true);
   await page.setViewportSize({ width: 1440, height: 940 });
 
-  // Choosing someone else shows them.
+  // A month, then the rest of a year.
+  const date = page.locator('.citizens-date');
+  await expect(date).toHaveText('Mar 1, Year 1');
+  await page.getByRole('button', { name: '+1 month' }).click();
+  await expect(date).toHaveText('Apr 1, Year 1');
+  await expect(maya).toContainText('Working');
+  await expect(factOf(maya, 'Profession')).toHaveText('General work');
+  await expect(factOf(maya, 'Wealth')).toHaveText('$42');
+  await expect(factOf(maya, 'Extras')).toHaveText('−$258');
+  for (let month = 2; month <= 12; month++) await page.getByRole('button', { name: '+1 month' }).click();
+  await expect(date).toHaveText('Mar 1, Year 2');
+  await expect(factOf(maya, 'Wealth')).toHaveText('$504');
+  await expect(factOf(maya, 'Experience')).toHaveText('General work, 12 months');
+
+  // Nine more years, then Omar.
+  for (let year = 2; year <= 10; year++) await page.getByRole('button', { name: '+1 year' }).click();
+  await expect(date).toHaveText('Mar 1, Year 11');
+  await expect(factOf(maya, 'Wealth')).toHaveText('$5,040');
+  expect(await fits()).toBe(true);
   await list.getByRole('button', { name: /Omar/ }).click();
   const omar = page.getByRole('article', { name: 'Omar' });
-  await expect(omar).toContainText('Studying');
-  await expect(omar.getByRole('region', { name: 'Desire to study' }).locator('.desire-value')).toHaveText('+37.5');
+  await expect(factOf(omar, 'Education')).toHaveText('University');
+  await expect(factOf(omar, 'Wealth')).toHaveText('$4,464');
 
-  // Back on the map, a citizen changes; the Citizens page then shows the change.
+  // Playing moves time on, and pausing stops it.
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(date).toHaveText('May 1, Year 11');
+  await page.getByRole('button', { name: 'Pause' }).click();
+  const pausedAt = await date.textContent();
+  await page.waitForTimeout(1_500);
+  await expect(date).toHaveText(pausedAt ?? '');
+
+  // Back on the map and saved there, time and the citizens are as they were left.
   await page.getByRole('link', { name: 'Back to the map' }).click();
   await expect(page.locator('#loading-message')).toBeHidden();
   await page.waitForFunction(() => window.metroTest !== undefined);
-  await page.evaluate(() => {
-    window.metroTest?.changeCitizen('citizen-1', {
-      ageMonths: 171,
-      health: 55,
-      traits: {
-        drive: { content: 10, measured: 20, riskTaker: 70 },
-        moneyHabit: { stingy: 5, balanced: 25, lavish: 70 },
-        lifestyle: { lazy: 10, social: 60, partyAnimal: 30 },
-        politics: { left: 60, center: 30, right: 10 },
-        temperament: { calm: 85, anxious: 15, hotHeaded: 0 },
-      },
-    });
-  });
+  expect(await page.evaluate(() => window.metroTest?.citizens()[0]?.ageMonths)).toBeGreaterThanOrEqual(168 + 122);
+  await page.evaluate(() => window.metroTest?.saveNow());
   await page.getByRole('link', { name: 'Citizens' }).click();
   await page.waitForURL(/citizens/);
-  await expect(maya).toContainText('14 years, 3 months');
-  await expect(maya).toContainText('55 of 100');
-  await expect(maya.getByRole('region', { name: 'Desire to study' }).locator('.desire-value')).toHaveText('+5');
+  await expect(date).toHaveText(pausedAt ?? '');
 
   // A new city starts the ten again.
   await page.getByRole('link', { name: 'Back to the map' }).click();
