@@ -10,6 +10,6 @@ Metro Game is a city-building game for the browser, built with TypeScript and Th
 | [Performance and the large world](performance.md) | see how the 2,560-block region stays fast, and run the benchmark |
 | [Technical notes](technical-notes.md) | understand pinned versions and other choices that look odd at first |
 | [Roadmap](roadmap.md) | see the large-world plan, phase by phase, with the commit for each |
-| [To do](todo.md) | see known problems to come back to, and where to start on each |
+| [Wishlist](wishlist.md) | see what we'd like to add later, and where each idea stands |
 
 New here? Start with [Getting started](getting-started.md), then [Code layout](code-layout.md).
