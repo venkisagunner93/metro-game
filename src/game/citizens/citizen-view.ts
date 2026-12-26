@@ -3,7 +3,7 @@
    never stored. */
 
 import type { MoneyRecord } from '../../engines/citizen/bills';
-import type { Citizen, Education, Sex, Status } from '../../engines/citizen/citizen';
+import { fullName, type Citizen, type Education, type Sex, type Status } from '../../engines/citizen/citizen';
 import { DESIRES, desiresOf, type Desire } from '../../engines/citizen/desires';
 import { PLACEHOLDER_DISTRICT_ID } from '../../engines/citizen/living-citizens';
 import { listeningOf, SOURCES, togetherPercent, type Source } from '../../engines/citizen/influence';
@@ -90,6 +90,7 @@ export interface CitizenLink {
 /** What the list shows of each citizen. */
 export interface CitizenSummary {
   id: string;
+  /** First and last. */
   name: string;
   age: string;
   status: string;
@@ -99,6 +100,8 @@ export interface CitizenSummary {
 
 /** Everything about one citizen. */
 export interface CitizenView extends CitizenSummary {
+  /** "born Costa", or null for someone who still has the last name they were born with. */
+  born: string | null;
   facts: LabelledValue[];
   /** 0 to 100, in whole numbers. */
   health: number;
@@ -118,11 +121,16 @@ export interface CitizenView extends CitizenSummary {
 export function citizenSummary(citizen: Citizen): CitizenSummary {
   return {
     id: citizen.id,
-    name: citizen.name,
+    name: fullName(citizen),
     age: ageText(citizen.ageMonths),
     status: STATUS_LABELS[citizen.status],
     statusKey: citizen.status,
   };
+}
+
+/** Whether this text, in small letters, is a part of their name: as it is now, or with their last name at birth. */
+export function isNamed(citizen: Citizen, text: string): boolean {
+  return [citizen.lastName, citizen.birthLastName].some((lastName) => fullName({ ...citizen, lastName }).toLowerCase().includes(text));
 }
 
 export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 'relativesOf' | 'lastMonthOf'>): CitizenView {
@@ -132,7 +140,7 @@ export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 
   const together = (other: Citizen) => ({ together: `${String(Math.round(togetherPercent(citizen, other)))}%` });
   const linksTo = (ids: readonly string[]): CitizenLink[] => ids.flatMap((id) => {
     const other = citizens.find(id);
-    return other ? [{ id, name: other.name, ...together(other) }] : [];
+    return other ? [{ id, name: fullName(other), ...together(other) }] : [];
   });
   const relatives = citizens.relativesOf(citizen.id);
   const relativesWho = (relation: Relation, showTogether: boolean): CitizenLink[] => relatives.filter((relative) => relative.relation === relation).map((relative) => {
@@ -141,6 +149,7 @@ export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 
   });
   return {
     ...citizenSummary(citizen),
+    born: citizen.lastName === citizen.birthLastName ? null : `born ${citizen.birthLastName}`,
     facts: [
       { label: 'Sex', value: capitalised(citizen.sex) },
       ...citizen.arrivedMonth === null ? [] : [{ label: 'Arrived', value: `Year ${String(yearOf(STARTING_DAY + citizen.arrivedMonth * DAYS_PER_MONTH))}` }],

@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { createCitizen, EDUCATION_LEVELS, type Citizen } from '../../../../src/engines/citizen/citizen';
 import { desiresOf } from '../../../../src/engines/citizen/desires';
+import names from '../../../../src/engines/citizen/names.json';
 import { statusFrom } from '../../../../src/engines/citizen/status';
 import { Citizens } from '../../../../src/game/citizens/citizens';
 import startingCitizensFile from '../../../../src/game/citizens/starting-citizens.json';
 import { educationAt } from '../../../../src/engines/citizen/random-citizen';
-import { ageText, citizenView, moneyText, signedText } from '../../../../src/game/citizens/citizen-view';
+import { ageText, citizenView, isNamed, moneyText, signedText } from '../../../../src/game/citizens/citizen-view';
+import { oneName } from './one-name';
 
 describe('the starting citizens', () => {
   it('are 200 valid citizens with different ids, Maya and Omar first', () => {
     const citizens = new Citizens();
     expect(citizens.count).toBe(200);
     expect(new Set(citizens.all.map((citizen) => citizen.id)).size).toBe(200);
-    expect(citizens.all.slice(0, 2).map((citizen) => citizen.name)).toEqual(['Maya', 'Omar']);
+    expect(citizens.all.slice(0, 2).map((citizen) => citizen.firstName)).toEqual(['Maya', 'Omar']);
     for (const citizen of citizens.all) expect(() => createCitizen(citizen)).not.toThrow();
   });
 
@@ -61,18 +63,20 @@ describe('the starting citizens', () => {
       const afterUniversity = desires.work.value > 0 ? 'lookingForWork' : 'idle';
       const withoutJob = citizen.education === 'university' ? afterUniversity : statusFrom(desires, finishedMiddleSchool);
       const expected = citizen.job ? 'working' : withoutJob;
-      expect(citizen.status, citizen.name).toBe(expected);
+      expect(citizen.status, citizen.id).toBe(expected);
     }
   });
 
   it('are copied for saving, and come back from a save', () => {
     const citizens = new Citizens(() => 1);
-    citizens.live(3);
+    citizens.live(2);
+    const alive = citizens.count;
+    citizens.live(1);
     const saved = citizens.snapshot();
     expect(saved.monthsLived).toBe(3);
     expect(saved.citizens).toEqual(citizens.all);
     expect(saved.citizens[0]).not.toBe(citizens.all[0]);
-    expect(saved.lastMonth).toHaveLength(200);
+    expect(saved.lastMonth).toHaveLength(alive);
     expect(saved.lastYear).toHaveLength(3);
 
     const restored = new Citizens();
@@ -89,6 +93,7 @@ describe('the starting citizens', () => {
     const elsewhere = { districtId: 'old-town', buildingId: 'building-1' };
     const [maya, omar, ...others] = startingCitizensFile;
     if (!maya || !omar) throw new Error('expected Maya and Omar');
+    const { name: firstName, ...mayasLife } = maya;
     const money = { citizenId: 'citizen-1', income: 2000, tax: 200, food: 600, rent: 900, extras: 258, unpaid: 0, wealthChange: 42 };
     const saved = {
       monthsLived: 12,
@@ -103,11 +108,13 @@ describe('the starting citizens', () => {
       expect(citizens.monthsLived).toBe(12);
       expect(citizens.count).toBe(200);
       expect(citizens.birthsLastYear + citizens.deathsLastYear).toBe(0);
+      const lastName = citizens.find('citizen-1')?.lastName;
+      expect(names.last).toContain(lastName);
       expect(citizens.find('citizen-1')).toEqual({
-        ...maya, ageMonths: 180, wealth: 504, address: { districtId: 'placeholder', buildingId: 'home-1' },
+        ...mayasLife, firstName, lastName, birthLastName: lastName, ageMonths: 180, wealth: 504, address: { districtId: 'placeholder', buildingId: 'home-1' },
         sex: 'female', birthTraits: maya.traits, arrivedMonth: null, friends: [], partner: null, children: [], siblings: [], family: [],
       });
-      expect(citizens.find('citizen-2')).toMatchObject({ name: 'Omar', sex: 'male', address: elsewhere });
+      expect(citizens.find('citizen-2')).toMatchObject({ firstName: 'Omar', sex: 'male', address: elsewhere });
       expect(new Set(citizens.all.map((citizen) => citizen.address?.buildingId)).size).toBe(200);
       expect(citizens.lastMonthOf('citizen-1')).toEqual({ ...money, childCosts: 0, fromPartner: 0, inherited: 0 });
       expect(() => { citizens.live(12); }).not.toThrow();
@@ -133,19 +140,22 @@ describe('the starting citizens', () => {
     const start = new Citizens(() => 1).snapshot();
     const [maya, omar] = start.citizens;
     if (!maya || !omar) throw new Error('expected Maya and Omar');
-    // As it was: only parent ids. Omar was born to Maya and to someone who has died since.
+    // As it was: only parent ids, and just one name each. Omar was born to Maya and to someone who has died since.
     const saved = {
       ...start,
-      citizens: [{ ...maya, children: [omar.id], family: [omar.id] }, { ...omar, family: [maya.id] }, ...start.citizens.slice(2)],
+      citizens: [{ ...maya, children: [omar.id], family: [omar.id] }, { ...omar, family: [maya.id] }, ...start.citizens.slice(2)]
+        .map(oneName),
       births: { [omar.id]: [maya.id, 'citizen-900'] },
     };
     const restored = new Citizens();
     restored.restore(saved);
     const { births } = restored.snapshot();
     expect(Object.keys(births)).toHaveLength(201);
-    expect(births[maya.id]).toEqual({ name: 'Maya', sex: 'female', parents: [] });
-    expect(births[omar.id]).toEqual({ name: 'Omar', sex: 'male', parents: [maya.id, 'citizen-900'] });
-    expect(births['citizen-900']).toEqual({ name: null, sex: 'male', parents: [] });
+    expect(births[maya.id]).toMatchObject({ firstName: 'Maya', sex: 'female', parents: [] });
+    const fathersName = births['citizen-900']?.lastName;
+    expect(names.last).toContain(fathersName);
+    expect(births[omar.id]).toEqual({ firstName: 'Omar', lastName: fathersName, birthLastName: fathersName, sex: 'male', parents: [maya.id, 'citizen-900'] });
+    expect(births['citizen-900']).toEqual({ firstName: null, lastName: fathersName, birthLastName: fathersName, sex: 'male', parents: [] });
     // Nothing is lost by saving it again.
     const again = new Citizens();
     again.restore(JSON.parse(JSON.stringify(restored.snapshot())));
@@ -173,7 +183,7 @@ describe('the starting citizens', () => {
     const citizens = new Citizens();
     expect(citizens.lastMonthOf('citizen-1')).toBeUndefined();
     citizens.live(1);
-    expect(citizens.find('citizen-1')).toMatchObject({ name: 'Maya', ageMonths: 169, wealth: 42 });
+    expect(citizens.find('citizen-1')).toMatchObject({ firstName: 'Maya', ageMonths: 169, wealth: 42 });
     expect(citizens.lastMonthOf('citizen-1')).toMatchObject({ income: 2000, extras: 258, wealthChange: 42 });
     citizens.live(11);
     expect(citizens.monthsLived).toBe(12);
@@ -224,7 +234,7 @@ describe('what the Citizens page shows for a citizen', () => {
 
   it('name, age, status and facts in plain words', () => {
     const view = citizenView(maya, city);
-    expect(view).toMatchObject({ id: 'citizen-1', name: 'Maya', age: '14 years', status: 'Looking for work', statusKey: 'lookingForWork', wealth: '$0', health: 80 });
+    expect(view).toMatchObject({ id: 'citizen-1', name: `Maya ${maya.lastName}`, born: null, age: '14 years', status: 'Looking for work', statusKey: 'lookingForWork', wealth: '$0', health: 80 });
     expect(view.facts).toEqual([
       { label: 'Sex', value: 'Female' },
       { label: 'Address', value: 'Home 1' },
@@ -233,6 +243,16 @@ describe('what the Citizens page shows for a citizen', () => {
       { label: 'Experience', value: 'None' },
     ]);
     expect(view.lastMonth).toEqual([]);
+  });
+
+  it('the last name they were born with, once it has changed', () => {
+    expect(citizenView({ ...maya, lastName: 'Haddad', birthLastName: 'Costa' }, city)).toMatchObject({ name: 'Maya Haddad', born: 'born Costa' });
+  });
+
+  it('is found by first name, last name and last name at birth', () => {
+    const married = { ...maya, lastName: 'Haddad', birthLastName: 'Costa' };
+    for (const text of ['may', 'hadd', 'cost', 'maya haddad', 'maya costa']) expect(isNamed(married, text), text).toBe(true);
+    for (const text of ['omar', 'haddad costa']) expect(isNamed(married, text), text).toBe(false);
   });
 
   it('the year they arrived, for a newcomer', () => {
@@ -290,14 +310,14 @@ describe('what the Citizens page shows for a citizen', () => {
 
   it('partner, parents, children, friends and the rest of the family, each to go to', () => {
     const plain = { wealth: 0, siblings: [], friends: [], children: [], partner: null };
-    const of = (id: string, changes: Partial<Citizen>) => ({ ...maya, ...plain, id, name: `Name of ${id}`, family: [], address: null, ...changes });
-    const birth = (parents: string[], sex: 'female' | 'male' = 'female') => ({ name: 'As in the record', sex, parents });
+    const of = (id: string, changes: Partial<Citizen>) => ({ ...maya, ...plain, id, firstName: `Name of ${id}`, family: [], address: null, ...changes });
+    const birth = (parents: string[], sex: 'female' | 'male' = 'female') => ({ firstName: 'As', lastName: 'Recorded', birthLastName: 'Recorded', sex, parents });
     const grown = new Citizens();
     grown.restore({
       ...grown.snapshot(),
       births: {
-        grandma: { name: 'Rosa', sex: 'female', parents: [] },
-        father: { name: 'Leo', sex: 'male', parents: [] },
+        grandma: { firstName: 'Rosa', lastName: 'Silva', birthLastName: 'Costa', sex: 'female', parents: [] },
+        father: { firstName: 'Leo', lastName: 'Silva', birthLastName: 'Silva', sex: 'male', parents: [] },
         mother: birth(['grandma', 'grandpa']), uncle: birth(['grandma', 'grandpa'], 'male'), me: birth(['mother', 'father']), brother: birth(['mother', 'father'], 'male'), cousin: birth(['uncle', 'elsewhere']),
       },
       citizens: [
@@ -328,7 +348,7 @@ describe('what the Citizens page shows for a citizen', () => {
     const me = grown.find('me');
     if (!me) throw new Error('expected me');
     // Her name is known. His is not: he is only in the record as somebody's father.
-    expect(citizenView(me, grown).related.find(({ label }) => label === 'Family')?.citizens.slice(0, 2).map(({ name }) => name)).toEqual(['Rosa', 'Name not known']);
+    expect(citizenView(me, grown).related.find(({ label }) => label === 'Family')?.citizens.slice(0, 2).map(({ name }) => name)).toEqual(['Rosa Silva', 'Name not known']);
   });
 
   it('follows the citizen as it changes: nothing is remembered', () => {

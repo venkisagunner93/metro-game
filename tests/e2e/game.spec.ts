@@ -181,7 +181,7 @@ test('a new city is empty land with 200 citizens, who live month by month on the
     const citizens = window.metroTest?.citizens() ?? [];
     const one = citizens.find((citizen) => citizen.partner !== null);
     const other = citizens.find((citizen) => citizen.id === one?.partner);
-    return one && other ? { id: one.id, partnerName: other.name } : null;
+    return one && other ? { id: one.id, partnerName: `${other.firstName} ${other.lastName}` } : null;
   });
   if (!couple) throw new Error('expected a couple after ten years');
   await page.getByRole('link', { name: 'Citizens' }).click();
@@ -225,7 +225,7 @@ test('the graph opens a citizen from their dot, goes to a relative, and closes a
     const parent = citizens.find(({ children }) => children.length > 0);
     const child = citizens.find(({ id }) => id === parent?.children[0]);
     const dot = parent && window.citizensTest?.dotOf(parent.id);
-    return parent && child && dot ? { parent: parent.name, child: child.name, childId: child.id, dot } : null;
+    return parent && child && dot ? { parent: `${parent.firstName} ${parent.lastName}`, child: `${child.firstName} ${child.lastName}`, childId: child.id, dot } : null;
   });
   if (!family) throw new Error('expected a parent after five years');
 

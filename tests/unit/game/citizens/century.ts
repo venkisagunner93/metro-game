@@ -119,7 +119,7 @@ function liveACentury(seed: number): { after25Years: CitizensState; after50Years
     if (month === MONTHS / 2) after50Years = state;
   }
   // Everyone who ever lived is still in the birth record.
-  const forgotten = [...everSeen].filter((id) => !state.births[id]?.name);
+  const forgotten = [...everSeen].filter((id) => !state.births[id]?.firstName || !state.births[id].lastName);
   if (forgotten.length > 0) throw new Error(`Not in the birth record: ${forgotten.slice(0, 5).join(', ')}`);
   return { after25Years, after50Years, after100Years: state };
 }

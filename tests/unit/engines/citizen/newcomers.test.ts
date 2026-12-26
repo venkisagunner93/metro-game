@@ -43,7 +43,7 @@ describe('a newcomer', () => {
   it('is 18 to 39, healthy, without money, and studies or looks for work', () => {
     for (const { newcomer } of newcomers) {
       expect(() => createCitizen(newcomer)).not.toThrow();
-      expect(newcomer).toMatchObject({ health: 80, wealth: 0, job: null, experience: {}, arrivedMonth: 8, birthTraits: newcomer.traits });
+      expect(newcomer).toMatchObject({ health: 80, wealth: 0, job: null, experience: {}, arrivedMonth: 8, birthTraits: newcomer.traits, birthLastName: newcomer.lastName });
       expect(newcomer.education).toBe(educationAt(newcomer.ageMonths, newcomer.traits));
       expect(newcomer.status).toBe(statusWithoutJob(newcomer.traits, newcomer.education));
       expect(newcomer.status).not.toBe('idle');
@@ -56,7 +56,7 @@ describe('a newcomer', () => {
     for (const { newcomer, state } of newcomers) {
       expect(newcomer).toMatchObject({ friends: [], partner: null, children: [], siblings: [], family: [] });
       expect(state.citizens.filter(({ address }) => address?.buildingId === newcomer.address?.buildingId)).toEqual([newcomer]);
-      expect(state.births[newcomer.id]).toEqual({ name: newcomer.name, sex: newcomer.sex, parents: [] });
+      expect(state.births[newcomer.id]).toEqual({ firstName: newcomer.firstName, lastName: newcomer.lastName, birthLastName: newcomer.lastName, sex: newcomer.sex, parents: [] });
       expect(relativesOf(newcomer.id, state.births)).toEqual([]);
     }
   });

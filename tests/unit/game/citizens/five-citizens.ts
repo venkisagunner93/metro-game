@@ -4,7 +4,7 @@ import type { Citizen } from '../../../../src/engines/citizen/citizen';
 import { citizenLike, MAYA } from '../../engines/citizen/test-citizens';
 
 function named(name: string, changes: Partial<Citizen>): Citizen {
-  return citizenLike(MAYA, { id: name, name, ...changes });
+  return citizenLike(MAYA, { id: name, firstName: name, ...changes });
 }
 
 export const FIVE = [

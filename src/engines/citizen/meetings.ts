@@ -8,6 +8,7 @@
 import { shuffled, pickOne, type RandomSource } from '../../model/shared/random';
 import { happens } from './chance';
 import type { Citizen } from './citizen';
+import { takesPartnersName } from './last-names';
 import { areCloseFamily, isAged, type LivingCitizens } from './living-citizens';
 import type { CoupleChances, MonthSettings } from './month-settings';
 import { settingsOf, TRAIT_NAMES, percentageOf, type CitizenTraits } from './traits';
@@ -112,6 +113,9 @@ function becomeCouple(one: Citizen, other: Citizen, living: LivingCitizens): voi
   endFriendship(one, other);
   one.partner = other.id;
   other.partner = one.id;
+  for (const [citizen, partner] of [[one, other], [other, one]] as const) {
+    if (takesPartnersName(citizen, partner)) living.changeLastName(citizen, partner.lastName);
+  }
   living.moveTo(one, home);
 }
 

@@ -147,6 +147,15 @@ a:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible
   .strip-numbers { display: grid; grid-template-columns: 1fr 1fr; }
 }
 
+/* last month stays on one row, so the graph keeps its height: very long lists of names are cut short */
+@media (min-width: 761px) {
+  .strip-changes { flex-wrap: nowrap; white-space: nowrap; }
+  .strip-changes > b { flex: none; }
+  .strip-changes .lines-beside { flex: 1; min-width: 0; flex-wrap: nowrap; }
+  .strip-changes .line { min-width: 0; }
+  .strip-changes .line-value { overflow: hidden; text-overflow: ellipsis; }
+}
+
 /* a low window */
 @media (min-width: 761px) and (max-height: 760px) {
   .strip { gap: 6px; }

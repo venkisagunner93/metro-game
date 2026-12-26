@@ -1,6 +1,6 @@
 /* Draws the dots, and close up the names under them. */
 
-import type { Citizen } from '../engines/citizen/citizen';
+import { fullName, type Citizen } from '../engines/citizen/citizen';
 import { biggestSettingOf } from '../game/citizens/city-view';
 import { CHANGE_SHOWS_MS } from './graph-city';
 import { dotRadiusAt, namesAt } from './graph-detail';
@@ -66,8 +66,8 @@ export class DotsPainter {
     this.pen.stroke();
   }
 
-  private name({ dots }: GraphFrame, { id, name }: Citizen, radius: number, strength: number): void {
-    const place = dots.get(id);
+  private name({ dots }: GraphFrame, citizen: Citizen, radius: number, strength: number): void {
+    const place = dots.get(citizen.id);
     if (!place) return;
     const { pen, colours } = this;
     pen.globalAlpha = strength;
@@ -78,8 +78,8 @@ export class DotsPainter {
     pen.lineWidth = 3;
     pen.strokeStyle = colours.page;
     pen.fillStyle = colours.text;
-    pen.strokeText(name, place.x, place.y + radius + 3);
-    pen.fillText(name, place.x, place.y + radius + 3);
+    pen.strokeText(fullName(citizen), place.x, place.y + radius + 3);
+    pen.fillText(fullName(citizen), place.x, place.y + radius + 3);
   }
 }
 

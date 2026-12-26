@@ -59,7 +59,7 @@ describe('a month of influence', () => {
   it('Omar and his child Lina, who lives elsewhere, move towards each other', () => {
     const before = cityOf([grownOmar]);
     const living = new LivingCitizens(before);
-    const lina = citizenLike(MAYA, { id: 'lina', name: 'Lina', ...WORKING, ageMonths: 20 * YEARS, address: homeOf('lina'), traits: LINA_TRAITS, birthTraits: LINA_TRAITS });
+    const lina = citizenLike(MAYA, { id: 'lina', firstName: 'Lina', ...WORKING, ageMonths: 20 * YEARS, address: homeOf('lina'), traits: LINA_TRAITS, birthTraits: LINA_TRAITS });
     living.addNewborn(lina, living.living(['omar']));
     const state = living.stateAfter(before);
     expect(togetherPercent(grownOmar, lina)).toBeCloseTo(59.5, 8);

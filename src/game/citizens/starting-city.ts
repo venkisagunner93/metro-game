@@ -5,8 +5,8 @@
 import { citizensFrom, type Address, type Citizen, type Sex } from '../../engines/citizen/citizen';
 import { PLACEHOLDER_DISTRICT_ID, type CitizensState } from '../../engines/citizen/living-citizens';
 import { MONTH_SETTINGS } from '../../engines/citizen/month-settings';
-import { randomCitizen, randomSex } from '../../engines/citizen/random-citizen';
-import type { BirthRecord } from '../../engines/citizen/relatives';
+import { randomCitizen, randomLastName, randomSex } from '../../engines/citizen/random-citizen';
+import { birthOf, type BirthRecord } from '../../engines/citizen/relatives';
 import { isRecord } from '../../engines/citizen/traits';
 import { SeededRandom, type RandomSource } from '../../model/shared/random';
 import startingCitizensFile from './starting-citizens.json';
@@ -45,13 +45,17 @@ export function cityFromBeforeFamilies(savedCitizens: unknown, monthsLived: numb
 /** The birth record with everyone living in it: those who are missing were there when the city started. */
 export function withEveryone(births: BirthRecord, citizens: readonly Citizen[]): BirthRecord {
   const missing = citizens.filter(({ id }) => !(id in births));
-  return { ...births, ...Object.fromEntries(missing.map(({ id, name, sex }) => [id, { name, sex, parents: [] }])) };
+  return { ...births, ...Object.fromEntries(missing.map((citizen) => [citizen.id, birthOf(citizen, [])])) };
 }
 
-function withFamilyDefaults(saved: Record<string, unknown>, home: Address, random: RandomSource): Record<string, unknown> {
+function withFamilyDefaults({ name, ...saved }: Record<string, unknown>, home: Address, random: RandomSource): Record<string, unknown> {
   const sex = randomSex(random);
+  const lastName = randomLastName(random);
   return {
     ...saved,
+    firstName: name,
+    lastName,
+    birthLastName: lastName,
     address: hasPlaceholderAddress(saved.address) ? home : saved.address,
     sex: (typeof saved.id === 'string' ? KNOWN_SEXES[saved.id] : undefined) ?? sex,
     birthTraits: saved.traits,

@@ -17,7 +17,7 @@ describe('what the graph shows', () => {
     const city = new GraphCity();
     city.show({ seed: 1, monthsLived: 5, all: FIVE }, 0);
     // E dies, F is born, and C and D become friends.
-    const later = [...FIVE_WITH_A_DOUBLE.filter(({ id }) => id !== 'E').map((citizen) => citizenLike(citizen, { siblings: [] })), citizenLike(MAYA, { id: 'F', name: 'F' })];
+    const later = [...FIVE_WITH_A_DOUBLE.filter(({ id }) => id !== 'E').map((citizen) => citizenLike(citizen, { siblings: [] })), citizenLike(MAYA, { id: 'F', firstName: 'F' })];
     expect(city.show({ seed: 1, monthsLived: 6, all: later }, 1_000)).toBe(false);
     expect([...city.appeared.keys()]).toEqual(['F', 'friends C D']);
     expect([...city.died.keys()]).toEqual(['E']);

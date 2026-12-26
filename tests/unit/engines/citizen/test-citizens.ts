@@ -35,14 +35,14 @@ export function homeOf(name: string): { districtId: string; buildingId: string }
 }
 
 export const MAYA = createCitizen({
-  id: 'maya', name: 'Maya', sex: 'female', ageMonths: 168, arrivedMonth: null, address: homeOf('maya'), traits: MAYA_TRAITS, birthTraits: MAYA_TRAITS,
+  id: 'maya', firstName: 'Maya', lastName: 'Costa', birthLastName: 'Costa', sex: 'female', ageMonths: 168, arrivedMonth: null, address: homeOf('maya'), traits: MAYA_TRAITS, birthTraits: MAYA_TRAITS,
   education: 'middle', status: 'lookingForWork', job: null, experience: {}, wealth: 0, health: 80,
   friends: [], partner: null, children: [], siblings: [], family: [],
 });
 
-export const OMAR = createCitizen({ ...MAYA, id: 'omar', name: 'Omar', sex: 'male', address: homeOf('omar'), traits: OMAR_TRAITS, birthTraits: OMAR_TRAITS, status: 'studying' });
+export const OMAR = createCitizen({ ...MAYA, id: 'omar', firstName: 'Omar', lastName: 'Haddad', birthLastName: 'Haddad', sex: 'male', address: homeOf('omar'), traits: OMAR_TRAITS, birthTraits: OMAR_TRAITS, status: 'studying' });
 
-export const IDLE = createCitizen({ ...MAYA, id: 'idle', name: 'Idle', address: homeOf('idle'), traits: IDLE_TRAITS, birthTraits: IDLE_TRAITS, status: 'idle' });
+export const IDLE = createCitizen({ ...MAYA, id: 'idle', firstName: 'Idle', address: homeOf('idle'), traits: IDLE_TRAITS, birthTraits: IDLE_TRAITS, status: 'idle' });
 
 /** The game's numbers, but nobody moves to the city. */
 export const NOBODY_ARRIVES: MonthSettings = { ...MONTH_SETTINGS, newcomersPerYear: 0 };

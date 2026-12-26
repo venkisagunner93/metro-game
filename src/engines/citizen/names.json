@@ -1,18 +1,47 @@
 {
   "female": [
-    "Ada", "Aisha", "Alice", "Amina", "Ana", "Anika", "Beatriz", "Camila", "Carmen", "Chloe",
-    "Clara", "Daniela", "Dina", "Elena", "Elif", "Emma", "Esther", "Farah", "Freya", "Gabriela",
-    "Grace", "Hana", "Hannah", "Ines", "Ingrid", "Irene", "Isabel", "Jana", "Julia", "Kavya",
-    "Keiko", "Laila", "Leah", "Linh", "Lucia", "Mariam", "Marta", "Mei", "Mila", "Mira",
-    "Naomi", "Nina", "Noor", "Olga", "Olivia", "Paula", "Priya", "Rosa", "Ruth", "Sara",
-    "Selma", "Simone", "Sana", "Tara", "Teresa", "Thandi", "Uma", "Vera", "Yara", "Zoe"
+    "Abena", "Ada", "Adriana", "Agnes", "Aisha", "Akua", "Alice", "Amara", "Amelie", "Amina",
+    "Ana", "Anh", "Anika", "Anya", "Asha", "Astrid", "Aylin", "Beatriz", "Bianca", "Bintou",
+    "Bridget", "Camila", "Carmen", "Catalina", "Celine", "Chiara", "Chloe", "Clara", "Dalia", "Daniela",
+    "Deepa", "Diana", "Dina", "Elena", "Elif", "Emma", "Esther", "Eva", "Farah", "Fatima",
+    "Fiona", "Freya", "Gabriela", "Gloria", "Grace", "Greta", "Hana", "Hannah", "Helena", "Ida",
+    "Ifeoma", "Ines", "Ingrid", "Irene", "Isabel", "Ivy", "Jade", "Jana", "Jasmine", "Julia",
+    "Kamala", "Kateryna", "Katya", "Kavya", "Keiko", "Laila", "Laura", "Leah", "Lena", "Lina",
+    "Linh", "Lola", "Lucia", "Maeve", "Magda", "Malika", "Mariam", "Marta", "Maya", "Meera",
+    "Mei", "Mila", "Mira", "Monica", "Nadia", "Naomi", "Nina", "Noor", "Nora", "Olga",
+    "Olivia", "Paula", "Petra", "Priya", "Rania", "Rebecca", "Renata", "Rina", "Rosa", "Ruth",
+    "Samira", "Sana", "Sara", "Selma", "Simone", "Sofia", "Stella", "Sunita", "Tanya", "Tara",
+    "Teresa", "Thandi", "Uma", "Valeria", "Vera", "Wanjiru", "Yara", "Yasmin", "Yuki", "Zoe"
   ],
   "male": [
-    "Aaron", "Adam", "Ahmed", "Ali", "Andre", "Anton", "Arjun", "Ben", "Bruno", "Carlos",
-    "Chen", "Daniel", "David", "Diego", "Dmitri", "Elias", "Emil", "Erik", "Felix", "Femi",
-    "Gabriel", "George", "Hamza", "Hugo", "Ibrahim", "Ivan", "Jack", "James", "Jamal", "Jin",
-    "Joao", "Jose", "Karim", "Kofi", "Kwame", "Lars", "Leo", "Liam", "Luca", "Marco",
-    "Mateo", "Max", "Milan", "Nikhil", "Noah", "Oscar", "Pablo", "Paul", "Rafael", "Rohan",
-    "Samir", "Samuel", "Sanjay", "Stefan", "Tariq", "Thomas", "Tomas", "Victor", "Yusuf", "Zain"
+    "Aaron", "Abdul", "Adam", "Ahmed", "Akira", "Alejandro", "Ali", "Amir", "Andre", "Antoine",
+    "Anton", "Anwar", "Arjun", "Arthur", "Ben", "Bilal", "Bogdan", "Boris", "Bruno", "Callum",
+    "Carlos", "Cesar", "Chen", "Chidi", "Cyrus", "Daniel", "Darius", "David", "Dev", "Diego",
+    "Dmitri", "Eduardo", "Elias", "Emeka", "Emil", "Enzo", "Erik", "Ethan", "Farid", "Felix",
+    "Femi", "Fernando", "Finn", "Francis", "Gabriel", "George", "Gustav", "Hamza", "Harun", "Hassan",
+    "Henrik", "Hiroshi", "Hugo", "Ibrahim", "Idris", "Imran", "Isaac", "Ivan", "Jack", "Jakob",
+    "Jamal", "James", "Javier", "Jin", "Joao", "Jonas", "Jose", "Kai", "Karim", "Kenji",
+    "Khalid", "Kiran", "Kofi", "Kwame", "Lars", "Leo", "Liam", "Luca", "Lucas", "Malik",
+    "Marco", "Martin", "Mateo", "Max", "Milan", "Minh", "Musa", "Nathan", "Nikhil", "Nils",
+    "Noah", "Omar", "Oscar", "Pablo", "Patrick", "Paul", "Pedro", "Peter", "Rafael", "Ravi",
+    "Ricardo", "Robert", "Rohan", "Samir", "Samuel", "Sanjay", "Simon", "Sipho", "Stefan", "Sunil",
+    "Tariq", "Tendai", "Theo", "Thomas", "Tomas", "Victor", "Vikram", "Walter", "Yusuf", "Zain"
+  ],
+  "last": [
+    "Abebe", "Acosta", "Adeyemi", "Ahmadi", "Almeida", "Andersson", "Aydin", "Bakker", "Banerjee", "Baptiste",
+    "Barros", "Bauer", "Becker", "Bello", "Bianchi", "Boateng", "Bondarenko", "Campbell", "Castillo", "Chan",
+    "Chowdhury", "Clarke", "Costa", "Cruz", "Dang", "Das", "Demir", "Desai", "Diallo", "Dimitrov",
+    "Dubois", "Edwards", "Eriksen", "Evans", "Farouk", "Fernandes", "Fischer", "Flores", "Fofanah", "Fujita",
+    "Garcia", "Ghosh", "Gomez", "Greco", "Gupta", "Haddad", "Hansen", "Hashemi", "Hoang", "Horvat",
+    "Hughes", "Hussain", "Ibarra", "Ito", "Ivanov", "Iyer", "Jansen", "Jensen", "Johansson", "Jones",
+    "Joshi", "Kaplan", "Kapoor", "Kaya", "Keller", "Khan", "Kim", "Kovacs", "Kowalski", "Kumar",
+    "Laine", "Larsen", "Lee", "Lim", "Lopez", "MacDonald", "Mahmoud", "Marino", "Martins", "Mbeki",
+    "Mehta", "Mendes", "Mensah", "Meyer", "Molina", "Moreau", "Morgan", "Morris", "Mwangi", "Nair",
+    "Nakamura", "Nasser", "Ndlovu", "Nguyen", "Novak", "Obi", "Okafor", "Okonkwo", "Oliveira", "Olsen",
+    "Osman", "Owusu", "Park", "Patel", "Pereira", "Petrov", "Popescu", "Rahman", "Ramirez", "Rao",
+    "Reyes", "Rossi", "Roy", "Russo", "Saito", "Salazar", "Santos", "Sato", "Schmidt", "Shah",
+    "Sharma", "Silva", "Singh", "Smith", "Suzuki", "Tan", "Tanaka", "Taylor", "Torres", "Toure",
+    "Tran", "Vargas", "Virtanen", "Walker", "Wang", "Weber", "Williams", "Wong", "Yamamoto", "Yilmaz",
+    "Zhang", "Ziegler"
   ]
 }

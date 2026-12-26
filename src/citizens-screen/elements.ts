@@ -21,7 +21,10 @@ export function lines(values: readonly LabelledValue[], className = 'lines'): HT
   const box = element('dl', className);
   for (const { label, value } of values) {
     const line = element('div', 'line');
-    line.append(element('dt', 'muted', label), element('dd', 'line-value', value));
+    const shown = element('dd', 'line-value', value);
+    // All of it, when there is no room for it.
+    shown.title = value;
+    line.append(element('dt', 'muted', label), shown);
     box.append(line);
   }
   return box;

@@ -53,10 +53,10 @@ describe('what changed in a month', () => {
       citizenLike(b, { children: [], family: [] }),
       citizenLike(d, { friends: [], partner: 'E', children: ['F'], family: ['F'] }),
       citizenLike(e, { friends: ['A'], partner: 'D' }),
-      citizenLike(MAYA, { id: 'F', name: 'Fay', family: ['D'] }),
-      citizenLike(MAYA, { id: 'G', name: 'Gus', arrivedMonth: 6 }),
+      citizenLike(MAYA, { id: 'F', firstName: 'Fay', family: ['D'] }),
+      citizenLike(MAYA, { id: 'G', firstName: 'Gus', arrivedMonth: 6 }),
     ];
-    expect(changesBetween(FIVE, after)).toEqual({ born: ['Fay'], arrived: ['Gus'], died: ['C'], newFriendships: 1, endedFriendships: 1, newCouples: [['D', 'E']] });
+    expect(changesBetween(FIVE, after)).toEqual({ born: ['Fay Costa'], arrived: ['Gus Costa'], died: ['C Costa'], newFriendships: 1, endedFriendships: 1, newCouples: [['D Costa', 'E Costa']] });
     expect(changesBetween(after, after)).toEqual({ born: [], arrived: [], died: [], newFriendships: 0, endedFriendships: 0, newCouples: [] });
   });
 });

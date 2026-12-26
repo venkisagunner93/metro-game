@@ -9,7 +9,7 @@ import namesFile from './names.json';
 import { nextLevelAfter, statusWithoutJob } from './status';
 import { traitsFrom, type CitizenTraits } from './traits';
 
-const NAMES: Readonly<Record<Sex, readonly string[]>> = namesFile;
+const NAMES: Readonly<Record<Sex | 'last', readonly string[]>> = namesFile;
 const STARTING_HEALTH = 80;
 
 export interface RandomCitizenOptions {
@@ -33,9 +33,13 @@ export function randomCitizen({ id, address, ageMonths: ages, mayBeIdle, arrived
   };
   let drawn = draw();
   while (drawn.status === 'idle' && !mayBeIdle) drawn = draw();
+  const firstName = randomFirstName(sex, random);
+  const lastName = randomLastName(random);
   return {
     id,
-    name: randomName(sex, random),
+    firstName,
+    lastName,
+    birthLastName: lastName,
     sex,
     ageMonths,
     arrivedMonth,
@@ -60,8 +64,12 @@ export function randomSex(random: RandomSource): Sex {
   return happens(random, 50) ? 'female' : 'male';
 }
 
-export function randomName(sex: Sex, random: RandomSource): string {
+export function randomFirstName(sex: Sex, random: RandomSource): string {
   return pickOne(random, NAMES[sex]);
+}
+
+export function randomLastName(random: RandomSource): string {
+  return pickOne(random, NAMES.last);
 }
 
 /** How far someone gets in school by this age: on to the next level for as long as they would choose to study. */

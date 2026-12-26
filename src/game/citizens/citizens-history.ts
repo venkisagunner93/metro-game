@@ -1,7 +1,7 @@
 /* The last twelve months as this page has seen them, to compare now with a month and a year ago.
    Kept in memory only: a page just opened has seen nothing yet. */
 
-import type { Citizen } from '../../engines/citizen/citizen';
+import { fullName, type Citizen } from '../../engines/citizen/citizen';
 import { linkKey, linkNumbers, linksBetween, type LinkNumbers } from './citizen-links';
 import type { Citizens } from './citizens';
 
@@ -15,7 +15,7 @@ export interface MonthChanges {
   newFriendships: number;
   /** Those that ended because one of the two died, too. */
   endedFriendships: number;
-  /** The two names of each. */
+  /** The names of the two in each. */
   newCouples: [string, string][];
 }
 
@@ -70,16 +70,16 @@ export function changesBetween(before: readonly Citizen[], after: readonly Citiz
   const friendshipsAfter = friendshipsOf(after);
   const added = after.filter(({ id }) => !livingBefore.has(id));
   return {
-    born: added.filter(({ arrivedMonth }) => arrivedMonth === null).map(({ name }) => name),
-    arrived: added.filter(({ arrivedMonth }) => arrivedMonth !== null).map(({ name }) => name),
-    died: before.filter(({ id }) => !livingAfter.has(id)).map(({ name }) => name),
+    born: added.filter(({ arrivedMonth }) => arrivedMonth === null).map(fullName),
+    arrived: added.filter(({ arrivedMonth }) => arrivedMonth !== null).map(fullName),
+    died: before.filter(({ id }) => !livingAfter.has(id)).map(fullName),
     newFriendships: [...friendshipsAfter].filter((key) => !friendshipsBefore.has(key)).length,
     endedFriendships: [...friendshipsBefore].filter((key) => !friendshipsAfter.has(key)).length,
     newCouples: after.flatMap((citizen): [string, string][] => {
       const partner = citizen.partner === null ? undefined : livingAfter.get(citizen.partner);
       // Each couple is looked at once, from one side.
       if (!partner || partner.id < citizen.id || livingBefore.get(citizen.id)?.partner === partner.id) return [];
-      return [[citizen.name, partner.name]];
+      return [[fullName(citizen), fullName(partner)]];
     }),
   };
 }

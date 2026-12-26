@@ -2,7 +2,7 @@
    whom, and who lives where. The month's steps change it as they go. */
 
 import type { Address, Citizen } from './citizen';
-import { relationOf, type BirthRecord } from './relatives';
+import { birthOf, relationOf, type BirthRecord } from './relatives';
 
 /** The one district there is until there are districts. */
 export const PLACEHOLDER_DISTRICT_ID = 'placeholder';
@@ -109,6 +109,13 @@ export class LivingCitizens {
     this.add(newcomer, []);
   }
 
+  /** They have a new last name, in the birth record too. */
+  changeLastName(citizen: Citizen, lastName: string): void {
+    citizen.lastName = lastName;
+    const birth = this.births[citizen.id];
+    if (birth) this.births = { ...this.births, [citizen.id]: { ...birth, lastName } };
+  }
+
   /** Take someone who died out of the city, and off everyone's lists. */
   remove(dead: Citizen): void {
     this.all.splice(this.all.indexOf(dead), 1);
@@ -138,7 +145,7 @@ export class LivingCitizens {
   }
 
   private add(citizen: Citizen, parentIds: readonly string[]): void {
-    this.births = { ...this.births, [citizen.id]: { name: citizen.name, sex: citizen.sex, parents: parentIds } };
+    this.births = { ...this.births, [citizen.id]: birthOf(citizen, parentIds) };
     this.all.push(citizen);
     this.byId.set(citizen.id, citizen);
   }

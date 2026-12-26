@@ -4,7 +4,9 @@ import { desiresOf } from '../../../../src/engines/citizen/desires';
 
 const MAYA: Citizen = {
   id: 'citizen-1',
-  name: 'Maya',
+  firstName: 'Maya',
+  lastName: 'Costa',
+  birthLastName: 'Costa',
   sex: 'female',
   ageMonths: 14 * 12,
   arrivedMonth: null,
@@ -38,7 +40,9 @@ const MAYA: Citizen = {
 
 const OMAR: Citizen = {
   id: 'citizen-2',
-  name: 'Omar',
+  firstName: 'Omar',
+  lastName: 'Haddad',
+  birthLastName: 'Haddad',
   sex: 'male',
   ageMonths: 14 * 12,
   arrivedMonth: null,
@@ -104,7 +108,7 @@ describe('creating a citizen', () => {
   it('keeps no desires: they come from the traits each time', () => {
     const maya = createCitizen(MAYA);
     expect(Object.keys(maya)).toEqual([
-      'id', 'name', 'sex', 'ageMonths', 'arrivedMonth', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
+      'id', 'firstName', 'lastName', 'birthLastName', 'sex', 'ageMonths', 'arrivedMonth', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
       'experience', 'wealth', 'health', 'friends', 'partner', 'children', 'siblings', 'family',
     ]);
     expect(desiresOf(maya.traits).study.value).toBe(-27.5);
@@ -197,7 +201,7 @@ describe('invalid data is rejected, naming the attribute', () => {
 
   it('a missing id or name, a broken address, bad experience, or wealth that is not a number', () => {
     expect(() => createCitizen(mayaWith({ id: '' }))).toThrow(/^id:/);
-    expect(() => createCitizen(mayaWith({ name: '' }))).toThrow(/^name:/);
+    for (const attribute of ['firstName', 'lastName', 'birthLastName']) expect(() => createCitizen(mayaWith({ [attribute]: '' }))).toThrow(new RegExp(`^${attribute}:`));
     expect(() => createCitizen(mayaWith({ address: { districtId: 'old-town' } }))).toThrow(/^address\.buildingId:/);
     expect(() => createCitizen(mayaWith({ experience: { clerk: -2 } }))).toThrow(/^experience\.clerk:/);
     expect(() => createCitizen(mayaWith({ wealth: Number.NaN }))).toThrow(/^wealth:/);

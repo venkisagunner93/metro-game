@@ -14,7 +14,7 @@ const EAGER: MonthSettings = { ...NEVER_DRIFT, coupleChancePercent: ALWAYS, frie
 const NO_COUPLES: MonthSettings = { ...NEVER_DRIFT, coupleChancePercent: NEVER, friendsCoupleChancePercent: NEVER };
 
 function adult(id: string, changes: Partial<Citizen> = {}): Citizen {
-  return citizenLike(MAYA, { id, name: id, ageMonths: 30 * YEARS, address: homeOf(id), ...WORKING, ...changes });
+  return citizenLike(MAYA, { id, firstName: id, ageMonths: 30 * YEARS, address: homeOf(id), ...WORKING, ...changes });
 }
 
 function live(state: CitizensState, months: number, settings: MonthSettings): CitizensState {

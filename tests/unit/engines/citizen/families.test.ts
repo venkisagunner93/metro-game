@@ -26,7 +26,7 @@ function couple(maya: Partial<Citizen> = {}, omar: Partial<Citizen> = {}): Citiz
 
 /** A child of Omar's kind (who keeps studying), unless told otherwise. */
 function child(id: string, changes: Partial<Citizen> = {}): Citizen {
-  return citizenLike(OMAR, { id, name: id, ageMonths: 5 * YEARS, education: 'none', status: 'studying', address: OUR_HOME, health: 100, ...changes });
+  return citizenLike(OMAR, { id, firstName: id, ageMonths: 5 * YEARS, education: 'none', status: 'studying', address: OUR_HOME, health: 100, ...changes });
 }
 
 /** The city once these children are born to these parents. */
@@ -202,7 +202,7 @@ describe('births', () => {
     expect(newborn).toMatchObject({ ageMonths: 0, status: 'studying', education: 'none', wealth: 0, health: 100, address: OUR_HOME, family: ['maya', 'omar'], siblings: [], partner: null, friends: [] });
     expect(newborn.birthTraits.drive.content).toBeCloseTo(newborn.traits.drive.content, 8);
     expect(find(result, 'maya')).toMatchObject({ children: ['citizen-1000'], family: ['citizen-1000'] });
-    expect(result.state.births).toEqual({ 'citizen-1000': { name: newborn.name, sex: newborn.sex, parents: ['maya', 'omar'] } });
+    expect(result.state.births).toEqual({ 'citizen-1000': { firstName: newborn.firstName, lastName: 'Haddad', birthLastName: 'Haddad', sex: newborn.sex, parents: ['maya', 'omar'] } });
     // Between the parents' average (40, 22.5, 37.5) and 30 either way, before it is scaled back to 100.
     for (const mix of Object.values(newborn.traits)) {
       const shares: number[] = Object.values(mix);
@@ -239,7 +239,7 @@ describe('relatives', () => {
   /** Grandma's children are Maya and Rosa. Maya has a girl, Rosa a boy. */
   function threeGenerations(): CitizensState {
     const grown = { ...WORKING, ageMonths: 40 * YEARS };
-    const single = (id: string, changes: Partial<Citizen> = {}) => citizenLike(MAYA, { id, name: id, address: homeOf(id), ...changes });
+    const single = (id: string, changes: Partial<Citizen> = {}) => citizenLike(MAYA, { id, firstName: id, address: homeOf(id), ...changes });
     return withChildren([single('grandma', { ...WORKING, ageMonths: 62 * YEARS })], [
       { child: single('maya', grown), parents: ['grandma'] },
       { child: single('rosa', grown), parents: ['grandma'] },
@@ -287,7 +287,7 @@ describe('relatives', () => {
     const { state } = liveOneMonth(before, NO_CHANCE);
     expect(state.citizens.map(({ id }) => id)).toEqual(['rosa', 'girl', 'boy']);
     expect(state.births).toEqual(before.births);
-    expect(state.births.maya).toEqual({ name: 'maya', sex: 'female', parents: ['grandma'] });
+    expect(state.births.maya).toEqual({ firstName: 'maya', lastName: 'Costa', birthLastName: 'Costa', sex: 'female', parents: ['grandma'] });
     expect(relativesOf('girl', state.births)).toEqual([{ id: 'maya', relation: 'parent' }, { id: 'rosa', relation: 'auntOrUncle' }, { id: 'boy', relation: 'cousin' }]);
     expect(relationOf('girl', 'grandma', state.births)).toBe('grandparent');
   });

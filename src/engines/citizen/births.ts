@@ -6,7 +6,7 @@ import type { Citizen } from './citizen';
 import { isAged, type LivingCitizens } from './living-citizens';
 import { cents } from './money';
 import type { MonthSettings } from './month-settings';
-import { randomName, randomSex } from './random-citizen';
+import { randomFirstName, randomSex } from './random-citizen';
 import { percentageOf, traitsFrom } from './traits';
 
 /** Returns how many were born. `leftOver` is each citizen's cents left after this month's bills. */
@@ -40,7 +40,9 @@ function newborn(id: string, mother: Citizen, father: Citizen, settings: MonthSe
   const sex = randomSex(random);
   return {
     id,
-    name: randomName(sex, random),
+    firstName: randomFirstName(sex, random),
+    lastName: father.lastName,
+    birthLastName: father.lastName,
     sex,
     ageMonths: 0,
     arrivedMonth: null,

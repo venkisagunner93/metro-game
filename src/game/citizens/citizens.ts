@@ -5,11 +5,12 @@
    with their ages. The map's date runs separately. */
 
 import type { MoneyRecord } from '../../engines/citizen/bills';
-import { citizensFrom, createCitizen, isSex, type Citizen, type Sex } from '../../engines/citizen/citizen';
+import { citizensFrom, createCitizen, fullName, isSex, type Citizen, type Sex } from '../../engines/citizen/citizen';
 import type { CitizensState } from '../../engines/citizen/living-citizens';
 import { liveOneMonth } from '../../engines/citizen/month';
-import { relativesOf, type Birth, type BirthRecord, type Relation } from '../../engines/citizen/relatives';
+import { birthOf, relativesOf, type Birth, type BirthRecord, type Relation } from '../../engines/citizen/relatives';
 import { isRecord } from '../../engines/citizen/traits';
+import { giveLastNames, hasOneName, withFirstName } from './older-names';
 import { cityFromBeforeFamilies, startingCity, withEveryone } from './starting-city';
 
 /** How many were born, moved here and died in one month. */
@@ -22,7 +23,7 @@ export interface MonthCount {
 /** Someone's close family, living or not. */
 export interface Relative {
   id: string;
-  /** Null for someone who died before the birth record kept names. The same goes for their sex. */
+  /** First and last. Null for someone who died before the birth record kept names. The same goes for their sex. */
   name: string | null;
   sex: Sex | null;
   relation: Relation;
@@ -76,13 +77,10 @@ export class Citizens {
   relativesOf(id: string): Relative[] {
     const { births } = this.state;
     const living = new Set(this.state.citizens.map((citizen) => citizen.id));
-    return relativesOf(id, births).map(({ id: relative, relation }) => ({
-      id: relative,
-      name: births[relative]?.name ?? null,
-      sex: births[relative]?.sex ?? null,
-      relation,
-      hasDied: !living.has(relative),
-    }));
+    return relativesOf(id, births).map(({ id: relative, relation }) => {
+      const { firstName = null, lastName = null, sex = null } = births[relative] ?? {};
+      return { id: relative, name: firstName !== null && lastName !== null ? fullName({ firstName, lastName }) : null, sex, relation, hasDied: !living.has(relative) };
+    });
   }
 
   get birthsLastYear(): number {
@@ -145,9 +143,12 @@ export class Citizens {
       this.withoutHeir = 0;
       return;
     }
-    const citizens = citizensFrom(withArrivals(record.citizens));
-    const births = birthsFrom(record.births, citizens);
-    const state: CitizensState = { seed: wholeNumber(record, 'seed'), monthsLived, nextId: wholeNumber(record, 'nextId'), citizens, births };
+    const seed = wholeNumber(record, 'seed');
+    const savedCitizens = citizensFrom(withNewAttributes(record.citizens));
+    const savedBirths = birthsFrom(record.births, savedCitizens);
+    const hasOlderNames = Array.isArray(record.citizens) && record.citizens.some(hasOneName);
+    const { citizens, births } = hasOlderNames ? giveLastNames(savedCitizens, savedBirths, seed) : { citizens: savedCitizens, births: savedBirths };
+    const state: CitizensState = { seed, monthsLived, nextId: wholeNumber(record, 'nextId'), citizens, births };
     const money = moneyFrom(record.lastMonth);
     const lastYear = lastYearFrom(record.lastYear);
     this.withoutHeir = amountIn(record, 'wealthWithoutHeir');
@@ -216,9 +217,10 @@ function moneyFrom(saved: unknown, defaults: Partial<MoneyRecord> = {}): MoneyRe
   });
 }
 
-/** Those saved before anyone moved here have always been here. */
-function withArrivals(saved: unknown): unknown {
-  return Array.isArray(saved) ? saved.map((citizen: unknown) => isRecord(citizen) ? { arrivedMonth: null, ...citizen } : citizen) : saved;
+/** What citizens in an older save lack. Those saved before anyone moved here have always been here. */
+function withNewAttributes(saved: unknown): unknown {
+  if (!Array.isArray(saved)) return saved;
+  return saved.map((citizen: unknown) => isRecord(citizen) ? { arrivedMonth: null, ...hasOneName(citizen) ? withFirstName(citizen) : citizen } : citizen);
 }
 
 /** The birth record, checked. An older one holds only parent ids, and lacks some who have died: what is still known is filled in. */
@@ -226,28 +228,35 @@ function birthsFrom(saved: unknown, citizens: readonly Citizen[]): BirthRecord {
   if (!isRecord(saved)) throw new Error('births: must list everyone who has lived here');
   const living = new Map(citizens.map((citizen) => [citizen.id, citizen]));
   const births: Record<string, Birth> = {};
+  /** What is known without a record of their own. */
+  const known = (id: string, sex: Sex | null, parents: string[]): Birth => {
+    const citizen = living.get(id);
+    return citizen ? birthOf(citizen, parents) : { firstName: null, lastName: null, birthLastName: null, sex, parents };
+  };
   for (const [id, birth] of Object.entries(saved)) {
-    births[id] = Array.isArray(birth)
-      ? { name: living.get(id)?.name ?? null, sex: living.get(id)?.sex ?? null, parents: parentIdsFrom(birth, id) }
-      : birthFrom(birth, id);
+    births[id] = Array.isArray(birth) ? known(id, null, parentIdsFrom(birth, id)) : birthFrom(birth, id);
   }
   for (const { parents } of Object.values(births)) {
     // Parents missing from an older record have died, or were there from the start. The mother comes first.
     parents.forEach((parent, position) => {
-      const known = births[parent];
-      const sex = known?.sex ?? living.get(parent)?.sex ?? (position === 0 ? 'female' : 'male');
-      births[parent] = { name: known?.name ?? living.get(parent)?.name ?? null, sex, parents: known?.parents ?? [] };
+      const sex = position === 0 ? 'female' : 'male';
+      const birth = births[parent] ?? known(parent, sex, []);
+      births[parent] = { ...birth, sex: birth.sex ?? sex };
     });
   }
   return withEveryone(births, citizens);
 }
 
 function birthFrom(saved: unknown, id: string): Birth {
-  if (!isRecord(saved)) throw new Error(`births.${id}: needs a name, a sex and parents`);
-  const { name, sex, parents } = saved;
-  if (name !== null && typeof name !== 'string') throw new Error(`births.${id}: its name must be some text, or null`);
+  if (!isRecord(saved)) throw new Error(`births.${id}: needs names, a sex and parents`);
+  // An older record has just one name.
+  const { firstName, lastName, birthLastName, sex, parents } = 'name' in saved ? { ...saved, firstName: saved.name, lastName: null, birthLastName: null } : saved;
+  const text = (name: unknown): string | null => {
+    if (name !== null && typeof name !== 'string') throw new Error(`births.${id}: its names must be some text, or null`);
+    return name;
+  };
   if (sex !== null && !isSex(sex)) throw new Error(`births.${id}: its sex must be female, male or null`);
-  return { name, sex, parents: parentIdsFrom(parents, id) };
+  return { firstName: text(firstName), lastName: text(lastName), birthLastName: text(birthLastName), sex, parents: parentIdsFrom(parents, id) };
 }
 
 function parentIdsFrom(saved: unknown, id: string): string[] {

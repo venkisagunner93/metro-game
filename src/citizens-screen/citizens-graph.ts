@@ -6,6 +6,7 @@
      graph-gestures.ts   mouse, touch and keyboard
      links-painter.ts, dots-painter.ts   the drawing, with more detail the closer it is */
 
+import { fullName } from '../engines/citizen/citizen';
 import type { TraitName } from '../engines/citizen/traits';
 import type { LinkKind } from '../game/citizens/citizen-links';
 import { ageText } from '../game/citizens/citizen-view';
@@ -192,7 +193,7 @@ export class CitizensGraph {
     this.tooltip.hidden = !dot;
     this.canvas.classList.toggle('is-pointing', dot !== undefined);
     if (!dot) return;
-    this.tooltip.replaceChildren(element('b', '', citizen.name), ` ${ageText(citizen.ageMonths)}`);
+    this.tooltip.replaceChildren(element('b', '', fullName(citizen)), ` ${ageText(citizen.ageMonths)}`);
     const away = dotRadiusAt(this.camera.view.scale) + 8;
     const half = this.tooltip.offsetWidth / 2;
     const x = Math.min(this.canvas.clientWidth - half - 4, Math.max(half + 4, dot.x)) - half;

@@ -32,7 +32,10 @@ export interface Job {
 export interface Citizen {
   /** Unique, and never changes. */
   readonly id: string;
-  name: string;
+  firstName: string;
+  lastName: string;
+  /** Never changes. */
+  readonly birthLastName: string;
   /** Set at birth, and never changes. */
   readonly sex: Sex;
   /** A whole number, 0 or more. */
@@ -68,7 +71,7 @@ export interface Citizen {
 }
 
 const ATTRIBUTES = [
-  'id', 'name', 'sex', 'ageMonths', 'arrivedMonth', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
+  'id', 'firstName', 'lastName', 'birthLastName', 'sex', 'ageMonths', 'arrivedMonth', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
   'experience', 'wealth', 'health', 'friends', 'partner', 'children', 'siblings', 'family',
 ];
 
@@ -77,6 +80,11 @@ const ATTRIBUTES = [
 export function createCitizen(data: Citizen): Citizen {
   const unchecked: unknown = data;
   return readCitizen(unchecked);
+}
+
+/** "Maya Costa" */
+export function fullName({ firstName, lastName }: Pick<Citizen, 'firstName' | 'lastName'>): string {
+  return `${firstName} ${lastName}`;
 }
 
 /** Citizens as JSON text. */
@@ -131,10 +139,9 @@ function readCitizen(data: unknown): Citizen {
   for (const attribute of Object.keys(data)) {
     if (!ATTRIBUTES.includes(attribute)) throw new Error(`${attribute}: is not something a citizen keeps`);
   }
-  const { id, name, sex, ageMonths, arrivedMonth, address, traits, birthTraits, education, status, job, experience, wealth, health, friends, partner, children, siblings, family } = data;
+  const { id, firstName, lastName, birthLastName, sex, ageMonths, arrivedMonth, address, traits, birthTraits, education, status, job, experience, wealth, health, friends, partner, children, siblings, family } = data;
 
   if (typeof id !== 'string' || id === '') throw new Error('id: needs some text');
-  if (typeof name !== 'string' || name === '') throw new Error('name: needs some text');
   if (typeof ageMonths !== 'number' || !Number.isInteger(ageMonths) || ageMonths < 0) {
     throw new Error(`ageMonths: is ${describe(ageMonths)}, and must be a whole number, 0 or more`);
   }
@@ -158,7 +165,9 @@ function readCitizen(data: unknown): Citizen {
 
   return {
     id,
-    name,
+    firstName: readText('firstName', firstName),
+    lastName: readText('lastName', lastName),
+    birthLastName: readText('birthLastName', birthLastName),
     sex,
     ageMonths,
     arrivedMonth,
@@ -177,6 +186,11 @@ function readCitizen(data: unknown): Citizen {
     siblings: readCitizenIds('siblings', siblings),
     family: readCitizenIds('family', family),
   };
+}
+
+function readText(attribute: string, value: unknown): string {
+  if (typeof value !== 'string' || value === '') throw new Error(`${attribute}: needs some text`);
+  return value;
 }
 
 /** A pair of ids (an address or a job), or null. */

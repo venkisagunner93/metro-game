@@ -43,7 +43,8 @@ src/
                          births.ts, influence.ts (citizens changing each other's traits, with
                          who listens to whom in listening.json) and newcomers.ts (who moves
                          here), with their numbers in month-settings.json. random-citizen.ts
-                         makes a citizen by chance. relatives.ts works out who is related from the birth
+                         makes a citizen by chance, and last-names.ts says who takes
+                         their partner's name. relatives.ts works out who is related from the birth
                          record, which never forgets anyone, living-citizens.ts knows
                          who depends on whom and who lives where, and chance.ts draws each
                          month's random numbers from the city's seed

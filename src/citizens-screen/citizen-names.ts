@@ -3,7 +3,7 @@
 import type { CitizenLink, CitizenView } from '../game/citizens/citizen-view';
 import { element } from './elements';
 
-/** How many are shown before all are asked for: one row of them. */
+/** How many are shown before all are asked for: at most one row of them (see keepOneRow). */
 const FEW = { family: 3, friends: 4 } as const;
 
 type Related = CitizenView['related'];
@@ -32,6 +32,16 @@ export function namesRow(links: readonly CitizenLink[], goTo: GoTo): HTMLElement
   row.append(...links.map((link) => nameOf(link, link.relation ?? '', goTo)));
   if (links.length === 0) row.append(element('span', 'muted', 'None'));
   return row;
+}
+
+/** Hide the names that do not fit on the first row of each short list: all of them are a press away. */
+export function keepOneRow(box: HTMLElement): void {
+  for (const row of box.querySelectorAll('.few .names')) {
+    const names = [...row.children].filter((name) => name instanceof HTMLElement);
+    for (const name of names) name.hidden = false;
+    const tops = names.map((name) => name.offsetTop);
+    names.forEach((name, position) => { name.hidden = (tops[position] ?? 0) > (tops[0] ?? 0); });
+  }
 }
 
 /** A whole list, such as "Children", with the time together or "died" after each name. */

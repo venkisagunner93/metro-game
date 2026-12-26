@@ -4,11 +4,14 @@
    and the dead are still remembered by name. It is read when a child is born, to fill in the
    siblings and family of everyone living that the child is related to. */
 
-import type { Sex } from './citizen';
+import type { Citizen, Sex } from './citizen';
 
 export interface Birth {
   /** Null only for someone who died before names were kept in the record. */
-  readonly name: string | null;
+  readonly firstName: string | null;
+  /** The last one they had, and the one they were born with. */
+  readonly lastName: string | null;
+  readonly birthLastName: string | null;
   readonly sex: Sex | null;
   /** The ids of the mother and the father, in that order, living or not. Empty for those the city started with, and those who moved here. */
   readonly parents: readonly string[];
@@ -16,6 +19,11 @@ export interface Birth {
 
 /** Everyone who has ever lived in the city, by id. */
 export type BirthRecord = Readonly<Record<string, Birth>>;
+
+/** What the record keeps of a citizen. */
+export function birthOf({ firstName, lastName, birthLastName, sex }: Citizen, parents: readonly string[]): Birth {
+  return { firstName, lastName, birthLastName, sex, parents };
+}
 
 /** Closest first. Half brothers and sisters count as siblings, and so do the relatives through them. */
 export type Relation = 'parent' | 'child' | 'sibling' | 'grandparent' | 'grandchild' | 'auntOrUncle' | 'nieceOrNephew' | 'cousin';

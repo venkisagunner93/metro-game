@@ -7,7 +7,7 @@
    names stay the same buttons, so a press or the keyboard focus is not lost. */
 
 import type { CitizenView } from '../game/citizens/citizen-view';
-import { fewOf, groupsOf, namesGroup, namesRow, relationsGroup, updateNotes } from './citizen-names';
+import { fewOf, groupsOf, keepOneRow, namesGroup, namesRow, relationsGroup, updateNotes } from './citizen-names';
 import { controlButton, element, lines } from './elements';
 import { traitRows } from './trait-rows';
 
@@ -55,6 +55,7 @@ export class CitizenPanel {
     const figures = element('div', 'figures');
     figures.append(health, this.wealth);
     this.element.append(top, this.died, figures, this.main);
+    new ResizeObserver(() => { keepOneRow(this.main); }).observe(this.main);
   }
 
   /** `hasDied`: these are the last details there are. */
@@ -65,10 +66,11 @@ export class CitizenPanel {
     this.element.setAttribute('aria-label', view.name);
     this.died.hidden = !hasDied;
     this.died.textContent = `${view.name} has died. These are the last details.`;
-    this.redraw(this.heading, [view.name, view.age, view.status, hasDied], () => {
+    this.redraw(this.heading, [view.name, view.age, view.born, view.status, hasDied], () => {
       const line = element('div', 'citizen-line-two');
       line.append(
         element('span', 'citizen-age', view.age),
+        ...view.born === null ? [] : [element('span', 'muted', view.born)],
         hasDied ? element('span', 'status-tag status-died', 'Died') : element('span', `status-tag status-${view.statusKey}`, view.status),
       );
       return [element('h2', 'citizen-name', view.name), line];
@@ -105,6 +107,7 @@ export class CitizenPanel {
     else if (detail === 'wealth') this.redraw(this.main, [detail, view.lastMonth], () => this.opened(detail, view.lastMonth.length > 0 ? lines(view.lastMonth) : element('p', 'muted', 'No month has passed yet.')));
     else this.redraw(this.main, [detail, this.relation, names], () => this.opened(detail, element('p', 'muted', 'The percentages are time together.'), ...this.allNames(view, detail)));
     updateNotes(this.main, view.related);
+    keepOneRow(this.main);
   }
 
   /** "Family", a few names, and a button for all of them. */

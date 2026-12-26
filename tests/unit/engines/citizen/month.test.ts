@@ -183,7 +183,9 @@ function randomCitizens(count: number, seed: number): Citizen[] {
     const finishedMiddleSchool = EDUCATION_LEVELS.indexOf(education) >= EDUCATION_LEVELS.indexOf('middle');
     return createCitizen({
       id: `citizen-${String(position)}`,
-      name: `Citizen ${String(position)}`,
+      firstName: `Citizen ${String(position)}`,
+      lastName: 'Costa',
+      birthLastName: 'Costa',
       ageMonths: Math.floor(random.next() * 80 * 12),
       arrivedMonth: null,
       address: random.next() < 0.8 ? homeOf(String(position)) : null,

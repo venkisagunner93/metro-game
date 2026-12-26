@@ -1,6 +1,7 @@
-/* The search box: type a part of a name, and pick one of the citizens it finds. */
+/* The search box: type a part of a name, now or at birth, and pick one of the citizens it finds. */
 
-import { citizenSummary } from '../game/citizens/citizen-view';
+import { fullName } from '../engines/citizen/citizen';
+import { citizenSummary, isNamed } from '../game/citizens/citizen-view';
 import type { Citizens } from '../game/citizens/citizens';
 import { element } from './elements';
 
@@ -50,13 +51,13 @@ export class CitizenSearch {
     const wanted = this.input.value.trim().toLowerCase();
     this.ages.clear();
     this.results.hidden = wanted === '';
-    const found = wanted === '' ? [] : (this.citizens?.all ?? []).filter(({ name }) => name.toLowerCase().includes(wanted));
+    const found = wanted === '' ? [] : (this.citizens?.all ?? []).filter((citizen) => isNamed(citizen, wanted));
     this.results.replaceChildren(...found.map((citizen) => {
       const button = element('button', 'citizens-result');
       button.type = 'button';
       const age = element('span', 'citizens-result-age', citizenSummary(citizen).age);
       this.ages.set(citizen.id, age);
-      button.append(element('b', '', citizen.name), age);
+      button.append(element('b', '', fullName(citizen)), age);
       button.addEventListener('click', () => {
         this.clear();
         this.onPick(citizen.id);
