@@ -48,6 +48,19 @@ Let citizens who are linked, such as partners, family and friends, choose where 
 
 Give each citizen a religion, as a new state alongside the ones they already have. Nothing else is designed yet, including how a citizen gets one and what it changes.
 
+## Companies
+
+### Base a new company's success on its founder's traits
+
+New companies start with a random success rate. Later, let the founder's traits decide it.
+
+The version talked about, with invented numbers:
+
+| Chance | Rule |
+|---|---|
+| Having an idea and going for it, per year | risk taker % ÷ 10 |
+| The company works | 30% + half of the founder's calm % |
+
 ## History
 
 Done items, newest first, with their commits.
