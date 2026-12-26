@@ -49,6 +49,15 @@ export class LivingCitizens {
     return this.parents.get(citizen.id) ?? [];
   }
 
+  /** Everyone they are linked to: friends, partner, parents, children, brothers and sisters. */
+  linkedTo(citizen: Citizen): Citizen[] {
+    const partner = this.partnerOf(citizen);
+    return [
+      ...this.living(citizen.friends), ...partner ? [partner] : [], ...this.parentsOf(citizen),
+      ...this.living(citizen.children), ...this.living(citizen.siblings),
+    ];
+  }
+
   /** Someone without a job or a partner who has a living parent, at any age. */
   isDependent(citizen: Citizen): boolean {
     return !citizen.job && citizen.partner === null && this.parentsOf(citizen).length > 0;

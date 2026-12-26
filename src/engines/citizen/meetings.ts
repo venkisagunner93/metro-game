@@ -1,8 +1,9 @@
 /* Friends and couples: friendships that end, and the people who meet this month.
 
-   In each district, everyone who goes out is paired up at random: under-18s with under-18s, adults
-   with adults, and never close family. Two people who meet may become a couple, however different
-   they are, or friends, if they are alike. */
+   Citizens who go out mostly meet a link of one of their links, and only sometimes a new face. They
+   meet in their own district, under-18s with under-18s and adults with adults, and never close
+   family, a friend or their partner. Two who meet may become a couple, however different they are,
+   or friends, if they are alike. */
 
 import { shuffled, pickOne, type RandomSource } from '../../model/shared/random';
 import { happens } from './chance';
@@ -36,7 +37,7 @@ export function driftApart(living: LivingCitizens, settings: MonthSettings, rand
 }
 
 export function meet(living: LivingCitizens, settings: MonthSettings, random: RandomSource): void {
-  for (const [one, other] of everyoneWhoMeets(living, random)) {
+  for (const [one, other] of everyoneWhoMeets(living, settings, random)) {
     if (couldBeCouple(one, other, settings) && happens(random, one.sex === other.sex ? settings.coupleChancePercent.sameSex : settings.coupleChancePercent.manAndWoman)) {
       becomeCouple(one, other, living);
     } else {
@@ -51,35 +52,36 @@ export function meet(living: LivingCitizens, settings: MonthSettings, random: Ra
   }
 }
 
-function everyoneWhoMeets(living: LivingCitizens, random: RandomSource): [Citizen, Citizen][] {
-  const districts = new Map<string, { adults: Citizen[]; under18s: Citizen[] }>();
-  for (const citizen of living.all) {
-    if (!citizen.address || citizen.ageMonths < MEETS_FROM_AGE * 12) continue;
-    if (!happens(random, citizen.traits.lifestyle.social + citizen.traits.lifestyle.partyAnimal)) continue;
-    let out = districts.get(citizen.address.districtId);
-    if (!out) {
-      out = { adults: [], under18s: [] };
-      districts.set(citizen.address.districtId, out);
-    }
-    (isAdult(citizen) ? out.adults : out.under18s).push(citizen);
-  }
+/** Everyone who goes out, in shuffled order, each with at most one other. */
+function everyoneWhoMeets(living: LivingCitizens, settings: MonthSettings, random: RandomSource): [Citizen, Citizen][] {
+  const out = shuffled(random, living.all.filter((citizen) => goesOut(citizen, random)));
+  /** Those who have not met anyone yet this month. */
+  const waiting = new Set(out);
   const pairs: [Citizen, Citizen][] = [];
-  for (const { adults, under18s } of districts.values()) {
-    pairs.push(...pairUp(shuffled(random, under18s)), ...pairUp(shuffled(random, adults)));
+  for (const citizen of out) {
+    if (!waiting.has(citizen)) continue;
+    const linked = living.linkedTo(citizen);
+    const meetsNewFace = linked.length === 0 || happens(random, settings.newFaceChancePercent);
+    const candidates = meetsNewFace ? waiting : new Set(linked.flatMap((link) => living.linkedTo(link)));
+    const others = [...candidates].filter((other) => waiting.has(other) && canMeet(citizen, other));
+    if (others.length === 0) continue;
+    const other = pickOne(random, others);
+    waiting.delete(citizen);
+    waiting.delete(other);
+    pairs.push([citizen, other]);
   }
   return pairs;
 }
 
-/** Each with the next one along who is not close family. Someone may be left over. */
-function pairUp(waiting: Citizen[]): [Citizen, Citizen][] {
-  const pairs: [Citizen, Citizen][] = [];
-  for (let one = waiting.shift(); one; one = waiting.shift()) {
-    const next = one;
-    const position = waiting.findIndex((candidate) => !areCloseFamily(next, candidate));
-    const [other] = position < 0 ? [] : waiting.splice(position, 1);
-    if (other) pairs.push([next, other]);
-  }
-  return pairs;
+function goesOut(citizen: Citizen, random: RandomSource): boolean {
+  return citizen.address !== null && citizen.ageMonths >= MEETS_FROM_AGE * 12
+    && happens(random, citizen.traits.lifestyle.social + citizen.traits.lifestyle.partyAnimal);
+}
+
+/** Whether two citizens who are both out can meet each other. */
+function canMeet(one: Citizen, other: Citizen): boolean {
+  return one !== other && one.address?.districtId === other.address?.districtId && isAdult(one) === isAdult(other)
+    && !areCloseFamily(one, other) && one.partner !== other.id && !one.friends.includes(other.id);
 }
 
 function couldBeCouple(one: Citizen, other: Citizen, settings: MonthSettings): boolean {

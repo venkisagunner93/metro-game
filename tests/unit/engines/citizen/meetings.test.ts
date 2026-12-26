@@ -46,9 +46,9 @@ describe('meeting', () => {
     }
   });
 
-  it('friends who become a couple stop being friends', () => {
+  it('a couple are never friends too: friends do not meet, so they stay friends', () => {
     const { citizens } = live(cityOf([adult('one', { friends: ['two'] }), adult('two', { sex: 'male', friends: ['one'] })]), 24, EAGER);
-    expect(citizens.map(({ partner, friends }) => ({ partner, friends }))).toEqual([{ partner: 'two', friends: [] }, { partner: 'one', friends: [] }]);
+    expect(citizens.map(({ partner, friends }) => ({ partner, friends }))).toEqual([{ partner: null, friends: ['two'] }, { partner: null, friends: ['one'] }]);
   });
 
   it('couples need two single people of 18 to 49, not studying, at most 15 years apart', () => {
@@ -92,6 +92,76 @@ describe('meeting', () => {
     ]);
     const { citizens } = live(state, 6, NEVER_DRIFT);
     expect(citizens.map(({ friends }) => friends)).toEqual([['friend'], ['friend'], ['two', 'one'], []]);
+  });
+});
+
+describe('who meets whom', () => {
+  const SEEDS = Array.from({ length: 40 }, (_, position) => position + 1);
+  const newFaces = (newFaceChancePercent: number): MonthSettings => ({ ...NO_COUPLES, newFaceChancePercent });
+  const alwaysOut = { ...MAYA.traits, lifestyle: { lazy: 0, social: 100, partyAnimal: 0 } };
+  const neverOut = { ...MAYA.traits, lifestyle: { lazy: 100, social: 0, partyAnimal: 0 } };
+  const out = (id: string, changes: Partial<Citizen> = {}) => adult(id, { traits: alwaysOut, birthTraits: alwaysOut, ...changes });
+
+  /** Everyone's new friends after a month, for each seed. They are all alike, so two who meet always become friends. */
+  const newFriends = (citizens: readonly Citizen[], settings: MonthSettings) => SEEDS.map((seed) => {
+    const after = live(cityOf(citizens, { seed }), 1, settings).citizens;
+    return Object.fromEntries(after.map(({ id, friends }, position) => [id, friends.filter((friend) => !citizens[position]?.friends.includes(friend))]));
+  });
+  const everySeed = (expected: Record<string, string[]>) => SEEDS.map(() => expected);
+
+  /** a and b are friends, and so are b and c. The other two know only each other. */
+  const chain = (b: Partial<Citizen> = {}, c: Partial<Citizen> = {}, a: Partial<Citizen> = {}) => [
+    out('a', { friends: ['b'], ...a }), out('b', { friends: ['a', 'c'], ...b }), out('c', { friends: ['b'], ...c }),
+    out('other-1', { friends: ['other-2'] }), out('other-2', { friends: ['other-1'] }),
+  ];
+  const onlyAAndC = { a: ['c'], b: [], c: ['a'], 'other-1': [], 'other-2': [] };
+
+  it('without new faces, only friends of friends meet', () => {
+    expect(newFriends(chain(), newFaces(0))).toEqual(everySeed(onlyAAndC));
+  });
+
+  it('the friend in between does not have to be out', () => {
+    expect(newFriends(chain({ traits: neverOut, birthTraits: neverOut }), newFaces(0))).toEqual(everySeed(onlyAAndC));
+  });
+
+  it('partners, parents, children, brothers and sisters lead to others too', () => {
+    const through = (a: Partial<Citizen>, b: Partial<Citizen>) => newFriends([out('a', a), out('b', { traits: neverOut, birthTraits: neverOut, friends: ['c'], ...b }), out('c', { friends: ['b'] })], newFaces(0));
+    const met = everySeed({ a: ['c'], b: [], c: ['a'] });
+    expect(through({ siblings: ['b'] }, { siblings: ['a'] })).toEqual(met);
+    expect(through({ children: ['b'], family: ['b'] }, { family: ['a'] })).toEqual(met);
+    expect(through({ family: ['b'] }, { children: ['a'], family: ['a'] })).toEqual(met);
+    // Through the partner's grown-up child, as the partner's friends are met in another way too.
+    const partnersChild = newFriends([
+      out('a', { partner: 'b' }), out('b', { traits: neverOut, birthTraits: neverOut, partner: 'a', children: ['c'], family: ['c'] }), out('c', { family: ['b'] }),
+    ], newFaces(0));
+    expect(partnersChild).toEqual(met);
+  });
+
+  it('someone with no links meets a new face, even without the chance of one', () => {
+    for (const friends of newFriends([out('new'), out('one', { friends: ['two'] }), out('two', { friends: ['one'] })], newFaces(0))) {
+      expect(friends.new).toHaveLength(1);
+    }
+  });
+
+  it('with links but nobody two steps away, they meet nobody', () => {
+    expect(newFriends(chain().slice(3), newFaces(0))).toEqual(everySeed({ 'other-1': [], 'other-2': [] }));
+  });
+
+  it('when every meeting is with a new face, everyone meets at random', () => {
+    const pairs = [out('a', { friends: ['b'] }), out('b', { friends: ['a'] }), out('c', { friends: ['d'] }), out('d', { friends: ['c'] })];
+    const months = newFriends(pairs, newFaces(100));
+    for (const month of months) expect(Object.values(month).map((friends) => friends.length)).toEqual([1, 1, 1, 1]);
+    expect(new Set(months.map(({ a }) => a?.[0]))).toEqual(new Set(['c', 'd']));
+  });
+
+  it('close family never meet this way, and neither do an adult and an under-18', () => {
+    for (const chance of [0, 100]) {
+      const together = (a: Partial<Citizen>, c: Partial<Citizen>) => newFriends(chain({}, c, a).slice(0, 3), newFaces(chance));
+      const none = everySeed({ a: [], b: [], c: [] });
+      expect(together({ family: ['c'] }, { family: ['a'] })).toEqual(none);
+      expect(together({ siblings: ['c'] }, { siblings: ['a'] })).toEqual(none);
+      expect(together({}, { ageMonths: 15 * YEARS })).toEqual(none);
+    }
   });
 });
 

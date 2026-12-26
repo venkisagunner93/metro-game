@@ -23,6 +23,8 @@ export interface MonthSettings {
   readonly healthLostPerMonth: { readonly under40: number; readonly from40To64: number; readonly from65: number };
   /** On top of the loss for their age, in a month when food or rent was not fully paid. */
   readonly extraHealthLostIfUnpaid: number;
+  /** The chance that a meeting is with a new face, and not with a link of a link. */
+  readonly newFaceChancePercent: number;
   /** Each time two people who could become a couple meet. */
   readonly coupleChancePercent: { readonly manAndWoman: number; readonly sameSex: number };
   /** In years, both ends included. */

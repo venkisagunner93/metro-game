@@ -7,6 +7,7 @@
   "finishingAge": { "elementary": 11, "middle": 14, "high": 18, "university": 22 },
   "healthLostPerMonth": { "under40": 0.02, "from40To64": 0.05, "from65": 0.1 },
   "extraHealthLostIfUnpaid": 1,
+  "newFaceChancePercent": 10,
   "coupleChancePercent": { "manAndWoman": 10, "sameSex": 1 },
   "coupleAges": { "from": 18, "to": 49 },
   "coupleBiggestAgeGap": 15,
