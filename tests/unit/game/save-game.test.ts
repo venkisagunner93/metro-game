@@ -3,7 +3,7 @@ import { CITY_ORIGIN, GRID_SIZE } from '../../../src/config';
 import { CityModel } from '../../../src/model/city/city-model';
 import { indexAt } from '../../../src/model/map/grid';
 import { SeededRandom } from '../../../src/model/shared/random';
-import { Citizens } from '../../../src/game/citizens/citizens';
+import { Citizens, type CitizensSave } from '../../../src/game/citizens/citizens';
 import { MemorySaveBackend, SaveGame, type PlannerRecord, type PlannerSave } from '../../../src/game/save-game';
 
 class PlannerStub implements PlannerRecord {
@@ -39,6 +39,32 @@ describe('SaveGame', () => {
 
     // The Citizens page reads the citizens without the map.
     expect(await backend.loadCitizens()).toEqual({ citizens: first.citizens.snapshot() });
+  });
+
+  it('puts wealth without an heir in the treasury, once', async () => {
+    const backend = new MemorySaveBackend();
+    const first = newGame(backend);
+    first.city.startEmpty();
+    await first.saves.save();
+    const balance = first.city.treasury.balance;
+    const leaveToCity = (wealthWithoutHeir: number) => backend.updateCitizens(({ citizens }) => ({ ...citizens as CitizensSave, wealthWithoutHeir }));
+    const open = async () => {
+      const game = newGame(backend);
+      await game.saves.load();
+      return game;
+    };
+
+    await leaveToCity(250_000);
+    expect((await open()).city.treasury.balance).toBeCloseTo(balance + 0.25, 9);
+    // That map was closed without saving, so the money comes in again, and then stays.
+    const second = await open();
+    expect(second.city.treasury.balance).toBeCloseTo(balance + 0.25, 9);
+    await second.saves.save();
+    expect((await open()).city.treasury.balance).toBeCloseTo(balance + 0.25, 9);
+
+    // Later, only what is new comes in.
+    await leaveToCity(400_000);
+    expect((await open()).city.treasury.balance).toBeCloseTo(balance + 0.4, 9);
   });
 
   it('has no citizens to read or change before anything is saved', async () => {

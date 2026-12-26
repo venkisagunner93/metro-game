@@ -1,5 +1,5 @@
 /* Deaths: at health 0, or by chance from 65, more likely each year. Wealth goes to the partner, or
-   else evenly to the living children, or else is left without an heir. */
+   else evenly to the living children, or else to the city. */
 
 import type { RandomSource } from '../../model/shared/random';
 import type { MoneyRecord } from './bills';
@@ -13,7 +13,7 @@ const OLD_AGE = 65;
 
 export interface Deaths {
   count: number;
-  /** Dollars. */
+  /** Dollars that go to the city. */
   wealthWithoutHeir: number;
 }
 

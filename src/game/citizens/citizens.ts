@@ -34,7 +34,7 @@ export interface CitizensSave extends CitizensState {
   lastMonth: MoneyRecord[];
   /** The last twelve months, or fewer in a young city. */
   lastYear: MonthCount[];
-  /** Dollars left so far by people who died with no partner and no children. */
+  /** Dollars left to the city so far, by citizens who died with no partner and no children. */
   wealthWithoutHeir: number;
 }
 
@@ -92,7 +92,7 @@ export class Citizens {
     return this.lastYear.reduce((sum, month) => sum + month.deaths, 0);
   }
 
-  /** Dollars left so far by people who died with no partner and no children. */
+  /** Dollars left to the city so far, by citizens who died with no partner and no children. */
   get wealthWithoutHeir(): number {
     return this.withoutHeir;
   }

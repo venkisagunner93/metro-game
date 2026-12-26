@@ -44,6 +44,7 @@ describe('city snapshots', () => {
     expect(describeCity(restored)).toBe(describeCity(original));
     expect({ ...restored.map.totals }).toEqual({ ...original.map.totals });
     expect(restored.treasury.balance).toBe(original.treasury.balance);
+    expect(restored.treasury.fromCitizens).toBe(original.treasury.fromCitizens);
     expect(restored.simulation.day).toBe(original.simulation.day);
     expect(restored.map.lots.nextLotId).toBe(original.map.lots.nextLotId);
     const route = restored.freeways.route(3);

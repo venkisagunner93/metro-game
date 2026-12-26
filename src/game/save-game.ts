@@ -64,6 +64,8 @@ export interface PlannerRecord {
 
 /** The citizens, as saving sees them. */
 export interface CitizensRecord {
+  /** Dollars left to the city so far. */
+  readonly wealthWithoutHeir: number;
   snapshot(): CitizensSave;
   restore(saved: unknown): void;
 }
@@ -90,7 +92,11 @@ export class SaveGame {
     if (!saved || !isLoadable(saved, this.gridSize)) return false;
     restoreCity(this.model, saved);
     this.planner.restore(saved.planner);
-    if (saved.citizens !== undefined) this.citizens.restore(saved.citizens);
+    if (saved.citizens !== undefined) {
+      this.citizens.restore(saved.citizens);
+      // Their months pass on the Citizens page: what they left to the city since the map was last saved comes in now.
+      this.model.treasury.receiveFromCitizens(this.citizens.wealthWithoutHeir);
+    }
     // What was just loaded is what's stored.
     this.replaceAll = false;
     this.savedVersions = new WeakMap();

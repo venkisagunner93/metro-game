@@ -39,7 +39,7 @@ export interface MonthResult {
   money: MoneyRecord[];
   births: number;
   deaths: number;
-  /** Dollars left by people who died with no partner and no children. */
+  /** Dollars that go to the city, from citizens who died with no partner and no children. */
   wealthWithoutHeir: number;
 }
 

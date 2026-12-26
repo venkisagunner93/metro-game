@@ -55,7 +55,8 @@ export interface SavedCityState {
   format: number;
   gridSize: number;
   day: number;
-  treasury: { balance: number; taxRate: number; monthlyFlow: number };
+  /** `fromCitizens` is missing in older saves. */
+  treasury: { balance: number; taxRate: number; monthlyFlow: number; fromCitizens?: number };
   nextLotId: number;
   nextBuildingNumber: number;
   freewayFeet: FreewayFoot[];
@@ -110,7 +111,7 @@ export function captureState(model: CityModel, gridSize: number): SavedCityState
     format: SAVE_FORMAT,
     gridSize,
     day: model.simulation.day,
-    treasury: { balance: model.treasury.balance, taxRate: model.treasury.taxRate, monthlyFlow: model.treasury.monthlyFlow },
+    treasury: { balance: model.treasury.balance, taxRate: model.treasury.taxRate, monthlyFlow: model.treasury.monthlyFlow, fromCitizens: model.treasury.fromCitizens },
     nextLotId: model.map.lots.nextLotId,
     nextBuildingNumber: model.namer.nextNumber,
     freewayFeet: structuredClone(model.map.freewayFeet),

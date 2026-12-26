@@ -89,7 +89,7 @@ docker/                everything Docker: compose file, production and dev image
 
 Dependencies point one way: `ui` and `render` depend on `game` and `model`; `model` depends on nothing; `engines` depends only on the random numbers in `model/shared`.
 
-A new city is empty land with 200 citizens. Their time passes on the Citizens page only, and has its own date: running the map does not age them. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
+A new city is empty land with 200 citizens. Their time passes on the Citizens page only, and has its own date: running the map does not age them. What they leave to the city (when they die with no partner or children) is in the treasury when the map is opened next. Port Ashford, ready built, is still there for tests and comparisons: open the game with `?start=port-ashford` in the address.
 Anything that can be computed without a renderer or a DOM lives in `model/` and gets unit tests.
 
 [← Documentation index](README.md)
