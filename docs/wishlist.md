@@ -44,6 +44,10 @@ Let citizens who are linked, such as partners, family and friends, choose where 
 - How far each person has to travel, and transit.
 - Phones, for people who live far apart.
 
+### Add religion
+
+Give each citizen a religion, as a new state alongside the ones they already have. Nothing else is designed yet, including how a citizen gets one and what it changes.
+
 ## History
 
 Done items, newest first, with their commits.
