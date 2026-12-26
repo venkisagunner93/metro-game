@@ -10,7 +10,7 @@ src/
   pages/               the five pages, each an HTML file and the script that starts it;
                        Vite serves this folder as the site root (src/pages/city.html is /city.html)
     index.html + game.ts         the map editor: wires model, renderer, game and panels
-    citizens.html + citizens.ts      the Citizens page: the city's citizens living month by month
+    citizens.html + citizens.ts      the Citizens page: a live graph of who is linked to whom
     district.html + district.ts  the District layer screen (not linked from the map for now)
     city.html + city.ts          the City layer screen (not linked from the map for now)
     benchmark.html + benchmark.ts  the large-world fly-through
@@ -53,8 +53,10 @@ src/
     citizens/              the city's citizens: the 200 a new city starts with are ten from data
                          (starting-citizens.json) and the rest from the city's seed
                          (starting-city.ts), citizens-clock.ts lets them live months and
-                         saves each one, and citizen-view.ts turns a citizen into what the
-                         Citizens page shows
+                         saves each one, and citizens-history.ts remembers the last twelve
+                         for comparing. citizen-links.ts works out who is linked and the
+                         numbers about it. citizen-view.ts and city-view.ts turn a citizen, and
+                         the whole city, into the words the Citizens page shows
 
   render/              Three.js: draws the model, never changes it
     city-renderer.ts     front door: applies model changes, fog, per-frame work
@@ -66,7 +68,13 @@ src/
     animation/           things that move: cars and chimney smoke
 
   ui/                  DOM panels: tool rail, status bar, alerts, selection, planner, camera
-  citizens-screen/       the Citizens page's content
+  citizens-screen/       the Citizens page's content: citizens-screen.ts puts the page together from the
+                       search (citizen-search.ts), one citizen's panel (citizen-panel.ts) and the
+                       graph (citizens-graph.ts). The graph's parts: what it shows and what just
+                       changed (graph-city.ts), where the dots go (graph-layout.ts), the part on
+                       screen (graph-camera.ts, graph-view.ts), mouse, touch and keyboard
+                       (graph-gestures.ts), how much shows at each zoom (graph-detail.ts), and the
+                       drawing (links-painter.ts, dots-painter.ts)
   layer-screens/       the District and City screens' content and widgets
   benchmark/           the benchmark's world (towns, freeways) and frame statistics
 tests/

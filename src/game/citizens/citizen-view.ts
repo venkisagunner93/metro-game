@@ -12,7 +12,7 @@ import type { Relation } from '../../engines/citizen/relatives';
 import { percentageOf, settingsOf, TRAIT_NAMES, type TraitName } from '../../engines/citizen/traits';
 import type { Citizens, Relative } from './citizens';
 
-const TRAIT_LABELS: Readonly<Record<TraitName, string>> = {
+export const TRAIT_LABELS: Readonly<Record<TraitName, string>> = {
   drive: 'Drive',
   moneyHabit: 'Money habit',
   lifestyle: 'Lifestyle',
@@ -211,11 +211,11 @@ function addressText(address: Citizen['address']): string {
   return address.districtId === PLACEHOLDER_DISTRICT_ID ? building : `${building}, ${address.districtId}`;
 }
 
-function capitalised(text: string): string {
+export function capitalised(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function settingLabel(setting: string): string {
+export function settingLabel(setting: string): string {
   return SETTING_LABELS[setting] ?? setting;
 }
 

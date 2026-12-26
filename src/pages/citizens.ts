@@ -1,4 +1,4 @@
-/* Entry point for citizens.html: the city's citizens living month by month, saved with the city.
+/* Entry point for citizens.html: who is linked to whom in the city, month by month, saved with the city.
 
    The map saves the city before it follows the link here. The page reads the citizens again every
    few seconds and when it comes back into view, so it notices a new city started in another tab. */
@@ -8,6 +8,7 @@ import { CitizensClock } from '../game/citizens/citizens-clock';
 import { IndexedDbSaveBackend } from '../game/save-game';
 import { calendarDate, DAYS_PER_MONTH, STARTING_DAY } from '../model/simulation/city-simulation';
 import { CitizensScreen } from '../citizens-screen/citizens-screen';
+import { citizensTestHandle } from '../citizens-screen/test-handle';
 
 /** How often the saved citizens are read again. */
 const REFRESH_MILLISECONDS = 5_000;
@@ -26,9 +27,10 @@ async function startCitizensPage(): Promise<void> {
     live: (months) => { clock.live(months).catch(warn); },
   });
   const show = () => {
-    const { citizens, isPlaying, isSaved } = clock;
+    const { citizens, history, isPlaying, isSaved } = clock;
     screen.show({
       citizens,
+      history,
       dateText: calendarDate(STARTING_DAY + citizens.monthsLived * DAYS_PER_MONTH),
       isPlaying,
       isSaved,
@@ -37,6 +39,7 @@ async function startCitizensPage(): Promise<void> {
 
   const refreshIfVisible = () => { if (document.visibilityState === 'visible') clock.refresh().catch(warn); };
   await clock.refresh();
+  if (import.meta.env.DEV) window.citizensTest = citizensTestHandle(clock.citizens, screen.graph);
   setInterval(refreshIfVisible, REFRESH_MILLISECONDS);
   document.addEventListener('visibilitychange', refreshIfVisible);
 

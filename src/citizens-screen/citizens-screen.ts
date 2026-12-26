@@ -1,19 +1,23 @@
-/* The Citizens page: the city's numbers, the date and the time controls on top, a list to search on
-   the left, and the chosen citizen on the right with their facts, last month's money, traits, family
-   and friends. On a computer screen only the list scrolls; on a phone it all stacks and scrolls.
+/* The Citizens page: the date and the time controls on top; the search box, the legend, last month's
+   changes and the city's numbers at the side; and the graph of who is linked to whom. A citizen's
+   details open in a panel over the graph. On a computer the page is as tall as the window.
 
-   show() can be called as often as time passes or the citizens are read again. The buttons stay the
-   same elements throughout, so a press or the keyboard focus is never lost while time is playing. */
+   show() can be called as often as time passes or the citizens are read again. */
 
-import { citizenSummary, citizenView, type CitizenLink, type CitizenSummary, type CitizenView, type LabelledValue, type TraitView } from '../game/citizens/citizen-view';
+import { TRAIT_NAMES, type TraitName } from '../engines/citizen/traits';
+import { LINK_KINDS, type LinkKind } from '../game/citizens/citizen-links';
+import { citizenView, TRAIT_LABELS, type CitizenView } from '../game/citizens/citizen-view';
 import type { Citizens } from '../game/citizens/citizens';
+import type { CitizensHistory } from '../game/citizens/citizens-history';
+import { changeLines, numberRows, settingNames } from '../game/citizens/city-view';
+import { CitizenPanel, lines } from './citizen-panel';
+import { CitizenSearch } from './citizen-search';
+import { CitizensGraph } from './citizens-graph';
+import { card, controlButton, element } from './elements';
 
-function element<TagName extends keyof HTMLElementTagNameMap>(tagName: TagName, className: string, text?: string): HTMLElementTagNameMap[TagName] {
-  const created = document.createElement(tagName);
-  created.className = className;
-  if (text !== undefined) created.textContent = text;
-  return created;
-}
+const KIND_LABELS: Readonly<Record<LinkKind, string>> = { friends: 'Friends', family: 'Family' };
+/** As in styles/citizens.css: the panel comes up from the bottom. */
+const NARROW_SCREEN = '(max-width: 760px)';
 
 /** What the time controls do. */
 export interface TimeControls {
@@ -25,41 +29,35 @@ export interface TimeControls {
 /** Everything the page shows. */
 export interface CitizensPageState {
   citizens: Citizens;
+  history: CitizensHistory;
   dateText: string;
   isPlaying: boolean;
   /** Whether what happens here is saved with a city. */
   isSaved: boolean;
 }
 
-interface ListEntry {
-  button: HTMLButtonElement;
-  name: string;
-  age: HTMLElement;
-  status: HTMLElement;
-}
-
 export class CitizensScreen {
+  readonly graph: CitizensGraph;
   private citizens: Citizens | null = null;
-  private selectedId: string | null = null;
-  private readonly count = element('span', 'citizens-summary');
+  private seed: number | null = null;
+  private monthsLived = 0;
+  /** Whose details are open, and the last that was known of them. */
+  private open: { id: string; view: CitizenView } | null = null;
   private readonly date = element('b', 'citizens-date');
   private readonly unsavedNote = element('p', 'citizens-unsaved', 'Not saved: there is no saved city yet. Open the map first.');
   private readonly playButton: HTMLButtonElement;
   private readonly pauseButton: HTMLButtonElement;
-  private readonly search = element('input', 'citizens-search');
-  private readonly list = element('nav', 'citizens-list');
-  private readonly noMatch = element('p', 'citizens-empty', 'Nobody by that name.');
-  private readonly listEntries = new Map<string, ListEntry>();
-  private readonly article = element('article', 'citizen');
-  private readonly heading = element('div', 'citizen-heading');
-  private readonly columns = element('div', 'citizen-columns');
-  private readonly related = card('Family and friends');
-  /** What each part of the page shows now, to redraw it only when that changes. */
-  private readonly shown = new Map<HTMLElement, string>();
+  private readonly search = new CitizenSearch((id) => { this.goTo(id); });
+  private readonly settings = element('div', 'legend-settings');
+  private readonly changes = element('div', 'last-month');
+  private readonly numbers = element('tbody', '');
+  private readonly stage = element('div', 'graph-stage');
+  private readonly panel = new CitizenPanel({ goTo: (id) => { this.goTo(id); }, close: () => { this.close(); } });
 
   constructor(root: HTMLElement, controls: TimeControls) {
     this.playButton = controlButton('Play', () => { controls.play(); });
     this.pauseButton = controlButton('Pause', () => { controls.pause(); });
+    this.graph = new CitizensGraph({ open: (id) => { this.openDetails(id); }, clickEmpty: () => { this.close(); } }, this.panel.element);
 
     const header = element('header', 'citizens-header');
     const backLink = element('a', 'citizens-back', 'Back to the map');
@@ -74,229 +72,133 @@ export class CitizensScreen {
       controlButton('+1 month', () => { controls.live(1); }),
       controlButton('+1 year', () => { controls.live(12); }),
     );
-    header.append(backLink, element('h1', 'citizens-page-title', 'Citizens'), this.count, time);
+    header.append(backLink, element('h1', 'citizens-page-title', 'Citizens'), time);
 
-    this.list.setAttribute('aria-label', 'Everyone in the city');
-    this.search.type = 'search';
-    this.search.placeholder = 'Name';
-    this.search.setAttribute('aria-label', 'Search by name');
-    this.search.addEventListener('input', () => { this.showMatches(); });
-    this.noMatch.hidden = true;
     const side = element('div', 'citizens-side');
-    side.append(this.search, this.noMatch, this.list);
-    this.related.classList.add('related-card');
-    this.article.append(this.heading, this.columns, this.related);
-    const body = element('div', 'citizens-body');
-    body.append(side, this.article);
+    side.append(this.legend(), card('Last month', this.changes), card('Numbers', this.table()));
+    const fit = controlButton('Fit everything', () => { this.graph.fit(); });
+    fit.classList.add('graph-fit');
+    this.stage.append(this.graph.linesCanvas, this.graph.canvas, this.graph.tooltip, fit, this.panel.element);
+    const body = element('div', 'citizens-layout');
+    body.append(this.search.element, side, this.stage);
     root.replaceChildren(header, this.unsavedNote, body);
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !this.search.clear()) this.close();
+    });
   }
 
   show(state: CitizensPageState): void {
-    const { citizens } = state;
+    const { citizens, history } = state;
     this.citizens = citizens;
-    if (this.selectedId === null || !citizens.find(this.selectedId)) this.selectedId = citizens.all[0]?.id ?? null;
-    this.count.textContent = `${counted(citizens.count, 'citizen')} · ${counted(citizens.birthsLastYear, 'birth')} and ${counted(citizens.deathsLastYear, 'death')} in the last year`;
     this.date.textContent = state.dateText;
     this.playButton.setAttribute('aria-pressed', String(state.isPlaying));
     this.pauseButton.setAttribute('aria-pressed', String(!state.isPlaying));
     this.unsavedNote.hidden = state.isSaved;
-    this.showList(citizens);
-    this.showCitizen(citizens);
+
+    // In another city the same id belongs to someone else.
+    if (citizens.seed !== this.seed || citizens.monthsLived < this.monthsLived) this.close();
+    this.seed = citizens.seed;
+    this.monthsLived = citizens.monthsLived;
+
+    const { now, aYearAgo, lastMonth } = history;
+    this.changes.replaceChildren(lastMonth ? lines(changeLines(lastMonth)) : element('p', 'citizens-empty', 'No month has passed since you opened the page.'));
+    this.numbers.replaceChildren(...now ? numberRows(now, aYearAgo).map((row) => {
+      const line = element('tr', '');
+      const label = element('th', '', row.label);
+      label.scope = 'row';
+      line.append(label, element('td', 'number-now', row.now), element('td', '', row.aYearAgo), element('td', '', row.change));
+      return line;
+    }) : []);
+    this.search.show(citizens);
+    this.graph.show(citizens);
+    this.showOpen();
   }
 
-  private select(id: string): void {
-    this.selectedId = id;
-    if (!this.citizens) return;
-    this.showList(this.citizens);
-    this.showCitizen(this.citizens);
+  /** Open someone's details, and move the graph to them. */
+  private goTo(id: string): void {
+    this.openDetails(id);
+    this.graph.goTo(id);
   }
 
-  /** Go to someone named on the page: they may be anywhere in the list, or not match the search. */
-  private open(id: string): void {
-    this.search.value = '';
-    this.showMatches();
-    this.select(id);
-    const button = this.listEntries.get(id)?.button;
-    button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    button?.focus();
+  private openDetails(id: string): void {
+    const citizen = this.citizens?.find(id);
+    if (!this.citizens || !citizen) return;
+    this.open = { id, view: citizenView(citizen, this.citizens) };
+    this.showOpen();
+    this.graph.select(id);
+    this.panel.focus();
+    // The panel covers the bottom of the window, so the graph has to be at the top of it.
+    if (window.matchMedia(NARROW_SCREEN).matches) this.stage.scrollIntoView({ block: 'start' });
   }
 
-  private showList(citizens: Citizens): void {
-    for (const [id, entry] of this.listEntries) {
-      if (citizens.find(id)) continue;
-      entry.button.remove();
-      this.listEntries.delete(id);
+  /** The open details as they are now. Of someone who has died, the last there were. */
+  private showOpen(): void {
+    const { citizens, open } = this;
+    if (!citizens || !open) return;
+    const citizen = citizens.find(open.id);
+    if (citizen) open.view = citizenView(citizen, citizens);
+    else open.view = { ...open.view, related: open.view.related.map((group) => ({ ...group, citizens: group.citizens.map((link) => citizens.find(link.id) ? link : { ...link, together: undefined, hasDied: true }) })) };
+    this.panel.show(open.view, !citizen);
+  }
+
+  private close(): void {
+    if (!this.open) return;
+    this.open = null;
+    const hadFocus = this.panel.element.contains(document.activeElement);
+    this.panel.hide();
+    this.graph.select(null);
+    if (hadFocus) this.graph.canvas.focus({ preventScroll: true });
+  }
+
+  /** The two kinds of line, each with its switch, and what the dots' colours mean. */
+  private legend(): HTMLElement {
+    const kinds = element('div', 'legend-kinds');
+    for (const kind of LINK_KINDS) {
+      const label = element('label', 'legend-kind');
+      const box = element('input', 'legend-switch');
+      box.type = 'checkbox';
+      box.setAttribute('role', 'switch');
+      box.checked = true;
+      box.addEventListener('change', () => { this.graph.setKindShown(kind, box.checked); });
+      label.append(box, element('i', `swatch-line link-${kind}`), KIND_LABELS[kind]);
+      kinds.append(label);
     }
-    for (const citizen of citizens.all) {
-      const summary = citizenSummary(citizen);
-      let entry = this.listEntries.get(summary.id);
-      // After a new city, the same id can belong to someone else.
-      if (entry?.name !== summary.name) {
-        const fresh = this.listEntry(summary);
-        if (entry) entry.button.replaceWith(fresh.button);
-        else this.list.append(fresh.button);
-        this.listEntries.set(summary.id, fresh);
-        entry = fresh;
-      }
-      entry.age.textContent = summary.age;
-      entry.status.className = statusClass(summary);
-      entry.status.textContent = summary.status;
-      if (summary.id === this.selectedId) entry.button.setAttribute('aria-current', 'true');
-      else entry.button.removeAttribute('aria-current');
-    }
-    this.showMatches();
+    const label = element('label', 'legend-colour', 'Colour dots by');
+    const choice = element('select', 'legend-choice');
+    const option = (value: string, text: string) => {
+      const created = element('option', '', text);
+      created.value = value;
+      return created;
+    };
+    choice.append(option('', 'None'), ...TRAIT_NAMES.map((trait) => option(trait, TRAIT_LABELS[trait])));
+    choice.addEventListener('change', () => { this.colourBy(TRAIT_NAMES.find((trait) => trait === choice.value) ?? null); });
+    label.append(choice);
+    this.settings.hidden = true;
+    return card('Legend', kinds, label, this.settings);
   }
 
-  /** Only the names with the search text in them. */
-  private showMatches(): void {
-    const wanted = this.search.value.trim().toLowerCase();
-    let matches = 0;
-    for (const { button, name } of this.listEntries.values()) {
-      button.hidden = !name.toLowerCase().includes(wanted);
-      if (!button.hidden) matches++;
-    }
-    this.noMatch.hidden = matches > 0;
+  private colourBy(trait: TraitName | null): void {
+    this.graph.setColourBy(trait);
+    this.settings.hidden = trait === null;
+    this.settings.replaceChildren(...trait ? settingNames(trait).map((name, position) => {
+      const entry = element('span', 'legend-setting');
+      entry.append(element('i', `swatch-dot setting-${String(position + 1)}`), name);
+      return entry;
+    }) : []);
   }
 
-  private listEntry(view: CitizenSummary): ListEntry {
-    const button = element('button', 'citizens-list-button');
-    button.type = 'button';
-    button.dataset.citizen = view.id;
-    const age = element('span', 'citizens-list-age');
-    const status = element('span', '');
-    const text = element('span', 'citizens-list-text');
-    text.append(element('b', 'citizens-list-name', view.name), age);
-    button.append(text, status);
-    button.addEventListener('click', () => { this.select(view.id); });
-    return { button, name: view.name, age, status };
+  private table(): HTMLElement {
+    const table = element('table', 'numbers');
+    const head = element('thead', '');
+    const line = element('tr', '');
+    line.append(element('td', ''), ...['Now', 'A year ago', 'Change'].map((title) => {
+      const cell = element('th', '', title);
+      cell.scope = 'col';
+      return cell;
+    }));
+    head.append(line);
+    table.append(head, this.numbers);
+    return table;
   }
-
-  private showCitizen(citizens: Citizens): void {
-    const citizen = this.selectedId === null ? undefined : citizens.find(this.selectedId);
-    this.article.hidden = !citizen;
-    if (!citizen) return;
-    const view = citizenView(citizen, citizens);
-    this.article.setAttribute('aria-label', view.name);
-    this.redraw(this.heading, [view.name, view.age, view.status], () => {
-      const title = element('div', 'citizen-title');
-      title.append(element('h2', 'citizen-name', view.name), element('span', 'citizen-age', view.age));
-      return [title, element('span', statusClass(view), view.status)];
-    });
-    this.redraw(this.columns, [view.facts, view.desires, view.lastMonth, view.listening, view.traits], () => [
-      card('About', lines([...view.facts, ...view.desires])),
-      column(
-        card('Last month', view.lastMonth.length ? lines(view.lastMonth) : element('p', 'citizens-empty', 'No month has passed yet.')),
-        card('Listens to', shares(view.listening)),
-      ),
-      card('Traits', ...view.traits.map(traitRow)),
-    ]);
-    this.redraw(this.related, view.related, () => view.related.map((group) => this.relatedGroup(group)));
-  }
-
-  private redraw(part: HTMLElement, content: unknown, draw: () => HTMLElement[]): void {
-    const key = JSON.stringify(content);
-    if (this.shown.get(part) === key) return;
-    this.shown.set(part, key);
-    part.replaceChildren(...draw());
-  }
-
-  /** "Friends", with a button for each name. */
-  private relatedGroup({ label, citizens }: CitizenView['related'][number]): HTMLElement {
-    const group = element('div', `related-group related-${label.toLowerCase()}`);
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', label);
-    const names = element('div', 'related-names');
-    for (const link of citizens) names.append(this.relatedName(link));
-    if (citizens.length === 0) names.append(element('span', 'citizens-empty', 'None'));
-    const title = element('h3', 'citizen-card-title', label);
-    if (citizens.some(({ together }) => together !== undefined)) title.append(element('span', 'related-note', ' time together'));
-    group.append(title, names);
-    return group;
-  }
-
-  /** A button to go to someone living, and plain text for someone who has died. */
-  private relatedName({ id, name, relation, together, hasDied }: CitizenLink): HTMLElement {
-    const notes = [relation, together, hasDied ? 'died' : undefined].filter((note) => note !== undefined);
-    const note = element('span', 'related-note', notes.length > 0 ? ` ${notes.join(', ')}` : '');
-    if (hasDied) {
-      const text = element('span', 'related-name related-died', name);
-      text.append(note);
-      return text;
-    }
-    const button = element('button', 'related-name', name);
-    button.append(note);
-    button.type = 'button';
-    button.addEventListener('click', () => { this.open(id); });
-    return button;
-  }
-}
-
-/** "1 birth", "200 citizens". */
-function counted(count: number, what: string): string {
-  return `${count.toLocaleString('en-US')} ${what}${count === 1 ? '' : 's'}`;
-}
-
-function controlButton(label: string, onPress: () => void): HTMLButtonElement {
-  const button = element('button', 'citizens-control', label);
-  button.type = 'button';
-  button.addEventListener('click', onPress);
-  return button;
-}
-
-function statusClass(view: CitizenSummary): string {
-  return `status-tag status-${view.statusKey}`;
-}
-
-function card(title: string, ...children: HTMLElement[]): HTMLElement {
-  const box = element('section', 'citizen-card');
-  box.setAttribute('aria-label', title);
-  box.append(element('h3', 'citizen-card-title', title), ...children);
-  return box;
-}
-
-function column(...cards: HTMLElement[]): HTMLElement {
-  const box = element('div', 'citizen-column');
-  box.append(...cards);
-  return box;
-}
-
-/** Side by side: each name with its share under it. */
-function shares(values: readonly LabelledValue[]): HTMLElement {
-  const box = element('dl', 'citizen-shares');
-  for (const { label, value } of values) {
-    const share = element('div', 'citizen-share');
-    share.append(element('dt', 'citizen-share-label', label), element('dd', 'citizen-line-value', value));
-    box.append(share);
-  }
-  return box;
-}
-
-/** One line for each: the name on the left, what it is on the right. */
-function lines(values: readonly LabelledValue[]): HTMLElement {
-  const box = element('dl', 'citizen-lines');
-  for (const { label, value } of values) {
-    const line = element('div', 'citizen-line');
-    line.append(element('dt', 'citizen-line-label', label), element('dd', 'citizen-line-value', value));
-    box.append(line);
-  }
-  return box;
-}
-
-/** A trait: one bar split three ways, with each setting under it: how much now, and the change since birth. */
-function traitRow(trait: TraitView): HTMLElement {
-  const row = element('div', 'trait-row');
-  const bar = element('div', 'trait-bar');
-  bar.setAttribute('role', 'img');
-  bar.setAttribute('aria-label', `${trait.label}: ${trait.settings.map((setting) => `${setting.label} ${setting.text}`).join(', ')}`);
-  const legend = element('div', 'trait-legend');
-  trait.settings.forEach((setting, position) => {
-    const segment = element('i', `trait-segment trait-segment-${String(position + 1)}`);
-    segment.style.flexGrow = String(setting.percentage);
-    if (setting.percentage > 0) bar.append(segment);
-    const entry = element('span', 'trait-setting');
-    entry.append(`${setting.label} `, element('b', `trait-share-${String(position + 1)}`, setting.text), element('span', 'trait-change', ` ${setting.change}`));
-    legend.append(entry);
-  });
-  row.append(element('span', 'trait-label', trait.label), bar, legend);
-  return row;
 }

@@ -6,6 +6,7 @@
 
 import type { SaveBackend } from '../save-game';
 import { Citizens } from './citizens';
+import { CitizensHistory } from './citizens-history';
 
 /** While playing, a month passes this often. */
 export const PLAY_MILLISECONDS_PER_MONTH = 1_000;
@@ -13,6 +14,8 @@ export const PLAY_MILLISECONDS_PER_MONTH = 1_000;
 export class CitizensClock {
   /** The citizens as last read or lived. */
   readonly citizens = new Citizens();
+  /** The months seen since the page was opened. */
+  readonly history = new CitizensHistory();
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastStep: Promise<void> = Promise.resolve();
   private stepsWaiting = 0;
@@ -39,6 +42,7 @@ export class CitizensClock {
       const saved = await this.backend?.loadCitizens() ?? null;
       this.saved = saved !== null;
       if (saved) this.take(saved.citizens);
+      this.history.remember(this.citizens);
     });
   }
 
@@ -47,11 +51,11 @@ export class CitizensClock {
     return this.inTurn(async () => {
       const wasSaved = await this.backend?.updateCitizens((saved) => {
         this.take(saved.citizens);
-        this.citizens.live(months);
+        this.pass(months);
         return this.citizens.snapshot();
       }) ?? false;
       this.saved = wasSaved;
-      if (!wasSaved) this.citizens.live(months);
+      if (!wasSaved) this.pass(months);
     });
   }
 
@@ -79,6 +83,14 @@ export class CitizensClock {
   async finish(): Promise<void> {
     this.pause();
     await this.lastStep;
+  }
+
+  private pass(months: number): void {
+    this.history.remember(this.citizens);
+    for (let month = 0; month < months; month++) {
+      this.citizens.live(1);
+      this.history.remember(this.citizens);
+    }
   }
 
   private take(saved: unknown): void {

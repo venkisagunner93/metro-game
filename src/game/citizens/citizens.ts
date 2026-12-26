@@ -57,6 +57,11 @@ export class Citizens {
     return this.state.citizens.length;
   }
 
+  /** The city's own number, set once. */
+  get seed(): number {
+    return this.state.seed;
+  }
+
   /** Months lived since the city started. */
   get monthsLived(): number {
     return this.state.monthsLived;

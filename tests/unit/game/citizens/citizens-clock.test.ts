@@ -23,6 +23,12 @@ function livedFor(months: number): { citizens: unknown } {
   return { citizens: citizens.snapshot() };
 }
 
+function livedCount(months: number): number {
+  const citizens = new Citizens(() => 1);
+  citizens.live(months);
+  return citizens.count;
+}
+
 describe('CitizensClock', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
@@ -69,6 +75,19 @@ describe('CitizensClock', () => {
     expect(await backend.loadCitizens()).toEqual(livedFor(3));
     // Play, three months, pause.
     expect(changes).toBe(5);
+  });
+
+  it('remembers every month it lives, a whole year at once too', async () => {
+    const { backend } = await savedCity();
+    const clock = new CitizensClock(backend, () => undefined);
+    await clock.refresh();
+    await clock.live(1);
+    expect(clock.history.lastMonth).not.toBeNull();
+    expect(clock.history.aYearAgo).toBeNull();
+    await clock.live(12);
+    expect(clock.history.aYearAgo?.citizens).toBe(livedCount(1));
+    await clock.live(1);
+    expect(clock.history.aYearAgo?.citizens).toBe(livedCount(2));
   });
 
   it('still lives, unsaved, when there is no saved city', async () => {
