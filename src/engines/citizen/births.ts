@@ -1,15 +1,13 @@
 /* Births: which couples have a child this month, and what the child is like. */
 
-import { pickOne, randomBetween, type RandomSource } from '../../model/shared/random';
+import { randomBetween, type RandomSource } from '../../model/shared/random';
 import { happens } from './chance';
-import type { Citizen, Sex } from './citizen';
+import type { Citizen } from './citizen';
 import { isAged, type LivingCitizens } from './living-citizens';
 import { cents } from './money';
 import type { MonthSettings } from './month-settings';
-import namesFile from './names.json';
+import { randomName, randomSex } from './random-citizen';
 import { percentageOf, traitsFrom } from './traits';
-
-const NAMES: Readonly<Record<Sex, readonly string[]>> = namesFile;
 
 /** Returns how many were born. `leftOver` is each citizen's cents left after this month's bills. */
 export function haveChildren(living: LivingCitizens, leftOver: ReadonlyMap<string, number>, settings: MonthSettings, random: RandomSource): number {
@@ -21,11 +19,17 @@ export function haveChildren(living: LivingCitizens, leftOver: ReadonlyMap<strin
     if (!isAged(mother, settings.parentAges) || !isAged(father, settings.parentAges)) continue;
     if ((leftOver.get(mother.id) ?? 0) + (leftOver.get(father.id) ?? 0) < cents(settings.childCostPerMonth)) continue;
     if (living.living([...mother.children, ...father.children]).some((child) => child.ageMonths < settings.monthsBetweenBirths)) continue;
-    if (!happens(random, settings.childChancePercent)) continue;
+    if (!happens(random, childChancePercent(mother, father, settings))) continue;
     living.addNewborn(newborn(living.newId('citizen'), mother, father, settings, random), [mother, father]);
     births++;
   }
   return births;
+}
+
+/** The stingier the two are, the less likely. */
+export function childChancePercent(mother: Citizen, father: Citizen, settings: MonthSettings): number {
+  const stingyPercent = (mother.traits.moneyHabit.stingy + father.traits.moneyHabit.stingy) / 2;
+  return settings.childChancePercent * (100 - stingyPercent) / 100;
 }
 
 function newborn(id: string, mother: Citizen, father: Citizen, settings: MonthSettings, random: RandomSource): Citizen {
@@ -39,6 +43,7 @@ function newborn(id: string, mother: Citizen, father: Citizen, settings: MonthSe
     name: randomName(sex, random),
     sex,
     ageMonths: 0,
+    arrivedMonth: null,
     address: mother.address && { ...mother.address },
     traits,
     birthTraits: traits,
@@ -54,12 +59,4 @@ function newborn(id: string, mother: Citizen, father: Citizen, settings: MonthSe
     siblings: [],
     family: [],
   };
-}
-
-export function randomSex(random: RandomSource): Sex {
-  return happens(random, 50) ? 'female' : 'male';
-}
-
-export function randomName(sex: Sex, random: RandomSource): string {
-  return pickOne(random, NAMES[sex]);
 }

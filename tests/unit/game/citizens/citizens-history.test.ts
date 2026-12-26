@@ -44,18 +44,19 @@ describe('the months a page has seen', () => {
 });
 
 describe('what changed in a month', () => {
-  it('is who was born and died, which friendships began and ended, and who became a couple', () => {
+  it('is who was born, moved here and died, which friendships began and ended, and who became a couple', () => {
     const [a, b, c, d, e] = FIVE;
     if (!a || !b || !c || !d || !e) throw new Error('expected five');
-    // C has died, D and E are a couple now, A and D fell out, A and E became friends, and F was born to D.
+    // C has died, D and E are a couple now, A and D fell out, A and E became friends, F was born to D, and G moved here.
     const after = [
       citizenLike(a, { children: [], family: [], friends: ['E'] }),
       citizenLike(b, { children: [], family: [] }),
       citizenLike(d, { friends: [], partner: 'E', children: ['F'], family: ['F'] }),
       citizenLike(e, { friends: ['A'], partner: 'D' }),
       citizenLike(MAYA, { id: 'F', name: 'Fay', family: ['D'] }),
+      citizenLike(MAYA, { id: 'G', name: 'Gus', arrivedMonth: 6 }),
     ];
-    expect(changesBetween(FIVE, after)).toEqual({ born: ['Fay'], died: ['C'], newFriendships: 1, endedFriendships: 1, newCouples: [['D', 'E']] });
-    expect(changesBetween(after, after)).toEqual({ born: [], died: [], newFriendships: 0, endedFriendships: 0, newCouples: [] });
+    expect(changesBetween(FIVE, after)).toEqual({ born: ['Fay'], arrived: ['Gus'], died: ['C'], newFriendships: 1, endedFriendships: 1, newCouples: [['D', 'E']] });
+    expect(changesBetween(after, after)).toEqual({ born: [], arrived: [], died: [], newFriendships: 0, endedFriendships: 0, newCouples: [] });
   });
 });

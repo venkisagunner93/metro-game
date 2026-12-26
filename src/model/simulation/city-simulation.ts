@@ -64,7 +64,12 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 /** "Mar 1, Year 1" for a day number. */
 export function calendarDate(day: number): string {
   const monthName = MONTH_NAMES[Math.floor(day / DAYS_PER_MONTH) % 12] ?? 'Jan';
-  return `${monthName} ${String((day % DAYS_PER_MONTH) + 1)}, Year ${String(Math.floor(day / 360) + 1)}`;
+  return `${monthName} ${String((day % DAYS_PER_MONTH) + 1)}, Year ${String(yearOf(day))}`;
+}
+
+/** The year a day is in: the city starts in year 1. */
+export function yearOf(day: number): number {
+  return Math.floor(day / (12 * DAYS_PER_MONTH)) + 1;
 }
 
 export class CitySimulation {

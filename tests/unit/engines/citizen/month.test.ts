@@ -6,11 +6,11 @@ import { liveOneMonth, PLACEHOLDER_JOB, professionOf } from '../../../../src/eng
 import { MONTH_SETTINGS, rentFor, salaryFor } from '../../../../src/engines/citizen/month-settings';
 import { statusFrom } from '../../../../src/engines/citizen/status';
 import { SeededRandom } from '../../../../src/model/shared/random';
-import { cityOf, homeOf, IDLE, MAYA, OMAR } from './test-citizens';
+import { cityOf, homeOf, IDLE, MAYA, NOBODY_ARRIVES, OMAR } from './test-citizens';
 
 function live(citizens: readonly Citizen[], months: number): Citizen[] {
   let state = cityOf(citizens);
-  for (let month = 0; month < months; month++) state = liveOneMonth(state).state;
+  for (let month = 0; month < months; month++) state = liveOneMonth(state, NOBODY_ARRIVES).state;
   return state.citizens;
 }
 
@@ -21,7 +21,7 @@ function only<Item>(items: readonly Item[]): Item {
 }
 
 function monthOf(citizen: Citizen): { citizen: Citizen; money: MoneyRecord } {
-  const result = liveOneMonth(cityOf([citizen]));
+  const result = liveOneMonth(cityOf([citizen]), NOBODY_ARRIVES);
   return { citizen: only(result.state.citizens), money: only(result.money) };
 }
 
@@ -99,7 +99,7 @@ describe('a month', () => {
   });
 
   it('uses savings when the salary does not cover food and rent, with nothing for extras', () => {
-    const result = liveOneMonth(cityOf([{ ...MAYA, wealth: 1000 }]), { ...MONTH_SETTINGS, salaryPerMonth: 1000 });
+    const result = liveOneMonth(cityOf([{ ...MAYA, wealth: 1000 }]), { ...NOBODY_ARRIVES, salaryPerMonth: 1000 });
     expect(only(result.money)).toMatchObject({ income: 1000, tax: 100, food: 600, rent: 900, extras: 0, unpaid: 0, wealthChange: -600 });
     expect(only(result.state.citizens).wealth).toBe(400);
   });
@@ -113,7 +113,7 @@ describe('a month', () => {
   });
 
   it('keeps money exact to the cent', () => {
-    const result = liveOneMonth(cityOf([MAYA]), { ...MONTH_SETTINGS, salaryPerMonth: 2000.33, rentPerMonth: 899.99 });
+    const result = liveOneMonth(cityOf([MAYA]), { ...NOBODY_ARRIVES, salaryPerMonth: 2000.33, rentPerMonth: 899.99 });
     // 2000.33 - 200.03 - 600 - 899.99 = 300.31 left; 86% of it is 258.2666.
     expect(only(result.money)).toMatchObject({ tax: 200.03, extras: 258.27, wealthChange: 42.04 });
     expect(only(live([{ ...MAYA, wealth: 0.1 }], 3)).wealth).toBe(126.1);
@@ -185,6 +185,7 @@ function randomCitizens(count: number, seed: number): Citizen[] {
       id: `citizen-${String(position)}`,
       name: `Citizen ${String(position)}`,
       ageMonths: Math.floor(random.next() * 80 * 12),
+      arrivedMonth: null,
       address: random.next() < 0.8 ? homeOf(String(position)) : null,
       sex: random.next() < 0.5 ? 'female' : 'male',
       traits,
@@ -220,7 +221,7 @@ describe('200 citizens over 120 months', () => {
       for (const after of result.state.citizens) {
         const earlier = before.get(after.id);
         const record = money.get(after.id);
-        // Born this month.
+        // Born this month, or just arrived.
         if (!earlier || !record) continue;
         const label = `${after.id}, month ${String(month)}`;
         const expected = inCents(earlier.wealth) + inCents(record.income) - inCents(record.tax) - inCents(record.food) - inCents(record.rent) - inCents(record.extras)

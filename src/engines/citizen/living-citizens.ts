@@ -82,9 +82,9 @@ export class LivingCitizens {
     for (const member of this.householdOf(citizen)) member.address = address && { ...address };
   }
 
-  /** A home nobody has lived in, in the same district as this citizen. */
-  newHomeFor(citizen: Citizen): Address {
-    return { districtId: citizen.address?.districtId ?? PLACEHOLDER_DISTRICT_ID, buildingId: this.newId('home') };
+  /** A home nobody has lived in, in the same district as this citizen, if one is given. */
+  newHomeFor(citizen?: Citizen): Address {
+    return { districtId: citizen?.address?.districtId ?? PLACEHOLDER_DISTRICT_ID, buildingId: this.newId('home') };
   }
 
   newId(kind: 'citizen' | 'home'): string {
@@ -93,17 +93,20 @@ export class LivingCitizens {
 
   /** Add a child to the city, and to the lists of everyone they are born into the family of. */
   addNewborn(child: Citizen, parents: readonly Citizen[]): void {
-    this.births = { ...this.births, [child.id]: { name: child.name, sex: child.sex, parents: parents.map((parent) => parent.id) } };
+    this.add(child, parents.map((parent) => parent.id));
     for (const other of this.all) {
       const relation = relationOf(child.id, other.id, this.births);
       if (relation) link(child, other, relation === 'sibling' ? 'siblings' : 'family');
     }
-    this.all.push(child);
-    this.byId.set(child.id, child);
     for (const parent of parents) {
       parent.children.push(child.id);
       this.addParent(child.id, parent);
     }
+  }
+
+  /** Add someone who moves here, and has nobody in the city. */
+  addNewcomer(newcomer: Citizen): void {
+    this.add(newcomer, []);
   }
 
   /** Take someone who died out of the city, and off everyone's lists. */
@@ -132,6 +135,12 @@ export class LivingCitizens {
   /** What the next month starts from. */
   stateAfter(before: CitizensState): CitizensState {
     return { seed: before.seed, monthsLived: before.monthsLived + 1, nextId: this.nextId, citizens: this.all, births: this.births };
+  }
+
+  private add(citizen: Citizen, parentIds: readonly string[]): void {
+    this.births = { ...this.births, [citizen.id]: { name: citizen.name, sex: citizen.sex, parents: parentIds } };
+    this.all.push(citizen);
+    this.byId.set(citizen.id, citizen);
   }
 
   private addParent(childId: string, parent: Citizen): void {

@@ -112,7 +112,7 @@ function liveACentury(seed: number): { after25Years: CitizensState; after50Years
       if (everSeen.has(id)) problems.push(`${id} was used before`);
       everSeen.add(id);
     }
-    if (result.state.citizens.length !== state.citizens.length + result.births - result.deaths) problems.push('births and deaths do not add up');
+    if (result.state.citizens.length !== state.citizens.length + result.births + result.newcomers - result.deaths) problems.push('births, newcomers and deaths do not add up');
     if (problems.length > 0) throw new Error(`Month ${String(month)}: ${problems.slice(0, 5).join('; ')}`);
     state = result.state;
     if (month === MONTHS / 4) after25Years = state;
@@ -151,6 +151,11 @@ export function describeCentury(seed: number): void {
 
     it('after 100 years, people still differ', () => {
       expect(spreadOf(century.after100Years.citizens)).toBeGreaterThan(8);
+    });
+
+    it('after 100 years, family links alone connect less than 90% of the city', () => {
+      const withoutFriends = century.after100Years.citizens.map((citizen) => ({ ...citizen, friends: [] }));
+      expect(linkNumbers(withoutFriends).inBiggestGroupPercent).toBeLessThan(90);
     });
 
     it('100 to 1000 citizens are left', () => {

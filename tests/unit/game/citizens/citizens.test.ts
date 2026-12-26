@@ -4,7 +4,7 @@ import { desiresOf } from '../../../../src/engines/citizen/desires';
 import { statusFrom } from '../../../../src/engines/citizen/status';
 import { Citizens } from '../../../../src/game/citizens/citizens';
 import startingCitizensFile from '../../../../src/game/citizens/starting-citizens.json';
-import { educationAt } from '../../../../src/game/citizens/starting-city';
+import { educationAt } from '../../../../src/engines/citizen/random-citizen';
 import { ageText, citizenView, moneyText, signedText } from '../../../../src/game/citizens/citizen-view';
 
 describe('the starting citizens', () => {
@@ -105,7 +105,7 @@ describe('the starting citizens', () => {
       expect(citizens.birthsLastYear + citizens.deathsLastYear).toBe(0);
       expect(citizens.find('citizen-1')).toEqual({
         ...maya, ageMonths: 180, wealth: 504, address: { districtId: 'placeholder', buildingId: 'home-1' },
-        sex: 'female', birthTraits: maya.traits, friends: [], partner: null, children: [], siblings: [], family: [],
+        sex: 'female', birthTraits: maya.traits, arrivedMonth: null, friends: [], partner: null, children: [], siblings: [], family: [],
       });
       expect(citizens.find('citizen-2')).toMatchObject({ name: 'Omar', sex: 'male', address: elsewhere });
       expect(new Set(citizens.all.map((citizen) => citizen.address?.buildingId)).size).toBe(200);
@@ -180,12 +180,28 @@ describe('the starting citizens', () => {
     expect(citizens.find('citizen-1')).toMatchObject({ ageMonths: 180, experience: { 'general work': 12 } });
   });
 
-  it('count the births and deaths of the last twelve months only', () => {
+  it('from a save before there were newcomers have always been here', () => {
+    const citizens = new Citizens(() => 1);
+    citizens.live(3);
+    const saved = citizens.snapshot();
+    const older = {
+      ...saved,
+      citizens: saved.citizens.map((citizen) => Object.fromEntries(Object.entries(citizen).filter(([attribute]) => attribute !== 'arrivedMonth'))),
+      lastYear: saved.lastYear.map(({ births, deaths }) => ({ births, deaths })),
+    };
+    const restored = new Citizens();
+    restored.restore(older);
+    expect(restored.all.every(({ arrivedMonth }) => arrivedMonth === null)).toBe(true);
+    expect(restored.count).toBe(citizens.count);
+    expect(restored.newcomersLastYear).toBe(0);
+  });
+
+  it('count the births, newcomers and deaths of the last twelve months only', () => {
     const citizens = new Citizens(() => 3);
     let alive = citizens.count;
     for (let year = 1; year <= 5; year++) {
       citizens.live(12);
-      expect(citizens.count).toBe(alive + citizens.birthsLastYear - citizens.deathsLastYear);
+      expect(citizens.count).toBe(alive + citizens.birthsLastYear + citizens.newcomersLastYear - citizens.deathsLastYear);
       alive = citizens.count;
     }
     expect(citizens.snapshot().lastYear).toHaveLength(12);
@@ -217,6 +233,13 @@ describe('what the Citizens page shows for a citizen', () => {
       { label: 'Experience', value: 'None' },
     ]);
     expect(view.lastMonth).toEqual([]);
+  });
+
+  it('the year they arrived, for a newcomer', () => {
+    const arrivedIn = (arrivedMonth: number | null) => citizenView({ ...maya, arrivedMonth }, city).facts.find(({ label }) => label === 'Arrived')?.value;
+    expect(arrivedIn(null)).toBeUndefined();
+    // The city starts in March of year 1.
+    expect([1, 9, 10, 130].map(arrivedIn)).toEqual(['Year 1', 'Year 1', 'Year 2', 'Year 12']);
   });
 
   it('their work and last month\u2019s money once time has passed', () => {

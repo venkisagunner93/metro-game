@@ -7,10 +7,10 @@ import { MONTH_SETTINGS, type MonthSettings } from '../../../../src/engines/citi
 import { settingsOf, traitsFrom, percentageOf, TRAIT_NAMES, type CitizenTraits } from '../../../../src/engines/citizen/traits';
 import { SeededRandom, shuffled } from '../../../../src/model/shared/random';
 import { startingCity } from '../../../../src/game/citizens/starting-city';
-import { citizenLike, cityOf, homeOf, IDLE_TRAITS, MAYA, OMAR, WORKING } from './test-citizens';
+import { citizenLike, cityOf, homeOf, IDLE_TRAITS, MAYA, NOBODY_ARRIVES, OMAR, WORKING } from './test-citizens';
 
 const YEARS = 12;
-const NO_BIRTHS: MonthSettings = { ...MONTH_SETTINGS, childChancePercent: 0 };
+const NO_BIRTHS: MonthSettings = { ...NOBODY_ARRIVES, childChancePercent: 0 };
 
 const grownMaya = citizenLike(MAYA, { ...WORKING, ageMonths: 45 * YEARS });
 const grownOmar = citizenLike(OMAR, { ...WORKING, ageMonths: 45 * YEARS });

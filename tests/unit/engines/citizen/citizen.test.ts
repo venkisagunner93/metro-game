@@ -7,6 +7,7 @@ const MAYA: Citizen = {
   name: 'Maya',
   sex: 'female',
   ageMonths: 14 * 12,
+  arrivedMonth: null,
   address: { districtId: 'old-town', buildingId: 'building-1' },
   traits: {
     drive: { content: 10, measured: 20, riskTaker: 70 },
@@ -40,6 +41,7 @@ const OMAR: Citizen = {
   name: 'Omar',
   sex: 'male',
   ageMonths: 14 * 12,
+  arrivedMonth: null,
   address: { districtId: 'riverside', buildingId: 'building-2' },
   traits: {
     drive: { content: 70, measured: 25, riskTaker: 5 },
@@ -102,7 +104,7 @@ describe('creating a citizen', () => {
   it('keeps no desires: they come from the traits each time', () => {
     const maya = createCitizen(MAYA);
     expect(Object.keys(maya)).toEqual([
-      'id', 'name', 'sex', 'ageMonths', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
+      'id', 'name', 'sex', 'ageMonths', 'arrivedMonth', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
       'experience', 'wealth', 'health', 'friends', 'partner', 'children', 'siblings', 'family',
     ]);
     expect(desiresOf(maya.traits).study.value).toBe(-27.5);
@@ -176,6 +178,8 @@ describe('invalid data is rejected, naming the attribute', () => {
     expect(() => createCitizen(mayaWith({ ageMonths: -1 }))).toThrow(/^ageMonths: is -1, and must be a whole number, 0 or more/);
     expect(() => createCitizen(mayaWith({ ageMonths: 12.5 }))).toThrow(/^ageMonths:/);
     expect(createCitizen(mayaWith({ ageMonths: 0 })).ageMonths).toBe(0);
+    expect(() => createCitizen(mayaWith({ arrivedMonth: -1 }))).toThrow(/^arrivedMonth: is -1/);
+    expect(createCitizen(mayaWith({ arrivedMonth: 30 })).arrivedMonth).toBe(30);
   });
 
   it('a job without the status working', () => {

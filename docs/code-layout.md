@@ -40,9 +40,10 @@ src/
                          data (trait-flags.json). status.ts decides what they do from their
                          desires, and month.ts lives one month, step by step: bills.ts (money,
                          home by home), deaths.ts, meetings.ts (friends and couples),
-                         births.ts and influence.ts (people changing each other's traits, with
-                         who listens to whom in listening.json), with their numbers in
-                         month-settings.json. relatives.ts works out who is related from the birth
+                         births.ts, influence.ts (citizens changing each other's traits, with
+                         who listens to whom in listening.json) and newcomers.ts (who moves
+                         here), with their numbers in month-settings.json. random-citizen.ts
+                         makes a citizen by chance. relatives.ts works out who is related from the birth
                          record, which never forgets anyone, living-citizens.ts knows
                          who depends on whom and who lives where, and chance.ts draws each
                          month's random numbers from the city's seed

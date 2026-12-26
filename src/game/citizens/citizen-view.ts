@@ -10,6 +10,7 @@ import { listeningOf, SOURCES, togetherPercent, type Source } from '../../engine
 import { professionOf } from '../../engines/citizen/month';
 import type { Relation } from '../../engines/citizen/relatives';
 import { percentageOf, settingsOf, TRAIT_NAMES, type TraitName } from '../../engines/citizen/traits';
+import { DAYS_PER_MONTH, STARTING_DAY, yearOf } from '../../model/simulation/city-simulation';
 import type { Citizens, Relative } from './citizens';
 
 export const TRAIT_LABELS: Readonly<Record<TraitName, string>> = {
@@ -142,6 +143,7 @@ export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 
     ...citizenSummary(citizen),
     facts: [
       { label: 'Sex', value: capitalised(citizen.sex) },
+      ...citizen.arrivedMonth === null ? [] : [{ label: 'Arrived', value: `Year ${String(yearOf(STARTING_DAY + citizen.arrivedMonth * DAYS_PER_MONTH))}` }],
       { label: 'Address', value: addressText(citizen.address) },
       { label: 'Profession', value: citizen.job ? capitalised(professionOf(citizen.job)) : 'None' },
       { label: 'Education', value: EDUCATION_LABELS[citizen.education] },

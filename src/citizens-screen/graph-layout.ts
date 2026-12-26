@@ -74,17 +74,18 @@ export class GraphLayout {
   }
 
   /** The citizens and links as they are now. Those already there keep their places, and shift gently from
-      there. Someone new appears next to the first of `closeTo` who has a place. */
+      there. Someone new appears next to the first of `closeTo` who has a place, or else at the edge. */
   update(ids: readonly string[], links: readonly CitizenPair[], closeTo: (id: string) => readonly string[] = () => []): void {
     const places = ids.map((id) => this.placeOf(id));
     const isFirst = !places.some((place) => place !== undefined);
     const known = new Map(ids.flatMap((id, position) => places[position] ? [[id, places[position]]] : []));
+    const edge = Math.max(0, ...places.map((place) => place ? Math.hypot(place.x, place.y) : 0)) + CLOSEST_DOTS;
     ids.forEach((id, position) => {
       if (places[position]) return;
       const near = closeTo(id).map((other) => known.get(other)).find((place) => place !== undefined);
       // Each new one starts in a direction of its own, so that twins do not land on the same spot.
       const angle = position * GOLDEN_ANGLE;
-      const distance = near ? CLOSEST_DOTS : STARTING_SPACING * Math.sqrt((position + 0.5) / Math.PI);
+      const distance = near ? CLOSEST_DOTS : !isFirst ? edge : STARTING_SPACING * Math.sqrt((position + 0.5) / Math.PI);
       places[position] = { x: (near?.x ?? 0) + Math.cos(angle) * distance, y: (near?.y ?? 0) + Math.sin(angle) * distance };
       known.set(id, places[position]);
     });

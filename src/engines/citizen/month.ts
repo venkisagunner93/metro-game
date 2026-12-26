@@ -14,7 +14,8 @@
      8. influence                traits move towards the people close to them, and back towards the
                                  traits they were born with (influence.ts)
      9. status                   what they do next, from the desires their new traits give
-                                 (status.ts); someone with a job keeps it */
+                                 (status.ts); someone with a job keeps it
+    10. newcomers                citizens who move here (newcomers.ts) */
 
 import { payBills, type MoneyRecord } from './bills';
 import { haveChildren } from './births';
@@ -25,6 +26,7 @@ import { influence } from './influence';
 import { LivingCitizens, type CitizensState } from './living-citizens';
 import { driftApart, meet } from './meetings';
 import { MONTH_SETTINGS, type MonthSettings } from './month-settings';
+import { letArrive } from './newcomers';
 import { nextLevelAfter, statusWithoutJob } from './status';
 
 /** The one job there is until there are companies. */
@@ -38,6 +40,7 @@ export interface MonthResult {
   /** One for each citizen alive when the month began, in order: those who died in it too. */
   money: MoneyRecord[];
   births: number;
+  newcomers: number;
   deaths: number;
   /** Dollars that go to the city, from citizens who died with no partner and no children. */
   wealthWithoutHeir: number;
@@ -60,11 +63,13 @@ export function liveOneMonth(before: CitizensState, settings: MonthSettings = MO
   const births = haveChildren(living, bills.leftOver, settings, random);
   influence(living, settings);
   for (const citizen of living.all) citizen.status = citizen.job ? 'working' : statusWithoutJob(citizen.traits, citizen.education);
+  const newcomers = letArrive(living, before.monthsLived + 1, settings, random);
 
   return {
     state: living.stateAfter(before),
     money: [...bills.records.values()],
     births,
+    newcomers,
     deaths: deaths.count,
     wealthWithoutHeir: deaths.wealthWithoutHeir,
   };

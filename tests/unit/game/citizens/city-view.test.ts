@@ -28,8 +28,8 @@ describe('the table of numbers', () => {
 
 describe('last month in words', () => {
   it('names who it was about, and counts the friendships', () => {
-    const lines = changeLines({ born: ['Lina', 'Zain'], died: [], newFriendships: 12, endedFriendships: 0, newCouples: [['Maya', 'Omar']] });
-    expect(lines.map(({ label, value }) => `${label}: ${value}`)).toEqual(['Births: Lina, Zain', 'Deaths: None', 'New couples: Maya and Omar', 'New friendships: 12', 'Ended friendships: 0']);
+    const lines = changeLines({ born: ['Lina', 'Zain'], arrived: ['Hugo'], died: [], newFriendships: 12, endedFriendships: 0, newCouples: [['Maya', 'Omar']] });
+    expect(lines.map(({ label, value }) => `${label}: ${value}`)).toEqual(['Births: Lina, Zain', 'Newcomers: Hugo', 'Deaths: None', 'New couples: Maya and Omar', 'New friendships: 12', 'Ended friendships: 0']);
   });
 });
 

@@ -3,13 +3,13 @@ import type { Citizen } from '../../../../src/engines/citizen/citizen';
 import type { CitizensState } from '../../../../src/engines/citizen/living-citizens';
 import { alikePercent } from '../../../../src/engines/citizen/meetings';
 import { liveOneMonth } from '../../../../src/engines/citizen/month';
-import { MONTH_SETTINGS, type MonthSettings } from '../../../../src/engines/citizen/month-settings';
-import { citizenLike, cityOf, homeOf, MAYA, OMAR, WORKING } from './test-citizens';
+import type { MonthSettings } from '../../../../src/engines/citizen/month-settings';
+import { citizenLike, cityOf, homeOf, MAYA, NOBODY_ARRIVES, OMAR, WORKING } from './test-citizens';
 
 const YEARS = 12;
 const ALWAYS = { manAndWoman: 100, sameSex: 100 };
 const NEVER = { manAndWoman: 0, sameSex: 0 };
-const NEVER_DRIFT: MonthSettings = { ...MONTH_SETTINGS, losesTouchPercent: 0, childChancePercent: 0 };
+const NEVER_DRIFT: MonthSettings = { ...NOBODY_ARRIVES, losesTouchPercent: 0, childChancePercent: 0 };
 const EAGER: MonthSettings = { ...NEVER_DRIFT, coupleChancePercent: ALWAYS, friendsCoupleChancePercent: ALWAYS };
 const NO_COUPLES: MonthSettings = { ...NEVER_DRIFT, coupleChancePercent: NEVER, friendsCoupleChancePercent: NEVER };
 

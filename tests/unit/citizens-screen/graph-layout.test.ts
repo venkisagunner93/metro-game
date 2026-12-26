@@ -56,15 +56,20 @@ describe('the graph\u2019s layout', () => {
     expect(average(lengths('family'))).toBeLessThan(anyTwo * 0.25);
   });
 
-  it('keeps the dots in place when time passes, shifts them gently, and starts newborns by a parent', () => {
+  it('keeps the dots in place when time passes, shifts them gently, and starts newborns by a parent and newcomers at the edge', () => {
     const later = new GraphLayout();
     settledLayout(city, later);
     const before = new Map(ids.map((id) => [id, later.placeOf(id)]));
     const next = laterCity(city, 12);
     const parents = (child: string) => next.all.filter(({ children }) => children.includes(child)).map(({ id }) => id);
     later.update(next.all.map(({ id }) => id), linksBetween(next.all), parents);
-    const born = next.all.filter(({ id }) => !before.has(id));
-    expect(born.length).toBeGreaterThan(0);
+    const added = next.all.filter(({ id }) => !before.has(id));
+    const born = added.filter(({ arrivedMonth }) => arrivedMonth === null);
+    const arrived = added.filter(({ arrivedMonth }) => arrivedMonth !== null);
+    expect(Math.min(born.length, arrived.length)).toBeGreaterThan(0);
+    const fromMiddle = (id: string) => Math.hypot(later.placeOf(id)?.x ?? 0, later.placeOf(id)?.y ?? 0);
+    const furthest = Math.max(...next.all.filter(({ id }) => before.has(id)).map(({ id }) => fromMiddle(id)));
+    for (const { id } of arrived) expect(fromMiddle(id)).toBeGreaterThan(furthest);
     for (const { id } of born) expect(Math.min(...parents(id).map((parent) => distance(later, id, parent)))).toBeLessThanOrEqual(CLOSEST_DOTS + 0.001);
     for (const { id } of next.all) if (before.has(id)) expect(later.placeOf(id)).toEqual(before.get(id));
     later.step();

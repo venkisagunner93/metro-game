@@ -16,6 +16,8 @@
   "mostFriends": 10,
   "losesTouchPercent": 1,
   "parentAges": { "from": 20, "to": 39 },
+  "newcomersPerYear": 4,
+  "newcomerAges": { "from": 18, "to": 39 },
   "childChancePercent": 4,
   "monthsBetweenBirths": 12,
   "childTraitDifference": 30,

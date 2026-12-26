@@ -38,10 +38,11 @@ export function numberRows(now: LinkNumbers, aYearAgo: LinkNumbers | null): Numb
 }
 
 /** What happened last month: names where there are few, a count where there are many. */
-export function changeLines({ born, died, newFriendships, endedFriendships, newCouples }: MonthChanges): LabelledValue[] {
+export function changeLines({ born, arrived, died, newFriendships, endedFriendships, newCouples }: MonthChanges): LabelledValue[] {
   const names = (list: readonly string[]) => list.length > 0 ? list.join(', ') : 'None';
   return [
     { label: 'Births', value: names(born) },
+    { label: 'Newcomers', value: names(arrived) },
     { label: 'Deaths', value: names(died) },
     { label: 'New couples', value: names(newCouples.map((couple) => couple.join(' and '))) },
     { label: 'New friendships', value: String(newFriendships) },

@@ -2,6 +2,7 @@
 
 import { createCitizen, type Citizen } from '../../../../src/engines/citizen/citizen';
 import type { CitizensState } from '../../../../src/engines/citizen/living-citizens';
+import { MONTH_SETTINGS, type MonthSettings } from '../../../../src/engines/citizen/month-settings';
 import type { CitizenTraits } from '../../../../src/engines/citizen/traits';
 
 const MAYA_TRAITS: CitizenTraits = {
@@ -34,7 +35,7 @@ export function homeOf(name: string): { districtId: string; buildingId: string }
 }
 
 export const MAYA = createCitizen({
-  id: 'maya', name: 'Maya', sex: 'female', ageMonths: 168, address: homeOf('maya'), traits: MAYA_TRAITS, birthTraits: MAYA_TRAITS,
+  id: 'maya', name: 'Maya', sex: 'female', ageMonths: 168, arrivedMonth: null, address: homeOf('maya'), traits: MAYA_TRAITS, birthTraits: MAYA_TRAITS,
   education: 'middle', status: 'lookingForWork', job: null, experience: {}, wealth: 0, health: 80,
   friends: [], partner: null, children: [], siblings: [], family: [],
 });
@@ -42,6 +43,9 @@ export const MAYA = createCitizen({
 export const OMAR = createCitizen({ ...MAYA, id: 'omar', name: 'Omar', sex: 'male', address: homeOf('omar'), traits: OMAR_TRAITS, birthTraits: OMAR_TRAITS, status: 'studying' });
 
 export const IDLE = createCitizen({ ...MAYA, id: 'idle', name: 'Idle', address: homeOf('idle'), traits: IDLE_TRAITS, birthTraits: IDLE_TRAITS, status: 'idle' });
+
+/** The game's numbers, but nobody moves to the city. */
+export const NOBODY_ARRIVES: MonthSettings = { ...MONTH_SETTINGS, newcomersPerYear: 0 };
 
 /** What someone working has. */
 export const WORKING = { status: 'working', job: { roleId: 'helper', companyId: 'placeholder' } } as const;

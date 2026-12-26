@@ -12,9 +12,10 @@ import { relativesOf, type Birth, type BirthRecord, type Relation } from '../../
 import { isRecord } from '../../engines/citizen/traits';
 import { cityFromBeforeFamilies, startingCity, withEveryone } from './starting-city';
 
-/** How many were born and died in one month. */
+/** How many were born, moved here and died in one month. */
 export interface MonthCount {
   births: number;
+  newcomers: number;
   deaths: number;
 }
 
@@ -88,6 +89,10 @@ export class Citizens {
     return this.lastYear.reduce((sum, month) => sum + month.births, 0);
   }
 
+  get newcomersLastYear(): number {
+    return this.lastYear.reduce((sum, month) => sum + month.newcomers, 0);
+  }
+
   get deathsLastYear(): number {
     return this.lastYear.reduce((sum, month) => sum + month.deaths, 0);
   }
@@ -105,10 +110,10 @@ export class Citizens {
   /** Everyone lives this many months, one at a time. */
   live(months: number): void {
     for (let month = 0; month < months; month++) {
-      const { state, money, births, deaths, wealthWithoutHeir } = liveOneMonth(this.state);
+      const { state, money, births, newcomers, deaths, wealthWithoutHeir } = liveOneMonth(this.state);
       this.state = state;
       this.money = money;
-      this.lastYear = [...this.lastYear, { births, deaths }].slice(-12);
+      this.lastYear = [...this.lastYear, { births, newcomers, deaths }].slice(-12);
       this.withoutHeir = Math.round((this.withoutHeir + wealthWithoutHeir) * 100) / 100;
     }
   }
@@ -140,7 +145,7 @@ export class Citizens {
       this.withoutHeir = 0;
       return;
     }
-    const citizens = citizensFrom(record.citizens);
+    const citizens = citizensFrom(withArrivals(record.citizens));
     const births = birthsFrom(record.births, citizens);
     const state: CitizensState = { seed: wholeNumber(record, 'seed'), monthsLived, nextId: wholeNumber(record, 'nextId'), citizens, births };
     const money = moneyFrom(record.lastMonth);
@@ -211,6 +216,11 @@ function moneyFrom(saved: unknown, defaults: Partial<MoneyRecord> = {}): MoneyRe
   });
 }
 
+/** Those saved before anyone moved here have always been here. */
+function withArrivals(saved: unknown): unknown {
+  return Array.isArray(saved) ? saved.map((citizen: unknown) => isRecord(citizen) ? { arrivedMonth: null, ...citizen } : citizen) : saved;
+}
+
 /** The birth record, checked. An older one holds only parent ids, and lacks some who have died: what is still known is filled in. */
 function birthsFrom(saved: unknown, citizens: readonly Citizen[]): BirthRecord {
   if (!isRecord(saved)) throw new Error('births: must list everyone who has lived here');
@@ -249,6 +259,7 @@ function lastYearFrom(saved: unknown): MonthCount[] {
   if (!Array.isArray(saved)) throw new Error('lastYear: must be a list');
   return saved.map((month: unknown) => {
     if (!isRecord(month)) throw new Error('lastYear: every month needs its births and deaths');
-    return { births: wholeNumber(month, 'births'), deaths: wholeNumber(month, 'deaths') };
+    // Nobody moved here in a month saved before there were newcomers.
+    return { births: wholeNumber(month, 'births'), newcomers: wholeNumber({ newcomers: 0, ...month }, 'newcomers'), deaths: wholeNumber(month, 'deaths') };
   });
 }

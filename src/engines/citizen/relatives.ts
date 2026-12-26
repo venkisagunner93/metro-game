@@ -10,7 +10,7 @@ export interface Birth {
   /** Null only for someone who died before names were kept in the record. */
   readonly name: string | null;
   readonly sex: Sex | null;
-  /** The ids of the mother and the father, in that order, living or not. Empty for those the city started with. */
+  /** The ids of the mother and the father, in that order, living or not. Empty for those the city started with, and those who moved here. */
   readonly parents: readonly string[];
 }
 

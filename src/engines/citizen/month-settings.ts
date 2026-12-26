@@ -40,7 +40,11 @@ export interface MonthSettings {
   readonly losesTouchPercent: number;
   /** When someone can have a child: in years, both ends included. */
   readonly parentAges: AgeRange;
-  /** Each month, for a couple who can have one. */
+  /** The average: a month's share of them that is not a whole number is the chance of one more. */
+  readonly newcomersPerYear: number;
+  /** In years, both ends included. */
+  readonly newcomerAges: AgeRange;
+  /** Each month, for a couple who can have one and are not stingy at all. */
   readonly childChancePercent: number;
   readonly monthsBetweenBirths: number;
   /** Each of a child's percentages differs from the parents' average by up to this much, up or down. */

@@ -10,6 +10,7 @@ const MONTHS_KEPT = 12;
 /** What happened between one month and the next. */
 export interface MonthChanges {
   born: string[];
+  arrived: string[];
   died: string[];
   newFriendships: number;
   /** Those that ended because one of the two died, too. */
@@ -67,8 +68,10 @@ export function changesBetween(before: readonly Citizen[], after: readonly Citiz
   const livingAfter = new Map(after.map((citizen) => [citizen.id, citizen]));
   const friendshipsBefore = friendshipsOf(before);
   const friendshipsAfter = friendshipsOf(after);
+  const added = after.filter(({ id }) => !livingBefore.has(id));
   return {
-    born: after.filter(({ id }) => !livingBefore.has(id)).map(({ name }) => name),
+    born: added.filter(({ arrivedMonth }) => arrivedMonth === null).map(({ name }) => name),
+    arrived: added.filter(({ arrivedMonth }) => arrivedMonth !== null).map(({ name }) => name),
     died: before.filter(({ id }) => !livingAfter.has(id)).map(({ name }) => name),
     newFriendships: [...friendshipsAfter].filter((key) => !friendshipsBefore.has(key)).length,
     endedFriendships: [...friendshipsBefore].filter((key) => !friendshipsAfter.has(key)).length,

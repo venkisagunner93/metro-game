@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { MoneyRecord } from '../../../../src/engines/citizen/bills';
+import { childChancePercent } from '../../../../src/engines/citizen/births';
 import type { Citizen } from '../../../../src/engines/citizen/citizen';
 import { LivingCitizens, type CitizensState } from '../../../../src/engines/citizen/living-citizens';
 import { liveOneMonth, type MonthResult } from '../../../../src/engines/citizen/month';
 import { MONTH_SETTINGS, type MonthSettings } from '../../../../src/engines/citizen/month-settings';
 import { relationOf, relativesOf } from '../../../../src/engines/citizen/relatives';
-import { citizenLike, cityOf, homeOf, IDLE, IDLE_TRAITS, MAYA, OMAR, WORKING } from './test-citizens';
+import { citizenLike, cityOf, homeOf, IDLE, IDLE_TRAITS, MAYA, NOBODY_ARRIVES, OMAR, WORKING } from './test-citizens';
 
-/** Nothing happens by chance (no births, meetings that lead nowhere, nobody loses touch), and nobody's traits move. */
+/** Nothing happens by chance (no births or newcomers, meetings that lead nowhere, nobody loses touch), and nobody's traits move. */
 const NO_CHANCE: MonthSettings = {
-  ...MONTH_SETTINGS, childChancePercent: 0, coupleChancePercent: { manAndWoman: 0, sameSex: 0 }, friendsCoupleChancePercent: { manAndWoman: 0, sameSex: 0 }, losesTouchPercent: 0, alikeForFriendsPercent: 101, influenceSpeedPercent: 0,
+  ...NOBODY_ARRIVES, childChancePercent: 0, coupleChancePercent: { manAndWoman: 0, sameSex: 0 }, friendsCoupleChancePercent: { manAndWoman: 0, sameSex: 0 }, losesTouchPercent: 0, alikeForFriendsPercent: 101, influenceSpeedPercent: 0,
 };
 
 const YEARS = 12;
@@ -183,7 +184,16 @@ function withChildrenAdded(state: CitizensState, born: Citizen, parents: readonl
 }
 
 describe('births', () => {
-  const always = { ...NO_CHANCE, childChancePercent: 100 };
+  // High enough to be certain for stingy couples too.
+  const always = { ...NO_CHANCE, childChancePercent: 1000 };
+
+  it('are less likely the stingier the couple: 2.7% for Maya and Omar, 3.8% for two like Maya, 1.6% for two like Omar', () => {
+    expect(childChancePercent(MAYA, OMAR, MONTH_SETTINGS)).toBeCloseTo(2.7, 8);
+    expect(childChancePercent(MAYA, MAYA, MONTH_SETTINGS)).toBeCloseTo(3.8, 8);
+    expect(childChancePercent(OMAR, OMAR, MONTH_SETTINGS)).toBeCloseTo(1.6, 8);
+    // By the traits they have now, not those they were born with.
+    expect(childChancePercent(citizenLike(MAYA, { traits: OMAR.traits }), OMAR, MONTH_SETTINGS)).toBeCloseTo(1.6, 8);
+  });
 
   it('a child is born into the family, in the family home', () => {
     const result = liveOneMonth(cityOf(couple()), always);

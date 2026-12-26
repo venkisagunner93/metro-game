@@ -37,6 +37,8 @@ export interface Citizen {
   readonly sex: Sex;
   /** A whole number, 0 or more. */
   ageMonths: number;
+  /** For someone who moved here: how many months the city had lived by then. Null for everyone else. */
+  readonly arrivedMonth: number | null;
   /** Where they live, or null if homeless. */
   address: Address | null;
   traits: CitizenTraits;
@@ -66,7 +68,7 @@ export interface Citizen {
 }
 
 const ATTRIBUTES = [
-  'id', 'name', 'sex', 'ageMonths', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
+  'id', 'name', 'sex', 'ageMonths', 'arrivedMonth', 'address', 'traits', 'birthTraits', 'education', 'status', 'job',
   'experience', 'wealth', 'health', 'friends', 'partner', 'children', 'siblings', 'family',
 ];
 
@@ -129,12 +131,15 @@ function readCitizen(data: unknown): Citizen {
   for (const attribute of Object.keys(data)) {
     if (!ATTRIBUTES.includes(attribute)) throw new Error(`${attribute}: is not something a citizen keeps`);
   }
-  const { id, name, sex, ageMonths, address, traits, birthTraits, education, status, job, experience, wealth, health, friends, partner, children, siblings, family } = data;
+  const { id, name, sex, ageMonths, arrivedMonth, address, traits, birthTraits, education, status, job, experience, wealth, health, friends, partner, children, siblings, family } = data;
 
   if (typeof id !== 'string' || id === '') throw new Error('id: needs some text');
   if (typeof name !== 'string' || name === '') throw new Error('name: needs some text');
   if (typeof ageMonths !== 'number' || !Number.isInteger(ageMonths) || ageMonths < 0) {
     throw new Error(`ageMonths: is ${describe(ageMonths)}, and must be a whole number, 0 or more`);
+  }
+  if (arrivedMonth !== null && (typeof arrivedMonth !== 'number' || !Number.isInteger(arrivedMonth) || arrivedMonth < 0)) {
+    throw new Error(`arrivedMonth: is ${describe(arrivedMonth)}, and must be a whole number, 0 or more, or null`);
   }
   if (!isOneOf(SEXES, sex)) throw new Error(`sex: is ${describe(sex)}, and must be one of ${SEXES.join(', ')}`);
   checkTraits(traits);
@@ -156,6 +161,7 @@ function readCitizen(data: unknown): Citizen {
     name,
     sex,
     ageMonths,
+    arrivedMonth,
     address: readAddress && { districtId: readAddress.first, buildingId: readAddress.second },
     traits: structuredClone(traits),
     birthTraits: structuredClone(birthTraits),
