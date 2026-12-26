@@ -66,7 +66,7 @@ describe('the starting citizens', () => {
   });
 
   it('are copied for saving, and come back from a save', () => {
-    const citizens = new Citizens();
+    const citizens = new Citizens(() => 1);
     citizens.live(3);
     const saved = citizens.snapshot();
     expect(saved.monthsLived).toBe(3);
@@ -129,6 +129,29 @@ describe('the starting citizens', () => {
     });
   });
 
+  it('fill in an older birth record with what is still known', () => {
+    const start = new Citizens(() => 1).snapshot();
+    const [maya, omar] = start.citizens;
+    if (!maya || !omar) throw new Error('expected Maya and Omar');
+    // As it was: only parent ids. Omar was born to Maya and to someone who has died since.
+    const saved = {
+      ...start,
+      citizens: [{ ...maya, children: [omar.id], family: [omar.id] }, { ...omar, family: [maya.id] }, ...start.citizens.slice(2)],
+      births: { [omar.id]: [maya.id, 'citizen-900'] },
+    };
+    const restored = new Citizens();
+    restored.restore(saved);
+    const { births } = restored.snapshot();
+    expect(Object.keys(births)).toHaveLength(201);
+    expect(births[maya.id]).toEqual({ name: 'Maya', sex: 'female', parents: [] });
+    expect(births[omar.id]).toEqual({ name: 'Omar', sex: 'male', parents: [maya.id, 'citizen-900'] });
+    expect(births['citizen-900']).toEqual({ name: null, sex: 'male', parents: [] });
+    // Nothing is lost by saving it again.
+    const again = new Citizens();
+    again.restore(JSON.parse(JSON.stringify(restored.snapshot())));
+    expect(again.snapshot()).toEqual(restored.snapshot());
+  });
+
   it('refuse a save that is not valid, and stay as they were', () => {
     const citizens = new Citizens();
     citizens.live(1);
@@ -149,10 +172,12 @@ describe('the starting citizens', () => {
   it('live month by month, with last month\u2019s money kept beside them', () => {
     const citizens = new Citizens();
     expect(citizens.lastMonthOf('citizen-1')).toBeUndefined();
-    citizens.live(12);
-    expect(citizens.monthsLived).toBe(12);
-    expect(citizens.find('citizen-1')).toMatchObject({ name: 'Maya', ageMonths: 180, wealth: 504 });
+    citizens.live(1);
+    expect(citizens.find('citizen-1')).toMatchObject({ name: 'Maya', ageMonths: 169, wealth: 42 });
     expect(citizens.lastMonthOf('citizen-1')).toMatchObject({ income: 2000, extras: 258, wealthChange: 42 });
+    citizens.live(11);
+    expect(citizens.monthsLived).toBe(12);
+    expect(citizens.find('citizen-1')).toMatchObject({ ageMonths: 180, experience: { 'general work': 12 } });
   });
 
   it('count the births and deaths of the last twelve months only', () => {
@@ -198,13 +223,13 @@ describe('what the Citizens page shows for a citizen', () => {
 
   it('their work and last month\u2019s money once time has passed', () => {
     const citizens = new Citizens();
-    citizens.live(12);
+    citizens.live(1);
     const later = citizens.find('citizen-1');
     if (!later) throw new Error('expected Maya');
     const view = citizenView(later, citizens);
-    expect(view).toMatchObject({ age: '15 years', status: 'Working' });
-    // Health is 79.76, shown rounded.
-    expect(view.facts.map((fact) => fact.value)).toEqual(['Female', 'Home 1', 'General work', 'Middle school', 'General work, 12 months', '$504', '80 of 100']);
+    expect(view).toMatchObject({ age: '14 years, 1 month', status: 'Working' });
+    // Health is 79.98, shown rounded.
+    expect(view.facts.map((fact) => fact.value)).toEqual(['Female', 'Home 1', 'General work', 'Middle school', 'General work, 1 month', '$42', '80 of 100']);
     expect(view.lastMonth).toEqual([
       { label: 'Income', value: '$2,000' },
       { label: 'Tax', value: '−$200' },
@@ -219,12 +244,20 @@ describe('what the Citizens page shows for a citizen', () => {
     const traits = citizenView(maya, city).traits;
     expect(traits.map((trait) => trait.label)).toEqual(['Drive', 'Money habit', 'Lifestyle', 'Politics', 'Temperament']);
     expect(traits[0]?.settings).toEqual([
-      { label: 'content', percentage: 10, text: '10%' },
-      { label: 'measured', percentage: 20, text: '20%' },
-      { label: 'risk taker', percentage: 70, text: '70%' },
+      { label: 'content', percentage: 10, text: '10%', change: '+0' },
+      { label: 'measured', percentage: 20, text: '20%', change: '+0' },
+      { label: 'risk taker', percentage: 70, text: '70%', change: '+0' },
     ]);
     expect(traits[2]?.settings.map((setting) => setting.label)).toEqual(['lazy', 'social', 'party-animal']);
     expect(traits[4]?.settings.map((setting) => setting.label)).toEqual(['calm', 'anxious', 'hot-headed']);
+  });
+
+  it('how each trait has changed since birth, and who they listen to', () => {
+    const view = citizenView({ ...maya, traits: { ...maya.traits, drive: { content: 14, measured: 20.4, riskTaker: 65.6 } } }, city);
+    expect(view.traits[0]?.settings.map(({ change }) => change)).toEqual(['+4', '+0', '−4']);
+    expect(citizenView(maya, city).listening).toEqual([
+      { label: 'Partner', value: '15%' }, { label: 'Family', value: '12%' }, { label: 'Friends', value: '54%' }, { label: 'City', value: '19%' },
+    ]);
   });
 
   it('both desires as plain numbers', () => {
@@ -237,10 +270,15 @@ describe('what the Citizens page shows for a citizen', () => {
   it('partner, parents, children, friends and the rest of the family, each to go to', () => {
     const plain = { wealth: 0, siblings: [], friends: [], children: [], partner: null };
     const of = (id: string, changes: Partial<Citizen>) => ({ ...maya, ...plain, id, name: `Name of ${id}`, family: [], address: null, ...changes });
+    const birth = (parents: string[], sex: 'female' | 'male' = 'female') => ({ name: 'As in the record', sex, parents });
     const grown = new Citizens();
     grown.restore({
       ...grown.snapshot(),
-      births: { mother: ['grandma', 'grandpa'], uncle: ['grandma', 'grandpa'], me: ['mother', 'father'], brother: ['mother', 'father'], cousin: ['uncle', 'elsewhere'] },
+      births: {
+        grandma: { name: 'Rosa', sex: 'female', parents: [] },
+        father: { name: 'Leo', sex: 'male', parents: [] },
+        mother: birth(['grandma', 'grandpa']), uncle: birth(['grandma', 'grandpa'], 'male'), me: birth(['mother', 'father']), brother: birth(['mother', 'father'], 'male'), cousin: birth(['uncle', 'elsewhere']),
+      },
       citizens: [
         of('mother', { children: ['me', 'brother'], siblings: ['uncle'], family: ['me', 'brother', 'cousin'] }),
         of('uncle', { sex: 'male', children: ['cousin'], siblings: ['mother'], family: ['me', 'brother', 'cousin'] }),
@@ -254,10 +292,22 @@ describe('what the Citizens page shows for a citizen', () => {
     const relatedTo = (id: string) => {
       const citizen = grown.find(id);
       if (!citizen) throw new Error(`expected ${id}`);
-      return Object.fromEntries(citizenView(citizen, grown).related.map(({ label, citizens }) => [label, citizens.map((link) => link.relation ? `${link.id}, ${link.relation}` : link.id)]));
+      return Object.fromEntries(citizenView(citizen, grown).related.map(({ label, citizens }) => [label, citizens.map(({ id: other, relation, together, hasDied }) => [other, relation, together, hasDied ? 'died' : undefined].filter(Boolean).join(', '))]));
     };
-    expect(relatedTo('me')).toEqual({ Partner: ['love'], Parents: ['mother'], Children: [], Friends: ['friend'], Family: ['brother, brother', 'uncle, uncle', 'cousin, cousin'] });
-    expect(relatedTo('mother')).toEqual({ Partner: [], Parents: [], Children: ['me', 'brother'], Friends: [], Family: ['uncle, brother', 'cousin, niece'] });
+    // Everyone here goes out 90% of the time, and lives apart: 81% together.
+    expect(relatedTo('me')).toEqual({
+      Partner: ['love, 81%'],
+      Parents: ['father, died', 'mother, 81%'],
+      Children: [],
+      Friends: ['friend, 81%'],
+      Siblings: ['brother'],
+      Family: ['grandma, grandmother, died', 'grandpa, grandfather, died', 'uncle, uncle', 'cousin, cousin'],
+    });
+    expect(relatedTo('mother')).toEqual({ Partner: [], Parents: ['grandma, died', 'grandpa, died'], Children: ['me, 81%', 'brother, 81%'], Friends: [], Siblings: ['uncle'], Family: ['cousin, niece'] });
+    const me = grown.find('me');
+    if (!me) throw new Error('expected me');
+    // Her name is known. His is not: he is only in the record as somebody's father.
+    expect(citizenView(me, grown).related.find(({ label }) => label === 'Family')?.citizens.slice(0, 2).map(({ name }) => name)).toEqual(['Rosa', 'Name not known']);
   });
 
   it('follows the citizen as it changes: nothing is remembered', () => {

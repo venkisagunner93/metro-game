@@ -36,6 +36,18 @@ export function percentageOf(traits: CitizenTraits, trait: TraitName, setting: s
   return mix[setting];
 }
 
+/** Five traits from any amount for each setting: amounts below 0 become 0, and each trait is scaled to add up to 100. */
+export function traitsFrom(amountFor: (trait: TraitName, setting: string) => number): CitizenTraits {
+  const traits: Record<string, Record<string, number>> = {};
+  for (const trait of TRAIT_NAMES) {
+    const settings = settingsOf(trait);
+    const amounts = settings.map((setting) => Math.max(0, amountFor(trait, setting)));
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    traits[trait] = Object.fromEntries(settings.map((setting, position) => [setting, total > 0 ? (amounts[position] ?? 0) * (100 / total) : 100 / settings.length]));
+  }
+  return traits as unknown as CitizenTraits;
+}
+
 /** Refuses a personality with a missing or negative percentage, or a trait that does not add up to 100.
     Every trait is checked, including the ones no desire uses. Each message starts with the attribute
     that is wrong, such as "traits.drive"; `attribute` is the name to use for it. */

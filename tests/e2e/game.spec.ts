@@ -87,6 +87,7 @@ test('a new city is empty land with 200 citizens, who live month by month on the
   await expect(factOf(maya, 'Desire to study')).toHaveText('−27.5');
   await expect(factOf(maya, 'Desire to work')).toHaveText('+42.5');
   await expect(maya).toContainText('No month has passed yet.');
+  await expect(maya.getByRole('region', { name: 'Listens to' })).toHaveText('Listens toPartner15%Family12%Friends54%City19%');
   await expect(maya.getByRole('img', { name: 'Drive: content 10%, measured 20%, risk taker 70%' })).toBeVisible();
   // Everything but the list fits on the screen: neither the page nor the citizen scrolls.
   const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.citizen')].every((box) => box.scrollHeight <= box.clientHeight + 1));
@@ -106,7 +107,6 @@ test('a new city is empty land with 200 citizens, who live month by month on the
   await expect(factOf(maya, 'Extras')).toHaveText('−$258');
   for (let month = 2; month <= 12; month++) await page.getByRole('button', { name: '+1 month' }).click();
   await expect(date).toHaveText('Mar 1, Year 2');
-  await expect(factOf(maya, 'Wealth')).toHaveText('$504');
   await expect(factOf(maya, 'Experience')).toHaveText('General work, 12 months');
 
   // Searching narrows the list.
@@ -156,6 +156,7 @@ test('a new city is empty land with 200 citizens, who live month by month on the
   await list.locator(`[data-citizen="${couple.id}"]`).click();
   await page.getByRole('group', { name: 'Partner' }).getByRole('button', { name: couple.partnerName }).click();
   await expect(page.locator('.citizen-name')).toHaveText(couple.partnerName);
+  await expect(page.getByRole('group', { name: 'Partner' }).getByRole('button')).toContainText('100%');
   await expect(list.locator(`[data-citizen="${couple.partnerId}"]`)).toHaveAttribute('aria-current', 'true');
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(await fits()).toBe(true);

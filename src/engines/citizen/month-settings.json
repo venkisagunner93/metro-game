@@ -19,5 +19,7 @@
   "childTraitDifference": 30,
   "childCostPerMonth": 300,
   "healthAtBirth": 100,
-  "deathChancePercentPerYearPast65": 0.05
+  "deathChancePercentPerYearPast65": 0.05,
+  "influenceSpeedPercent": 5,
+  "birthPullStrength": 1
 }

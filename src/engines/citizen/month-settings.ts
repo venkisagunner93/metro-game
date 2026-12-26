@@ -46,6 +46,10 @@ export interface MonthSettings {
   readonly healthAtBirth: number;
   /** The chance of dying in a month, for each year past 65. */
   readonly deathChancePercentPerYearPast65: number;
+  /** How much of the pull on their traits people give in to each month. */
+  readonly influenceSpeedPercent: number;
+  /** How strongly birth traits pull back, where 1 is as strong as someone listened to completely. */
+  readonly birthPullStrength: number;
 }
 
 export interface AgeRange {

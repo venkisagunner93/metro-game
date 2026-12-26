@@ -208,6 +208,10 @@ function readExperience(value: unknown): Record<string, number> {
   return experience;
 }
 
+export function isSex(value: unknown): value is Sex {
+  return isOneOf(SEXES, value);
+}
+
 function isOneOf<Choice extends string>(choices: readonly Choice[], value: unknown): value is Choice {
   return typeof value === 'string' && (choices as readonly string[]).includes(value);
 }

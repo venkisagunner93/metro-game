@@ -7,7 +7,7 @@ import { isAged, type LivingCitizens } from './living-citizens';
 import { cents } from './money';
 import type { MonthSettings } from './month-settings';
 import namesFile from './names.json';
-import { percentageOf, settingsOf, TRAIT_NAMES, type CitizenTraits, type TraitName } from './traits';
+import { percentageOf, traitsFrom } from './traits';
 
 const NAMES: Readonly<Record<Sex, readonly string[]>> = namesFile;
 
@@ -54,18 +54,6 @@ function newborn(id: string, mother: Citizen, father: Citizen, settings: MonthSe
     siblings: [],
     family: [],
   };
-}
-
-/** Five traits from any amount for each setting: amounts below 0 become 0, and each trait is scaled to add up to 100. */
-export function traitsFrom(amountFor: (trait: TraitName, setting: string) => number): CitizenTraits {
-  const traits: Record<string, Record<string, number>> = {};
-  for (const trait of TRAIT_NAMES) {
-    const settings = settingsOf(trait);
-    const amounts = settings.map((setting) => Math.max(0, amountFor(trait, setting)));
-    const total = amounts.reduce((sum, amount) => sum + amount, 0);
-    traits[trait] = Object.fromEntries(settings.map((setting, position) => [setting, total > 0 ? (amounts[position] ?? 0) / total * 100 : 100 / settings.length]));
-  }
-  return traits as unknown as CitizenTraits;
 }
 
 export function randomSex(random: RandomSource): Sex {

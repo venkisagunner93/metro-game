@@ -6,10 +6,11 @@ import type { MoneyRecord } from '../../engines/citizen/bills';
 import type { Citizen, Education, Sex, Status } from '../../engines/citizen/citizen';
 import { DESIRES, desiresOf, type Desire } from '../../engines/citizen/desires';
 import { PLACEHOLDER_DISTRICT_ID } from '../../engines/citizen/living-citizens';
+import { listeningOf, SOURCES, togetherPercent, type Source } from '../../engines/citizen/influence';
 import { professionOf } from '../../engines/citizen/month';
 import type { Relation } from '../../engines/citizen/relatives';
-import { settingsOf, TRAIT_NAMES, type TraitName } from '../../engines/citizen/traits';
-import type { Citizens } from './citizens';
+import { percentageOf, settingsOf, TRAIT_NAMES, type TraitName } from '../../engines/citizen/traits';
+import type { Citizens, Relative } from './citizens';
 
 const TRAIT_LABELS: Readonly<Record<TraitName, string>> = {
   drive: 'Drive',
@@ -41,15 +42,16 @@ const EDUCATION_LABELS: Readonly<Record<Education, string>> = {
   university: 'University',
 };
 
-/** What each relative is called, in the order they are listed. Parents and children have lists of their own. */
-const RELATION_LABELS: readonly (readonly [Relation, Readonly<Record<Sex, string>>])[] = [
-  ['sibling', { female: 'sister', male: 'brother' }],
-  ['grandparent', { female: 'grandmother', male: 'grandfather' }],
-  ['grandchild', { female: 'granddaughter', male: 'grandson' }],
-  ['auntOrUncle', { female: 'aunt', male: 'uncle' }],
-  ['nieceOrNephew', { female: 'niece', male: 'nephew' }],
-  ['cousin', { female: 'cousin', male: 'cousin' }],
+/** What each other relative is called, in the order they are listed. Parents, siblings and children have lists of their own. */
+const FAMILY_LABELS: readonly (readonly [Relation, Readonly<Record<Sex | 'unknown', string>>])[] = [
+  ['grandparent', { female: 'grandmother', male: 'grandfather', unknown: 'grandparent' }],
+  ['grandchild', { female: 'granddaughter', male: 'grandson', unknown: 'grandchild' }],
+  ['auntOrUncle', { female: 'aunt', male: 'uncle', unknown: 'aunt or uncle' }],
+  ['nieceOrNephew', { female: 'niece', male: 'nephew', unknown: 'niece or nephew' }],
+  ['cousin', { female: 'cousin', male: 'cousin', unknown: 'cousin' }],
 ];
+
+const SOURCE_LABELS: Readonly<Record<Source, string>> = { partner: 'Partner', family: 'Family', friends: 'Friends', city: 'City' };
 
 const DESIRE_LABELS: Readonly<Record<Desire, string>> = { study: 'Desire to study', work: 'Desire to work' };
 
@@ -64,6 +66,8 @@ export interface SettingShare {
   percentage: number;
   /** "70%" */
   text: string;
+  /** Since birth: "+4", "−3" or "+0". */
+  change: string;
 }
 
 export interface TraitView {
@@ -71,12 +75,15 @@ export interface TraitView {
   settings: SettingShare[];
 }
 
-/** Another citizen, to go to. */
+/** Someone they are linked to. Only the living can be gone to. */
 export interface CitizenLink {
   id: string;
   name: string;
   /** "aunt", in the Family list only. */
   relation?: string;
+  /** "60%": the time they spend together, for a partner, parent, child or friend. */
+  together?: string;
+  hasDied?: boolean;
 }
 
 /** What the list shows of each citizen. */
@@ -96,7 +103,9 @@ export interface CitizenView extends CitizenSummary {
   desires: LabelledValue[];
   /** Where last month's money went, or empty before the first month. */
   lastMonth: LabelledValue[];
-  /** Partner, parents, children, friends and other family. */
+  /** How much they listen to their partner, family, friends and city. */
+  listening: LabelledValue[];
+  /** Partner, parents, children, friends, siblings and other family. */
   related: { label: string; citizens: CitizenLink[] }[];
   traits: TraitView[];
 }
@@ -111,12 +120,19 @@ export function citizenSummary(citizen: Citizen): CitizenSummary {
   };
 }
 
-export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 'parentsOf' | 'relationOf' | 'lastMonthOf'>): CitizenView {
+export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 'relativesOf' | 'lastMonthOf'>): CitizenView {
   const desires = desiresOf(citizen.traits);
   const lastMonth = citizens.lastMonthOf(citizen.id);
+  const listening = listeningOf(citizen.traits);
+  const together = (other: Citizen) => ({ together: `${String(Math.round(togetherPercent(citizen, other)))}%` });
   const linksTo = (ids: readonly string[]): CitizenLink[] => ids.flatMap((id) => {
     const other = citizens.find(id);
-    return other ? [{ id, name: other.name }] : [];
+    return other ? [{ id, name: other.name, ...together(other) }] : [];
+  });
+  const relatives = citizens.relativesOf(citizen.id);
+  const relativesWho = (relation: Relation, showTogether: boolean): CitizenLink[] => relatives.filter((relative) => relative.relation === relation).map((relative) => {
+    const living = showTogether ? citizens.find(relative.id) : undefined;
+    return { ...relativeLink(relative), ...living && together(living) };
   });
   return {
     ...citizenSummary(citizen),
@@ -131,18 +147,21 @@ export function citizenView(citizen: Citizen, citizens: Pick<Citizens, 'find' | 
     ],
     desires: DESIRES.map((desire) => ({ label: DESIRE_LABELS[desire], value: signedText(desires[desire].value) })),
     lastMonth: lastMonth ? moneyLines(lastMonth) : [],
+    listening: SOURCES.map((source) => ({ label: SOURCE_LABELS[source], value: `${String(Math.round(listening[source]))}%` })),
     related: [
       { label: 'Partner', citizens: linksTo(citizen.partner === null ? [] : [citizen.partner]) },
-      { label: 'Parents', citizens: citizens.parentsOf(citizen.id).map(({ id, name }) => ({ id, name })) },
-      { label: 'Children', citizens: linksTo(citizen.children) },
+      { label: 'Parents', citizens: relativesWho('parent', true) },
+      { label: 'Children', citizens: relativesWho('child', true) },
       { label: 'Friends', citizens: linksTo(citizen.friends) },
-      { label: 'Family', citizens: familyLinks(citizen, citizens) },
+      { label: 'Siblings', citizens: relativesWho('sibling', false) },
+      { label: 'Family', citizens: FAMILY_LABELS.flatMap(([relation, labels]) => relatives.filter((relative) => relative.relation === relation).map((relative) => ({ ...relativeLink(relative), relation: labels[relative.sex ?? 'unknown'] }))) },
     ],
     traits: TRAIT_NAMES.map((trait) => ({
       label: TRAIT_LABELS[trait],
       settings: settingsOf(trait).map((setting) => {
-        const percentage = percentageIn(citizen, trait, setting);
-        return { label: settingLabel(setting), percentage, text: `${String(Math.round(percentage))}%` };
+        const percentage = percentageOf(citizen.traits, trait, setting) ?? 0;
+        const change = Math.round(percentage - (percentageOf(citizen.birthTraits, trait, setting) ?? 0));
+        return { label: settingLabel(setting), percentage, text: `${String(Math.round(percentage))}%`, change: change < 0 ? `−${String(-change)}` : `+${String(change)}` };
       }),
     })),
   };
@@ -163,12 +182,8 @@ export function signedText(value: number): string {
   return '0';
 }
 
-/** Siblings first, then the rest of the family, each with what they are to this citizen. */
-function familyLinks(citizen: Citizen, citizens: Pick<Citizens, 'find' | 'relationOf'>): CitizenLink[] {
-  const relatives = [...citizen.siblings, ...citizen.family].map((id) => ({ other: citizens.find(id), relation: citizens.relationOf(citizen.id, id) }));
-  return RELATION_LABELS.flatMap(([wanted, labels]) => relatives.flatMap(({ other, relation }) => (
-    other && relation === wanted ? [{ id: other.id, name: other.name, relation: labels[other.sex] }] : []
-  )));
+function relativeLink({ id, name, hasDied }: Relative): CitizenLink {
+  return { id, name: name ?? 'Name not known', ...hasDied && { hasDied } };
 }
 
 /** Family money only shows up in a month when there was some. */
@@ -198,11 +213,6 @@ function addressText(address: Citizen['address']): string {
 
 function capitalised(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function percentageIn(citizen: Citizen, trait: TraitName, setting: string): number {
-  const mix: Readonly<Record<string, number>> = citizen.traits[trait];
-  return mix[setting] ?? 0;
 }
 
 function settingLabel(setting: string): string {

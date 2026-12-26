@@ -11,14 +11,17 @@
      5. friends drifting apart   (meetings.ts)
      6. meeting                  new friends and couples (meetings.ts)
      7. births                   (births.ts)
-     8. status                   what they do next, from their desires (status.ts)
-   Traits do not change here. */
+     8. influence                traits move towards the people close to them, and back towards the
+                                 traits they were born with (influence.ts)
+     9. status                   what they do next, from the desires their new traits give
+                                 (status.ts); someone with a job keeps it */
 
 import { payBills, type MoneyRecord } from './bills';
 import { haveChildren } from './births';
 import { randomForMonth } from './chance';
 import type { Citizen, Job } from './citizen';
 import { letDie } from './deaths';
+import { influence } from './influence';
 import { LivingCitizens, type CitizensState } from './living-citizens';
 import { driftApart, meet } from './meetings';
 import { MONTH_SETTINGS, type MonthSettings } from './month-settings';
@@ -55,6 +58,7 @@ export function liveOneMonth(before: CitizensState, settings: MonthSettings = MO
   driftApart(living, settings, random);
   meet(living, settings, random);
   const births = haveChildren(living, bills.leftOver, settings, random);
+  influence(living, settings);
   for (const citizen of living.all) citizen.status = citizen.job ? 'working' : statusWithoutJob(citizen.traits, citizen.education);
 
   return {

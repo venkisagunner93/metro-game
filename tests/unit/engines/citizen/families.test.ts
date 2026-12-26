@@ -4,12 +4,12 @@ import type { Citizen } from '../../../../src/engines/citizen/citizen';
 import { LivingCitizens, type CitizensState } from '../../../../src/engines/citizen/living-citizens';
 import { liveOneMonth, type MonthResult } from '../../../../src/engines/citizen/month';
 import { MONTH_SETTINGS, type MonthSettings } from '../../../../src/engines/citizen/month-settings';
-import { relationOf } from '../../../../src/engines/citizen/relatives';
+import { relationOf, relativesOf } from '../../../../src/engines/citizen/relatives';
 import { citizenLike, cityOf, homeOf, IDLE, IDLE_TRAITS, MAYA, OMAR, WORKING } from './test-citizens';
 
-/** Nothing happens by chance: no births, meetings that lead nowhere, and nobody loses touch. */
+/** Nothing happens by chance (no births, meetings that lead nowhere, nobody loses touch), and nobody's traits move. */
 const NO_CHANCE: MonthSettings = {
-  ...MONTH_SETTINGS, childChancePercent: 0, coupleChancePercent: { manAndWoman: 0, sameSex: 0 }, losesTouchPercent: 0, alikeForFriendsPercent: 101,
+  ...MONTH_SETTINGS, childChancePercent: 0, coupleChancePercent: { manAndWoman: 0, sameSex: 0 }, losesTouchPercent: 0, alikeForFriendsPercent: 101, influenceSpeedPercent: 0,
 };
 
 const YEARS = 12;
@@ -190,9 +190,9 @@ describe('births', () => {
     expect(result.births).toBe(1);
     const newborn = find(result, 'citizen-1000');
     expect(newborn).toMatchObject({ ageMonths: 0, status: 'studying', education: 'none', wealth: 0, health: 100, address: OUR_HOME, family: ['maya', 'omar'], siblings: [], partner: null, friends: [] });
-    expect(newborn.birthTraits).toEqual(newborn.traits);
+    expect(newborn.birthTraits.drive.content).toBeCloseTo(newborn.traits.drive.content, 8);
     expect(find(result, 'maya')).toMatchObject({ children: ['citizen-1000'], family: ['citizen-1000'] });
-    expect(result.state.births).toEqual({ 'citizen-1000': ['maya', 'omar'] });
+    expect(result.state.births).toEqual({ 'citizen-1000': { name: newborn.name, sex: newborn.sex, parents: ['maya', 'omar'] } });
     // Between the parents' average (40, 22.5, 37.5) and 30 either way, before it is scaled back to 100.
     for (const mix of Object.values(newborn.traits)) {
       const shares: number[] = Object.values(mix);
@@ -271,6 +271,17 @@ describe('relatives', () => {
     expect(find(after, 'late cousin').family).toContain('girl');
   });
 
+  it('remember everyone who has died, by name', () => {
+    const before = threeGenerations();
+    for (const id of ['grandma', 'maya']) find(before, id).health = 0.01;
+    const { state } = liveOneMonth(before, NO_CHANCE);
+    expect(state.citizens.map(({ id }) => id)).toEqual(['rosa', 'girl', 'boy']);
+    expect(state.births).toEqual(before.births);
+    expect(state.births.maya).toEqual({ name: 'maya', sex: 'female', parents: ['grandma'] });
+    expect(relativesOf('girl', state.births)).toEqual([{ id: 'maya', relation: 'parent' }, { id: 'rosa', relation: 'auntOrUncle' }, { id: 'boy', relation: 'cousin' }]);
+    expect(relationOf('girl', 'grandma', state.births)).toBe('grandparent');
+  });
+
   /** Whether two people, alone together in a city where everything that can happen does, ever become anything to each other. */
   function everPairUp(state: CitizensState, one: string, other: string): boolean {
     const eager: MonthSettings = { ...NO_CHANCE, coupleChancePercent: { manAndWoman: 50, sameSex: 50 }, alikeForFriendsPercent: 0 };
@@ -290,7 +301,22 @@ describe('relatives', () => {
     expect(everPairUp(state, 'maya', 'rosa')).toBe(false);
     expect(everPairUp(state, 'grandma', 'girl')).toBe(false);
     expect(everPairUp(state, 'maya', 'girl')).toBe(false);
-    // The same two people, unrelated, do.
+  });
+
+  it('two siblings never pair up after both parents have died', () => {
+    const grown = { ...WORKING, ageMonths: 20 * YEARS };
+    const family = withChildren(couple({ health: 0.01 }, { health: 0.01 }), [
+      { child: child('sister', { ...grown, sex: 'female', address: homeOf('sister') }), parents: BOTH },
+      { child: child('brother', { ...grown, sex: 'male', address: homeOf('brother') }), parents: BOTH },
+    ]);
+    const { state } = liveOneMonth(family, NO_CHANCE);
+    expect(state.citizens.map(({ id }) => id)).toEqual(['sister', 'brother']);
+    expect(relationOf('sister', 'brother', state.births)).toBe('sibling');
+    expect(everPairUp(state, 'sister', 'brother')).toBe(false);
+  });
+
+  it('strangers do pair up, so the tests above mean something', () => {
+    const state = threeGenerations();
     const strangers = cityOf([find(state, 'girl'), find(state, 'boy')].map((citizen) => ({ ...citizen, siblings: [], family: [], children: [] })));
     expect(everPairUp(strangers, 'girl', 'boy')).toBe(true);
   });

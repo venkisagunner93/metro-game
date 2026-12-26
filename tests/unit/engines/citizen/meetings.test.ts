@@ -82,12 +82,13 @@ describe('meeting', () => {
     // Nobody here ever goes out, so the only way to meet is through a partner.
     const homebody = { lifestyle: { lazy: 100, social: 0, partyAnimal: 0 } };
     const traits = { ...MAYA.traits, ...homebody };
+    const birthTraits = traits;
     const home = homeOf('one');
     const state = cityOf([
-      adult('one', { traits, partner: 'two' }),
-      adult('two', { traits, sex: 'male', partner: 'one', address: home, friends: ['friend'] }),
-      adult('friend', { traits, friends: ['two'] }),
-      adult('stranger', { traits }),
+      adult('one', { traits, birthTraits, partner: 'two' }),
+      adult('two', { traits, birthTraits, sex: 'male', partner: 'one', address: home, friends: ['friend'] }),
+      adult('friend', { traits, birthTraits, friends: ['two'] }),
+      adult('stranger', { traits, birthTraits }),
     ]);
     const { citizens } = live(state, 6, NEVER_DRIFT);
     expect(citizens.map(({ friends }) => friends)).toEqual([['friend'], ['friend'], ['two', 'one'], []]);
@@ -105,7 +106,7 @@ describe('drifting apart', () => {
   it('ends others by losing touch', () => {
     // They stay at home, so they cannot meet and become friends again.
     const traits = { ...MAYA.traits, lifestyle: { lazy: 100, social: 0, partyAnimal: 0 } };
-    const atHome = cityOf(friends({}).citizens.map((citizen) => ({ ...citizen, traits })));
+    const atHome = cityOf(friends({}).citizens.map((citizen) => ({ ...citizen, traits, birthTraits: traits })));
     expect(live(atHome, 24, NO_COUPLES).citizens.map((citizen) => citizen.friends)).toEqual([['two'], ['one']]);
     expect(live(atHome, 1, { ...NO_COUPLES, losesTouchPercent: 100 }).citizens.map((citizen) => citizen.friends)).toEqual([[], []]);
   });

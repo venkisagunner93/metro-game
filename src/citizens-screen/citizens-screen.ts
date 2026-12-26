@@ -5,7 +5,7 @@
    show() can be called as often as time passes or the citizens are read again. The buttons stay the
    same elements throughout, so a press or the keyboard focus is never lost while time is playing. */
 
-import { citizenSummary, citizenView, type CitizenSummary, type CitizenView, type LabelledValue, type TraitView } from '../game/citizens/citizen-view';
+import { citizenSummary, citizenView, type CitizenLink, type CitizenSummary, type CitizenView, type LabelledValue, type TraitView } from '../game/citizens/citizen-view';
 import type { Citizens } from '../game/citizens/citizens';
 
 function element<TagName extends keyof HTMLElementTagNameMap>(tagName: TagName, className: string, text?: string): HTMLElementTagNameMap[TagName] {
@@ -182,9 +182,12 @@ export class CitizensScreen {
       title.append(element('h2', 'citizen-name', view.name), element('span', 'citizen-age', view.age));
       return [title, element('span', statusClass(view), view.status)];
     });
-    this.redraw(this.columns, [view.facts, view.desires, view.lastMonth, view.traits], () => [
+    this.redraw(this.columns, [view.facts, view.desires, view.lastMonth, view.listening, view.traits], () => [
       card('About', lines([...view.facts, ...view.desires])),
-      card('Last month', view.lastMonth.length ? lines(view.lastMonth) : element('p', 'citizens-empty', 'No month has passed yet.')),
+      column(
+        card('Last month', view.lastMonth.length ? lines(view.lastMonth) : element('p', 'citizens-empty', 'No month has passed yet.')),
+        card('Listens to', shares(view.listening)),
+      ),
       card('Traits', ...view.traits.map(traitRow)),
     ]);
     this.redraw(this.related, view.related, () => view.related.map((group) => this.relatedGroup(group)));
@@ -203,16 +206,28 @@ export class CitizensScreen {
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', label);
     const names = element('div', 'related-names');
-    for (const { id, name, relation } of citizens) {
-      const button = element('button', 'related-name', name);
-      if (relation) button.append(element('span', 'related-relation', ` ${relation}`));
-      button.type = 'button';
-      button.addEventListener('click', () => { this.open(id); });
-      names.append(button);
-    }
+    for (const link of citizens) names.append(this.relatedName(link));
     if (citizens.length === 0) names.append(element('span', 'citizens-empty', 'None'));
-    group.append(element('h3', 'citizen-card-title', label), names);
+    const title = element('h3', 'citizen-card-title', label);
+    if (citizens.some(({ together }) => together !== undefined)) title.append(element('span', 'related-note', ' time together'));
+    group.append(title, names);
     return group;
+  }
+
+  /** A button to go to someone living, and plain text for someone who has died. */
+  private relatedName({ id, name, relation, together, hasDied }: CitizenLink): HTMLElement {
+    const notes = [relation, together, hasDied ? 'died' : undefined].filter((note) => note !== undefined);
+    const note = element('span', 'related-note', notes.length > 0 ? ` ${notes.join(', ')}` : '');
+    if (hasDied) {
+      const text = element('span', 'related-name related-died', name);
+      text.append(note);
+      return text;
+    }
+    const button = element('button', 'related-name', name);
+    button.append(note);
+    button.type = 'button';
+    button.addEventListener('click', () => { this.open(id); });
+    return button;
   }
 }
 
@@ -239,6 +254,23 @@ function card(title: string, ...children: HTMLElement[]): HTMLElement {
   return box;
 }
 
+function column(...cards: HTMLElement[]): HTMLElement {
+  const box = element('div', 'citizen-column');
+  box.append(...cards);
+  return box;
+}
+
+/** Side by side: each name with its share under it. */
+function shares(values: readonly LabelledValue[]): HTMLElement {
+  const box = element('dl', 'citizen-shares');
+  for (const { label, value } of values) {
+    const share = element('div', 'citizen-share');
+    share.append(element('dt', 'citizen-share-label', label), element('dd', 'citizen-line-value', value));
+    box.append(share);
+  }
+  return box;
+}
+
 /** One line for each: the name on the left, what it is on the right. */
 function lines(values: readonly LabelledValue[]): HTMLElement {
   const box = element('dl', 'citizen-lines');
@@ -250,7 +282,7 @@ function lines(values: readonly LabelledValue[]): HTMLElement {
   return box;
 }
 
-/** A trait: one bar split three ways, with each setting named under it. */
+/** A trait: one bar split three ways, with each setting under it: how much now, and the change since birth. */
 function traitRow(trait: TraitView): HTMLElement {
   const row = element('div', 'trait-row');
   const bar = element('div', 'trait-bar');
@@ -262,7 +294,7 @@ function traitRow(trait: TraitView): HTMLElement {
     segment.style.flexGrow = String(setting.percentage);
     if (setting.percentage > 0) bar.append(segment);
     const entry = element('span', 'trait-setting');
-    entry.append(`${setting.label} `, element('b', `trait-share-${String(position + 1)}`, setting.text));
+    entry.append(`${setting.label} `, element('b', `trait-share-${String(position + 1)}`, setting.text), element('span', 'trait-change', ` ${setting.change}`));
     legend.append(entry);
   });
   row.append(element('span', 'trait-label', trait.label), bar, legend);

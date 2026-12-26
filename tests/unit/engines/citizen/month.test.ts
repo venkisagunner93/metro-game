@@ -207,7 +207,7 @@ function randomCitizens(count: number, seed: number): Citizen[] {
 describe('200 citizens over 120 months', () => {
   const inCents = (amount: number) => Math.round(amount * 100);
 
-  it('account for every cent, keep their traits, and stay in range', () => {
+  it('account for every cent, keep their birth traits, and stay in range', () => {
     let state = cityOf(randomCitizens(200, 7));
     const problems: string[] = [];
     const statusesSeen = new Set<string>();
@@ -229,7 +229,7 @@ describe('200 citizens over 120 months', () => {
         if (inCents(record.wealthChange) !== inCents(after.wealth) - inCents(earlier.wealth)) problems.push(`${label}: change in wealth`);
         if (after.wealth < 0) problems.push(`${label}: wealth below 0`);
         if (after.health < 0 || after.health > 100) problems.push(`${label}: health out of range`);
-        if (JSON.stringify(after.traits) !== JSON.stringify(earlier.traits)) problems.push(`${label}: traits changed`);
+        if (JSON.stringify(after.birthTraits) !== JSON.stringify(earlier.birthTraits)) problems.push(`${label}: birth traits changed`);
         statusesSeen.add(after.status);
         if (record.unpaid > 0) monthsUnpaid++;
       }

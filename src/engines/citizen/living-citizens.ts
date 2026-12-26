@@ -2,7 +2,7 @@
    whom, and who lives where. The month's steps change it as they go. */
 
 import type { Address, Citizen } from './citizen';
-import { birthsThatMatter, relationOf, type BirthRecord } from './relatives';
+import { relationOf, type BirthRecord } from './relatives';
 
 /** The one district there is until there are districts. */
 export const PLACEHOLDER_DISTRICT_ID = 'placeholder';
@@ -15,7 +15,7 @@ export interface CitizensState {
   /** The number for the next new citizen or home. Only ever goes up, so no id is used twice. */
   nextId: number;
   citizens: Citizen[];
-  /** Who was born to whom: kept beside the citizens, because it outlasts them. */
+  /** Everyone who has ever lived here, and who was born to whom: kept beside the citizens, because it outlasts them. */
   births: BirthRecord;
 }
 
@@ -24,7 +24,7 @@ export class LivingCitizens {
   private readonly byId: Map<string, Citizen>;
   /** Each child's living parents, from the children lists. */
   private readonly parents = new Map<string, Citizen[]>();
-  private readonly births: BirthRecord;
+  private births: BirthRecord;
   private nextId: number;
 
   /** Works on copies: the state given is left as it was. */
@@ -32,7 +32,7 @@ export class LivingCitizens {
     this.all = state.citizens.map(copyOf);
     this.byId = new Map(this.all.map((citizen) => [citizen.id, citizen]));
     for (const parent of this.all) for (const id of parent.children) this.addParent(id, parent);
-    this.births = { ...state.births };
+    this.births = state.births;
     this.nextId = state.nextId;
   }
 
@@ -84,7 +84,7 @@ export class LivingCitizens {
 
   /** Add a child to the city, and to the lists of everyone they are born into the family of. */
   addNewborn(child: Citizen, parents: readonly Citizen[]): void {
-    this.births[child.id] = parents.map((parent) => parent.id);
+    this.births = { ...this.births, [child.id]: { name: child.name, sex: child.sex, parents: parents.map((parent) => parent.id) } };
     for (const other of this.all) {
       const relation = relationOf(child.id, other.id, this.births);
       if (relation) link(child, other, relation === 'sibling' ? 'siblings' : 'family');
@@ -122,7 +122,7 @@ export class LivingCitizens {
 
   /** What the next month starts from. */
   stateAfter(before: CitizensState): CitizensState {
-    return { seed: before.seed, monthsLived: before.monthsLived + 1, nextId: this.nextId, citizens: this.all, births: birthsThatMatter(this.births, this.all.map(({ id }) => id)) };
+    return { seed: before.seed, monthsLived: before.monthsLived + 1, nextId: this.nextId, citizens: this.all, births: this.births };
   }
 
   private addParent(childId: string, parent: Citizen): void {
